@@ -37,6 +37,22 @@ public final class SyncHttpsTransportTest {
                 e.sendResponseHeaders(200,m==5?0:bytes.length);e.getResponseBody().write(bytes);
             }finally{e.close();}
         });
+        AtomicInteger logins=new AtomicInteger();
+        server.createContext("/api/auth/login",e->{
+            try{
+                logins.incrementAndGet();
+                String body=new String(e.getRequestBody().readAllBytes(),StandardCharsets.UTF_8);
+                if(!"POST".equals(e.getRequestMethod())||e.getRequestHeaders().getFirst("Authorization")!=null||
+                    !body.equals("{\"username\":\"demo\",\"password\":\"synthetic-password\",\"deviceId\":\"tablet\",\"deviceName\":\"Shop Tablet\"}")){
+                    e.sendResponseHeaders(400,-1);return;
+                }
+                if(mode.get()==1){e.getResponseHeaders().set("Location","/redirect");e.sendResponseHeaders(307,-1);return;}
+                if(mode.get()==2){e.sendResponseHeaders(401,-1);return;}
+                e.getResponseHeaders().set("Content-Type","application/json");
+                byte[] bytes=mode.get()==3?new byte[16385]:SyncLoginDecoderTest.RAW.getBytes(StandardCharsets.UTF_8);
+                e.sendResponseHeaders(200,bytes.length);e.getResponseBody().write(bytes);
+            }finally{e.close();}
+        });
         server.start();
         try{
             String port=":"+server.getAddress().getPort();
@@ -48,6 +64,13 @@ public final class SyncHttpsTransportTest {
             reject(()->SyncHttpsTransport.post(origin,"bad\r\nheader",request));
             reject(()->SyncHttpsTransport.post(origin,"synthetic-token",new byte[SyncHttpsTransport.MAX_REQUEST_BYTES+1]));
             check(calls.get()==6);
+            mode.set(0);
+            var session=SyncLoginExchange.login(origin,"demo","synthetic-password","tablet","Shop Tablet",()->SyncLoginDecoderTest.NOW);
+            check(session.owner.equals("owner")&&session.origin.identity().equals(origin.identity()));
+            for(int i=1;i<=3;i++){mode.set(i);reject(()->SyncLoginExchange.login(origin,"demo","synthetic-password","tablet","Shop Tablet",()->SyncLoginDecoderTest.NOW));}
+            check(logins.get()==4&&redirects.get()==0);
+            reject(()->SyncLoginExchange.login(origin,"demo","","tablet","Shop Tablet",()->SyncLoginDecoderTest.NOW));
+            check(logins.get()==4);
             check(SyncHttpsTransport.readBounded(new ByteArrayInputStream(response),response.length).length==response.length);
             reject(()->SyncHttpsTransport.readBounded(new ByteArrayInputStream(response),response.length+1));
             reject(()->SyncHttpsTransport.readBounded(new ByteArrayInputStream(new byte[0]),0));

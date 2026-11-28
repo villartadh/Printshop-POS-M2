@@ -53,7 +53,7 @@ final class SyncRequestEncoder {
         if(bytes.length>SyncHttpsTransport.MAX_REQUEST_BYTES)throw invalid();
         return new Prepared(batch,bytes);
     }
-    private static String quote(String value){
+    static String quote(String value){
         StringBuilder out=new StringBuilder("\"");
         for(int i=0;i<value.length();i++){
             char c=value.charAt(i);
