@@ -65,6 +65,8 @@ jobs:
           java -Djavax.net.ssl.trustStore="$tls_dir/test.p12" -Djavax.net.ssl.trustStorePassword=synthetic-test -cp /tmp/quote-classes ph.printshop.pos.SyncHttpsTransportTest "$tls_dir/test.p12"
           javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncRequestEncoder.java android-native/tests/SyncRequestEncoderTest.java
           java -cp /tmp/quote-classes ph.printshop.pos.SyncRequestEncoderTest
+          javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncSessionExchange.java android-native/tests/SyncSessionExchangeTest.java
+          java -cp /tmp/quote-classes ph.printshop.pos.SyncSessionExchangeTest
       - name: Stock request SQLite schema checks
         run: |
           python3 android-native/tests/stock_request_schema_test.py

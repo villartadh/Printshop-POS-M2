@@ -1,0 +1,60 @@
+package ph.printshop.pos;
+
+import java.io.IOException;
+import java.time.Instant;
+import java.util.Map;
+import java.util.function.Supplier;
+
+/** Internal, non-persisting exchange. Trusted authentication must supply a
+ * server-issued user ID, bearer, expiry and unique session snapshot.
+ * Never derives authority from local training data or a response payload. */
+final class SyncSessionExchange {
+    private SyncSessionExchange(){}
+    static final class Session {
+        final SyncOriginPolicy origin;
+        final String owner;
+        final Instant expires;
+        private final String bearer;
+        Session(SyncOriginPolicy origin,String owner,String bearer,Instant expires){
+            if(origin==null||owner==null||!owner.matches("[!-~]{1,200}")||
+                bearer==null||bearer.length()>2048||!bearer.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")||
+                expires==null)throw invalid();
+            this.origin=origin;this.owner=owner;this.bearer=bearer;this.expires=expires;
+        }
+    }
+    interface Transport {
+        byte[] post(SyncOriginPolicy origin,String bearer,byte[] body) throws IOException;
+    }
+    /** Only a provisional acknowledgment. The future durable outbox must
+     * atomically recheck session and exact row versions before persisting it. */
+    static Map<String,SyncBatchPolicy.Resolution> exchange(
+            SyncRequestEncoder.Prepared request,Supplier<Session> sessionSource,
+            Supplier<Instant> clock,Transport transport) throws IOException {
+        if(request==null||sessionSource==null||clock==null||transport==null)throw invalid();
+        Session session=sessionSource.get();
+        requireCurrent(request,session,session,clock.get());
+        byte[] response;
+        try{
+            response=transport.post(session.origin,session.bearer,request.bytes());
+        }catch(IOException|RuntimeException e){
+            // Never expose bearer, URL, arbitrary response or adapter exception.
+            throw new IOException("Synchronization exchange failed");
+        }
+        requireCurrent(request,session,sessionSource.get(),clock.get());
+        Map<String,SyncBatchPolicy.Resolution> result=SyncAckDecoder.decode(
+            response,request.batch,session.origin.identity(),session.owner);
+        requireCurrent(request,session,sessionSource.get(),clock.get());
+        return result;
+    }
+    private static void requireCurrent(SyncRequestEncoder.Prepared request,Session captured,
+            Session current,Instant now){
+        // Snapshot object identity is intentionally strict: replacement,
+        // logout or reauthentication invalidates even an otherwise equal session.
+        if(captured==null||current!=captured||now==null||!now.isBefore(captured.expires)||
+            !captured.origin.identity().equals(request.batch.server)||
+            !captured.owner.equals(request.batch.owner))throw invalid();
+    }
+    private static IllegalArgumentException invalid(){
+        return new IllegalArgumentException("Synchronization session unavailable or changed");
+    }
+}
