@@ -680,3 +680,6 @@ Overnight automation attached 878c41e and 6362cea; independently confirmed exact
 
 ### DAB synthetic checkpoint dispatch
 Exact b2ab56747504633fe7e6337153b2751e46edc4b6 passed software 46185959657, Android 46185959666, bridge 46185959671 including all latest jobs. Prepared synthetic dispatch orchestration with signed checkpoint, fresh admission, durable reservation, principal scope and uncertain receipt handling. 108 local tests passed. No real callback, plugin integration, transport revocation fence or source write. Next exact-head CAS and fresh gates, then host capability verification and actual supported event connection. Retain sole hourly writer.
+
+### DAB terminal CI notification coverage
+Exact e5138aee152e0375f1e83f3ab0823950b88b7989 passed software 46189056282, Android 46189056270 and bridge 46189056217, including all four jobs. Extend signed synthetic notification to terminal success/failure/cancellation, include bridge attempt and explicit no-write authority; suppress pending/missing/unknown observations. Private MCP Site active but plugin ID still absent and discovery did not return the bridge. No live host connection or event-triggered activation verified. Next: verify exact successor gates, focus native sync feature progress while awaiting supported plugin connection. Existing hourly automation remains sole scheduled writer.

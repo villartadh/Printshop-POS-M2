@@ -56,3 +56,6 @@ The same temporary SQLite database transaction checks verified subscription iden
 
 ## Synthetic checkpoint dispatch orchestration
 A trusted caller supplies independent fresh GitHub observations, principal-scoped key lookup and transport adapters. The helper admits only a current review candidate with the bridge gate green, matches verified subscription generation/event, signs a stable checkpoint event, reserves it durably and records acceptance or terminal uncertainty. The post-reservation subscription recheck is best-effort, not an atomic transport fence. No default transport, live credentials, or source-write authority is provided. HTTP 2xx means receipt only, not ChatGPT processing or wake-up.
+
+## Terminal CI notifications (synthetic)
+The dispatch pilot now reports terminal failure and cancellation as well as success. All three exact-head workflows must have known terminal conclusions; pending, missing, stale, ambiguous or inconsistent observations do not emit an event. The event identity includes the bridge attempt and terminal conclusions, so a newer bridge retry cannot be mistaken for an earlier failure. The payload explicitly denies source-write authority even when all workflows passed; independent job-level verification is still mandatory. No live transport or host activation is enabled.

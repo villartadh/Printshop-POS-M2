@@ -42,7 +42,9 @@ class DispatchTests(unittest.TestCase):
         _,body,headers=self.transport.call_args.args
         event=json.loads(body)
         self.assertEqual(event["eventId"],headers["webhook-id"])
-        self.assertEqual(event["data"],json.loads(self.raw))
+        self.assertEqual(event["data"]["checkpoint"],json.loads(self.raw))
+        self.assertTrue(event["data"]["all_passed"])
+        self.assertFalse(event["data"]["authorizes_write"])
         self.assertEqual(event["name"],"ci_completed")
 
     def test_stale_head_never_dispatches(self):
@@ -69,3 +71,52 @@ class DispatchTests(unittest.TestCase):
         self.transport.return_value=(503,b"")
         self.assertEqual(self.dispatch(),"uncertain")
         self.assertEqual(self.dispatch(),"not_reserved")
+
+    def test_terminal_failure_is_reported_without_write_authority(self):
+        self.runs[0]["conclusion"]="failure"
+        self.raw=json.dumps(checkpoint(self.sha,self.runs)).encode()
+        self.assertEqual(self.dispatch(),"accepted")
+        data=json.loads(self.transport.call_args.args[1])["data"]
+        self.assertFalse(data["all_passed"])
+        self.assertFalse(data["authorizes_write"])
+        self.assertEqual(data["checkpoint"]["decision"],"diagnose")
+
+    def test_bridge_failure_and_retry_have_distinct_event_ids(self):
+        self.runs[-1]["conclusion"]="failure"
+        self.assertEqual(self.dispatch(),"accepted")
+        first=json.loads(self.transport.call_args.args[1])
+        self.assertFalse(first["data"]["all_passed"])
+        self.runs[-1].update(run_attempt=2,conclusion="success")
+        self.assertEqual(self.dispatch(),"accepted")
+        second=json.loads(self.transport.call_args.args[1])
+        self.assertNotEqual(first["eventId"],second["eventId"])
+        self.assertTrue(second["data"]["all_passed"])
+
+    def test_cancelled_gate_is_reported_not_passed(self):
+        self.runs[0]["conclusion"]="cancelled"
+        self.raw=json.dumps(checkpoint(self.sha,self.runs)).encode()
+        self.assertEqual(self.dispatch(),"accepted")
+        self.assertFalse(json.loads(self.transport.call_args.args[1])["data"]["all_passed"])
+
+    def test_pending_gate_suppresses_notification(self):
+        self.runs[0].update(status="in_progress",conclusion=None)
+        self.raw=json.dumps(checkpoint(self.sha,self.runs)).encode()
+        self.assertEqual(self.dispatch(),"not_admitted")
+        self.transport.assert_not_called()
+
+    def test_pending_bridge_suppresses_notification(self):
+        self.runs[-1].update(status="in_progress",conclusion=None)
+        self.assertEqual(self.dispatch(),"not_admitted")
+        self.transport.assert_not_called()
+
+    def test_conflicting_bridge_attempt_rejected(self):
+        self.runs.append(dict(self.runs[-1],conclusion="failure"))
+        with self.assertRaises(ValueError):
+            self.dispatch()
+        self.transport.assert_not_called()
+
+    def test_unknown_conclusion_suppresses_notification(self):
+        self.runs[0]["conclusion"]=None
+        self.raw=json.dumps(checkpoint(self.sha,self.runs)).encode()
+        self.assertEqual(self.dispatch(),"not_admitted")
+        self.transport.assert_not_called()
