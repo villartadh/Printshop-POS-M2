@@ -53,3 +53,6 @@ An isolated service derives the principal from a mandatory host authentication a
 
 ## Durable delivery reservation (synthetic)
 The same temporary SQLite database transaction checks verified subscription identity, generation and principal before reserving a unique event ID with an exact-byte payload digest. Concurrent duplicate reservation is rejected, conflicting reuse fails, and accepted/uncertain or interrupted reservations cannot be automatically replayed. This is an at-most-once reservation pilot, not exactly-once delivery: interrupted attempts can lose events, and revocation after reservation is not a proven transport fence. No dispatch or source writes are enabled.
+
+## Synthetic checkpoint dispatch orchestration
+A trusted caller supplies independent fresh GitHub observations, principal-scoped key lookup and transport adapters. The helper admits only a current review candidate with the bridge gate green, matches verified subscription generation/event, signs a stable checkpoint event, reserves it durably and records acceptance or terminal uncertainty. The post-reservation subscription recheck is best-effort, not an atomic transport fence. No default transport, live credentials, or source-write authority is provided. HTTP 2xx means receipt only, not ChatGPT processing or wake-up.
