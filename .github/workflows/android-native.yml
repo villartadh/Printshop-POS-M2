@@ -73,6 +73,7 @@ jobs:
       - name: Stock request SQLite schema checks
         run: |
           python3 android-native/tests/stock_request_schema_test.py
+          python3 android-native/tests/sync_outbox_schema_test.py
           python3 android-native/tests/checkout_journal_schema_test.py
           python3 android-native/tests/cashier_journal_schema_test.py
           python3 android-native/tests/credential_journal_schema_test.py

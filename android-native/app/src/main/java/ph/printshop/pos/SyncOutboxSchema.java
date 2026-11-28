@@ -1,0 +1,57 @@
+package ph.printshop.pos;
+
+import android.database.sqlite.SQLiteDatabase;
+
+/** Additive inventory-only outbox schema. Install inside a future app migration
+ * and backup contract; this class does not open or modify an existing database. */
+final class SyncOutboxSchema {
+    private SyncOutboxSchema(){}
+    static final String TABLE = """
+        CREATE TABLE native_sync_outbox (
+          sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+          server TEXT NOT NULL CHECK(length(server) BETWEEN 1 AND 200),
+          owner TEXT NOT NULL CHECK(length(owner) BETWEEN 1 AND 200),
+          mutation_id TEXT NOT NULL CHECK(length(mutation_id) BETWEEN 1 AND 200),
+          item_id TEXT NOT NULL CHECK(length(item_id) BETWEEN 1 AND 200),
+          hundredths INTEGER NOT NULL CHECK(typeof(hundredths)='integer' AND hundredths BETWEEN -100000000000 AND 100000000000 AND hundredths<>0),
+          note TEXT NOT NULL CHECK(length(note)<=500),
+          occurred_at TEXT NOT NULL CHECK(length(occurred_at) BETWEEN 1 AND 40),
+          state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','acknowledged','conflict')),
+          version INTEGER NOT NULL DEFAULT 1 CHECK(typeof(version)='integer' AND version>=1),
+          UNIQUE(server,owner,mutation_id)
+        )
+        """;
+    static final String INDEX = """
+        CREATE INDEX native_sync_pending ON native_sync_outbox(server,owner,state,sequence)
+        """;
+    static final String INSERT_GUARD = """
+        CREATE TRIGGER native_sync_insert_guard BEFORE INSERT ON native_sync_outbox
+        WHEN NEW.state<>'pending' OR NEW.version<>1
+          OR EXISTS(SELECT 1 FROM native_sync_outbox WHERE sequence=NEW.sequence
+            OR (server=NEW.server AND owner=NEW.owner AND mutation_id=NEW.mutation_id))
+        BEGIN SELECT RAISE(ABORT,'Invalid initial sync state'); END
+        """;
+    static final String UPDATE_GUARD = """
+        CREATE TRIGGER native_sync_update_guard BEFORE UPDATE ON native_sync_outbox
+        WHEN OLD.sequence<>NEW.sequence OR OLD.server<>NEW.server OR OLD.owner<>NEW.owner
+          OR OLD.mutation_id<>NEW.mutation_id OR OLD.item_id<>NEW.item_id
+          OR OLD.hundredths<>NEW.hundredths OR OLD.note<>NEW.note OR OLD.occurred_at<>NEW.occurred_at
+          OR OLD.state<>'pending' OR NEW.state NOT IN ('acknowledged','conflict')
+          OR NEW.version<>OLD.version+1
+        BEGIN SELECT RAISE(ABORT,'Invalid sync transition'); END
+        """;
+    static final String DELETE_GUARD = """
+        CREATE TRIGGER native_sync_delete_guard BEFORE DELETE ON native_sync_outbox
+        BEGIN SELECT RAISE(ABORT,'Sync history cannot be deleted'); END
+        """;
+    static final String PENDING = """
+        SELECT sequence,mutation_id,item_id,hundredths,note,occurred_at,version
+        FROM native_sync_outbox WHERE server=? AND owner=? AND state='pending'
+        ORDER BY sequence LIMIT 50
+        """;
+    static void install(SQLiteDatabase db){
+        if(!db.inTransaction())throw new IllegalStateException("Outbox migration requires transaction");
+        db.execSQL(TABLE);db.execSQL(INDEX);db.execSQL(INSERT_GUARD);
+        db.execSQL(UPDATE_GUARD);db.execSQL(DELETE_GUARD);
+    }
+}

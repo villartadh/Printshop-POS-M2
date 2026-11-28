@@ -1,0 +1,65 @@
+"""Execute production Android outbox DDL on isolated real SQLite."""
+import re
+import sqlite3
+import tempfile
+from pathlib import Path
+
+source = Path(__file__).resolve().parents[1] / "app/src/main/java/ph/printshop/pos/SyncOutboxSchema.java"
+sql = dict(re.findall(r'static final String (\w+) = """(.*?)""";', source.read_text(), re.S))
+checks = 0
+
+def check(value):
+    global checks
+    checks += 1
+    assert value, f"outbox check {checks}"
+
+def reject(db, query, args=()):
+    global checks
+    checks += 1
+    try:
+        db.execute(query, args)
+    except sqlite3.IntegrityError:
+        return
+    raise AssertionError(f"unexpected acceptance {checks}")
+
+insert = """INSERT INTO native_sync_outbox(server,owner,mutation_id,item_id,hundredths,note,occurred_at)
+VALUES(?,?,?,?,?,?,?)"""
+row = ("https://pos.example","owner","m1","sku",125,"","2026-11-28T05:00:00Z")
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "outbox.db"
+    db = sqlite3.connect(path)
+    with db:
+        for key in ("TABLE","INDEX","INSERT_GUARD","UPDATE_GUARD","DELETE_GUARD"):
+            db.execute(sql[key])
+        db.execute(insert,row)
+        reject(db,insert,row)
+        reject(db,insert.replace("INSERT","INSERT OR REPLACE"),(*row[:4],999,*row[5:]))
+        reject(db,insert.replace("INSERT","INSERT OR REPLACE").replace("(server,","(sequence,server,").replace("VALUES(","VALUES(1,"),(*row[:2],"different",*row[3:]))
+        reject(db,insert,(*row[:4],0,*row[5:]))
+        reject(db,insert,(*row[:4],1.5,*row[5:]))
+        reject(db,insert,(*row[:4],100000000001,*row[5:]))
+        db.execute(insert,(row[0],"other",*row[2:]))
+        db.execute(insert,("https://other.example",*row[1:]))
+        check(len(db.execute(sql["PENDING"],row[:2]).fetchall())==1)
+        reject(db,"UPDATE native_sync_outbox SET hundredths=999")
+        reject(db,"UPDATE native_sync_outbox SET state='acknowledged'")
+        reject(db,"UPDATE native_sync_outbox SET state='acknowledged',version=2,owner='other2'")
+        reject(db,"DELETE FROM native_sync_outbox")
+        reject(db,insert.replace("occurred_at)","occurred_at,state)").replace("?,?,?,?,?,?,?","?,?,?,?,?,?,?,?"),(*row,"acknowledged"))
+    db.close()
+    db=sqlite3.connect(path)
+    with db:
+        pending=db.execute(sql["PENDING"],row[:2]).fetchall()
+        check(len(pending)==1 and pending[0][1]=="m1" and pending[0][-1]==1)
+        db.execute("UPDATE native_sync_outbox SET state='acknowledged',version=2 WHERE sequence=? AND version=1",(pending[0][0],))
+        check(db.execute(sql["PENDING"],row[:2]).fetchall()==[])
+        reject(db,"UPDATE native_sync_outbox SET state='pending',version=3 WHERE sequence=?",(pending[0][0],))
+        check(len(db.execute(sql["PENDING"],(row[0],"other")).fetchall())==1)
+        for n in range(51):
+            db.execute(insert,(*row[:2],f"m{n+2}",*row[3:]))
+        selected=db.execute(sql["PENDING"],row[:2]).fetchall()
+        check(len(selected)==50 and selected[0][1]=="m2" and selected[-1][1]=="m51")
+        db.execute("UPDATE native_sync_outbox SET state='conflict',version=2 WHERE sequence=? AND version=1",(selected[0][0],))
+        check(db.execute(sql["PENDING"],row[:2]).fetchall()[0][1]=="m3")
+    db.close()
+print(f"SyncOutboxSchema: {checks} SQLite checks PASS")
