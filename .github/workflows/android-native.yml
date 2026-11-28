@@ -67,6 +67,8 @@ jobs:
           java -cp /tmp/quote-classes ph.printshop.pos.SyncRequestEncoderTest
           javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncSessionExchange.java android-native/tests/SyncSessionExchangeTest.java
           java -cp /tmp/quote-classes ph.printshop.pos.SyncSessionExchangeTest
+          javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncLoginDecoder.java android-native/tests/SyncLoginDecoderTest.java
+          java -cp /tmp/quote-classes ph.printshop.pos.SyncLoginDecoderTest
       - name: Stock request SQLite schema checks
         run: |
           python3 android-native/tests/stock_request_schema_test.py

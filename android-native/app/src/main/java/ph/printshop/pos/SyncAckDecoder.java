@@ -34,7 +34,7 @@ final class SyncAckDecoder {
         return SyncBatchPolicy.resolve(batch,server,owner,time,rows);
     }
     private static IllegalArgumentException invalid(){return new IllegalArgumentException("Invalid synchronization acknowledgment");}
-    private static final class Parser{
+    static final class Parser{
         final String input;int pos;
         Parser(String input){this.input=input;}
         void space(){while(pos<input.length()&&" \r\n\t".indexOf(input.charAt(pos))>=0)pos++;}
