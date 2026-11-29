@@ -153,7 +153,7 @@ final class NativeSyncOutboxSmoke {
     static void verify()throws IOException{
         try(SQLiteDatabase db=SQLiteDatabase.create(null)){
             db.beginTransaction();
-            try{SyncOutboxSchema.install(db);db.setTransactionSuccessful();}finally{db.endTransaction();}
+            try{SyncOutboxSchema.install(db);SyncOutboxSchema.installConflictJournal(db);db.setTransactionSuccessful();}finally{db.endTransaction();}
             var store=new SyncOutboxStore(db);
             var original=session(OWNER);
             var other=session("other-owner");
@@ -245,8 +245,6 @@ final class NativeSyncOutboxSmoke {
             state(db,"first","acknowledged",2);state(db,"second","conflict",2);
             reject(()->store.synchronizeReviewed(active,current,()->NOW,(o,b,p)->{throw new AssertionError("stale review replayed");}));
             var conflictOnly=store.recovery(active,()->NOW);
-            db.beginTransaction();
-            try{SyncOutboxSchema.installConflictJournal(db);db.setTransactionSuccessful();}finally{db.endTransaction();}
             reject(()->store.recordConflictReview(active,conflictOnly,0," ",()->NOW));
             active.replace(sending);
             reject(()->store.recordConflictReview(active,conflictOnly,0,"Checked desktop",()->NOW));
@@ -259,6 +257,8 @@ final class NativeSyncOutboxSmoke {
             }
             state(db,"second","conflict",2);
             var conflictAfter=store.recovery(active,()->NOW);
+            var recorded=conflictAfter.current(NOW).get(0);
+            require("Checked desktop inventory".equals(recorded.reviewNote)&&NOW.toString().equals(recorded.reviewedAt),"review projection missing");
             reject(()->store.synchronizeReviewed(active,conflictAfter,()->NOW,(o,b,p)->{throw new AssertionError("conflict transmitted");}));
         }
     }

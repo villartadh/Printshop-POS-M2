@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Native operator conflict review — 2026-11-29
+Exact parent `5ed06be8868912a7e7cd8a5b403acb439dabdf3d`: software 46240346702 (Windows/Linux), Android 46240346733 and bridge 46240346684 all four jobs passed. Show exact scoped rejected stock change, original reference, note and recorded time; explicitly record operator attestation in v24 journal using existing session fence and worker lifecycle; no resend or desktop correction, no automatic unblocking of conflict. Installed SQLite smoke asserts reviewed note projection; local Java compile with Android stubs, 24 adjustment checks and unique resource IDs passed. Fresh hosted Android runtime and interaction acceptance pending. Next explicit conflict resolution policy and combined installed Android-to-desktop gate; PR #19 draft.
+
 ## Native schema 24 conflict history migration — 2026-11-29
 Exact parent `1ff1e6520a4cb9b606850001654b3a2b03e1dd68`: software 46238478270 (Windows/Linux), Android 46238478281, bridge 46238478276 all four jobs passed. Enable additive v24 journal on fresh install and upgrade; preserve v23 outbox and prior data; authenticated isolated v21/v22/v23 backup conversion, exact schema validation, review parent/note/time integrity, existing restore fencing retained. Backup UI labels updated; installed smoke covers v23 conflict migration and reviewed encrypted snapshot. Local Java compile with Android stubs for schema/backup/sync smoke and four SQLite migration checks passed; full installed runtime and fresh hosted results pending. Next operator conflict review UI and combined Android-to-desktop gate. PR #19 remains draft.
 

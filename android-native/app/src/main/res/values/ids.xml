@@ -255,4 +255,6 @@
     <item name="sync_recovery_load" type="id"/>
     <item name="sync_recovery_details" type="id"/>
     <item name="sync_recovery_send" type="id"/>
+    <item name="sync_conflict_note" type="id"/>
+    <item name="sync_conflict_record" type="id"/>
 </resources>

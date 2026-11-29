@@ -95,12 +95,13 @@ final class SyncOutboxStore {
      * are checked again before displaying the immutable original requests. */
     static final class RecoveryRow {
         final SyncRequestEncoder.Adjustment adjustment;
-        final String state;
+        final String state,reviewNote,reviewedAt;
         final long sequence,version;
-        RecoveryRow(SyncRequestEncoder.Adjustment adjustment,String state,long sequence,long version){
+        RecoveryRow(SyncRequestEncoder.Adjustment adjustment,String state,long sequence,long version,String reviewNote,String reviewedAt){
             if(sequence<=0||!("pending".equals(state)&&version==1||"conflict".equals(state)&&version==2))
                 throw stale();
-            this.adjustment=adjustment;this.state=state;this.sequence=sequence;this.version=version;
+            if((reviewNote==null)!=(reviewedAt==null)||reviewNote!=null&&!"conflict".equals(state))throw stale();
+            this.adjustment=adjustment;this.state=state;this.sequence=sequence;this.version=version;this.reviewNote=reviewNote;this.reviewedAt=reviewedAt;
         }
     }
     static final class RecoveryRead {
@@ -123,13 +124,13 @@ final class SyncOutboxStore {
             var session=active.get();long epoch=active.epoch();requireCurrent(active,session,epoch,clock.get());
             String origin=session.origin.identity();
             List<RecoveryRow> rows=new ArrayList<>();boolean more=false;
-            try(Cursor c=db.rawQuery("SELECT mutation_id,item_id,hundredths,note,occurred_at,state,version,sequence FROM native_sync_outbox WHERE server=? AND owner=? AND state IN ('pending','conflict') ORDER BY sequence LIMIT 51",
+            try(Cursor c=db.rawQuery("SELECT o.mutation_id,o.item_id,o.hundredths,o.note,o.occurred_at,o.state,o.version,o.sequence,r.note,r.recorded_at FROM native_sync_outbox o LEFT JOIN native_sync_conflict_reviews r ON r.sequence=o.sequence WHERE o.server=? AND o.owner=? AND o.state IN ('pending','conflict') ORDER BY o.sequence LIMIT 51",
                 new String[]{origin,session.owner})){
                 while(c.moveToNext()){
                     if(rows.size()==50){more=true;break;}
                     var id=new SyncBatchPolicy.Mutation(origin,session.owner,c.getString(0),SyncBatchPolicy.Kind.ADJUST_INVENTORY);
                     var row=new SyncRequestEncoder.Adjustment(id,c.getString(1),c.getLong(2),c.getString(3),c.getString(4));
-                    rows.add(new RecoveryRow(row,c.getString(5),c.getLong(7),c.getLong(6)));
+                    rows.add(new RecoveryRow(row,c.getString(5),c.getLong(7),c.getLong(6),c.getString(8),c.getString(9)));
                 }
             }
             requireCurrent(active,session,epoch,clock.get());

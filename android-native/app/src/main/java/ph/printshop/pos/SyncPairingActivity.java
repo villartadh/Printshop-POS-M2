@@ -28,7 +28,11 @@ public final class SyncPairingActivity extends Activity {
     private EditText origin,username,password,deviceName;
     private Button review,confirm,cancel,loadInventory,previousItem,nextItem;
     private TextView inventoryDetails,adjustmentDetails,recoveryDetails;
-    private Button loadRecovery,sendRecovery;
+    private Button loadRecovery,sendRecovery,recordConflict;
+    private EditText conflictNote;
+    private TextView conflictSelection;
+    private LinearLayout conflictPanel;
+    private int conflictIndex=-1;
     private SyncOutboxStore.RecoveryRead recoveryReview;
     private boolean recoveryLoading;
     private LinearLayout adjustmentPanel;
@@ -71,6 +75,12 @@ public final class SyncPairingActivity extends Activity {
         loadRecovery=button(root,"Review unfinished stock changes",R.id.sync_recovery_load);loadRecovery.setVisibility(View.GONE);
         recoveryDetails=label(root,"",16);recoveryDetails.setId(R.id.sync_recovery_details);recoveryDetails.setVisibility(View.GONE);
         sendRecovery=button(root,"Send reviewed waiting changes",R.id.sync_recovery_send);sendRecovery.setVisibility(View.GONE);
+        conflictPanel=new LinearLayout(this);conflictPanel.setOrientation(LinearLayout.VERTICAL);root.addView(conflictPanel);
+        label(conflictPanel,"Rejected stock change — review on desktop first. Recording a note does not correct stock or resend the original change.",16);
+        conflictSelection=label(conflictPanel,"",16);
+        conflictNote=field(conflictPanel,"Review note",R.id.sync_conflict_note,InputType.TYPE_CLASS_TEXT,500);
+        recordConflict=button(conflictPanel,"Record review on this device",R.id.sync_conflict_record);
+        recordConflict.setOnClickListener(v->recordConflictReview());conflictPanel.setVisibility(View.GONE);
         sendRecovery.setOnClickListener(w->sendRecovery());
         loadRecovery.setOnClickListener(w->loadRecovery());
         inventoryDetails=label(root,"",16);inventoryDetails.setId(R.id.sync_inventory_details);inventoryDetails.setVisibility(View.GONE);
@@ -181,7 +191,8 @@ public final class SyncPairingActivity extends Activity {
         });
     }
     private void clearRecovery(){
-        recoveryLoading=false;recoveryReview=null;
+        recoveryLoading=false;recoveryReview=null;conflictIndex=-1;
+        if(conflictPanel!=null){conflictPanel.setVisibility(View.GONE);conflictNote.setText("");conflictSelection.setText("");conflictNote.setEnabled(true);recordConflict.setEnabled(true);}
         if(sendRecovery!=null){sendRecovery.setVisibility(View.GONE);sendRecovery.setEnabled(true);}
         if(recoveryDetails!=null){recoveryDetails.setText("");recoveryDetails.setVisibility(View.GONE);loadRecovery.setEnabled(true);}
     }
@@ -209,21 +220,54 @@ public final class SyncPairingActivity extends Activity {
                     for(var entry:rows){
                         var row=entry.adjustment;
                         if(details.length()>0)details.append("\n\n");
-                        details.append("pending".equals(entry.state)?"Waiting to send":"Needs attention")
+                        details.append("pending".equals(entry.state)?"Waiting to send":entry.reviewNote==null?"Needs attention — not reviewed":"Review recorded — still rejected")
                             .append("\nItem ID: ").append(row.itemId).append("\nChange: ").append(quantity(row.hundredths))
                             .append("\nReason: ").append(row.note).append("\nRecorded: ").append(row.occurredAt)
                             .append("\nReference: ").append(row.identity.id);
+                        if(entry.reviewNote!=null)details.append("\nReview note: ").append(entry.reviewNote).append("\nReviewed: ").append(entry.reviewedAt);
                     }
                     if(read.more)details.append("\n\nMore unfinished changes exist; contact your desktop administrator.");
                     recoveryDetails.setText(details.toString());recoveryDetails.setVisibility(View.VISIBLE);
                     long pending=rows.stream().filter(entry->"pending".equals(entry.state)).count();
+                    recoveryReview=read;
+                    for(int i=0;i<rows.size();i++)if("conflict".equals(rows.get(i).state)&&rows.get(i).reviewNote==null){conflictIndex=i;break;}
+                    if(conflictIndex>=0){
+                        var selected=rows.get(conflictIndex).adjustment;
+                        conflictSelection.setText("Reviewing item "+selected.itemId+" — change "+quantity(selected.hundredths)+"\nReference: "+selected.identity.id);
+                        conflictPanel.setVisibility(View.VISIBLE);
+                    }
                     if(!read.more&&pending>0){
-                        recoveryReview=read;
                         sendRecovery.setText("Send "+pending+" reviewed waiting change(s) to desktop");
                         sendRecovery.setVisibility(View.VISIBLE);
                     }
                     status.setText("Review the waiting changes. Changes needing attention will not be sent.");
                 }catch(IllegalArgumentException|IllegalStateException e){cancelConnection();}
+            });
+        });
+    }
+    private void recordConflictReview(){
+        if(!foreground||saving||draft!=null||recoveryLoading||recoveryReview==null||conflictIndex<0)return;
+        if(!pairing.connected()){cancelConnection();return;}
+        final var reviewed=recoveryReview;final int index=conflictIndex;
+        final String note=conflictNote.getText().toString().trim();
+        if(note.isEmpty()){status.setText("Enter a review note first.");return;}
+        try{reviewed.current(Instant.now());}catch(RuntimeException e){cancelConnection();return;}
+        final long epoch=++uiEpoch;recoveryLoading=true;
+        conflictNote.setEnabled(false);recordConflict.setEnabled(false);sendRecovery.setEnabled(false);
+        loadRecovery.setEnabled(false);loadInventory.setEnabled(false);
+        status.setText("Recording review on this device…");
+        worker.execute(()->{
+            boolean saved=false;
+            try(CatalogStore catalog=new CatalogStore(this)){
+                new SyncOutboxStore(catalog.getWritableDatabase()).recordConflictReview(active,reviewed,index,note,Instant::now);
+                saved=true;
+            }catch(RuntimeException ignored){/* Preserve original conflict; do not expose account details. */}
+            final boolean result=saved;
+            runOnUiThread(()->{
+                if(!foreground||epoch!=uiEpoch||isFinishing()||isDestroyed())return;
+                if(!pairing.connected()){cancelConnection();return;}
+                clearRecovery();loadInventory.setEnabled(true);
+                status.setText(result?"Review recorded. Original change remains rejected. Reload unfinished changes to see the note.":"Review not confirmed. Reload unfinished changes before trying again.");
             });
         });
     }
@@ -233,6 +277,7 @@ public final class SyncPairingActivity extends Activity {
         final var reviewed=recoveryReview;
         try{reviewed.current(Instant.now());}catch(RuntimeException e){cancelConnection();return;}
         final long epoch=++uiEpoch;recoveryLoading=true;recoveryReview=null;
+        conflictPanel.setVisibility(View.GONE);conflictNote.setText("");conflictIndex=-1;
         sendRecovery.setVisibility(View.GONE);loadRecovery.setEnabled(false);loadInventory.setEnabled(false);
         status.setText("Sending reviewed changes…");
         worker.execute(()->{
