@@ -46,13 +46,13 @@ final class NativeRestoreCoordinator {
             }
             RestoreJournal journal=new RestoreJournal(live,lease);
             boolean attempt=false;
-            try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(frozen,22,archivePassword)){
-                if(decoded.schema!=22)throw new IllegalArgumentException("Archive schema mismatch");
+            try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(frozen,CatalogStore.SCHEMA_VERSION,archivePassword)){
+                if(decoded.schema!=CatalogStore.SCHEMA_VERSION)throw new IllegalArgumentException("Archive schema mismatch");
                 attempt=true;
                 journal.prepare(decoded.snapshot);
                 journal.replace();
                 try(SQLiteDatabase reopened=SQLiteDatabase.openDatabase(live.toString(),null,SQLiteDatabase.OPEN_READONLY)){
-                    if(reopened.getVersion()!=22)throw new IllegalStateException("Restored schema mismatch");
+                    if(reopened.getVersion()!=CatalogStore.SCHEMA_VERSION)throw new IllegalStateException("Restored schema mismatch");
                     NativeBackupSnapshot.validate(reopened); // Includes session exclusion.
                 }
                 journal.accept();

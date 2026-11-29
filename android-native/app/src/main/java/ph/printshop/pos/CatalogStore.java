@@ -17,7 +17,7 @@ public final class CatalogStore extends SQLiteOpenHelper {
     public CatalogStore(Context context) { this(context, "preview-catalog.db"); }
     CatalogStore(Context context, String filename) { this(context,filename,false); }
     private CatalogStore(Context context,String filename,boolean fixtureCheckoutWrites) {
-        super(context,filename,null,22);this.fixtureCheckoutWrites=fixtureCheckoutWrites;this.backupContext=context.getApplicationContext();
+        super(context,filename,null,SCHEMA_VERSION);this.fixtureCheckoutWrites=fixtureCheckoutWrites;this.backupContext=context.getApplicationContext();
         this.databasePath=context.getDatabasePath(filename).toPath();
     }
     /** No production/ordinary preview API can record sales or consume stock through checkout.
@@ -87,9 +87,11 @@ public final class CatalogStore extends SQLiteOpenHelper {
         super.onConfigure(db);
         db.setForeignKeyConstraintsEnabled(true);
     }
+    static final int SCHEMA_VERSION=23;
     @Override public void onCreate(SQLiteDatabase db) {
         createSchemaThrough21(db);
         QuoteProductionJournal.upgrade(db);
+        SyncOutboxSchema.install(db);
     }
     static void createSchemaThrough21(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE catalog (id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('SERVICE','MATERIAL')), name TEXT NOT NULL, unit TEXT NOT NULL, centavos INTEGER NOT NULL CHECK(centavos BETWEEN 0 AND 99999999999), revision INTEGER NOT NULL CHECK(revision >= 1), archived INTEGER NOT NULL CHECK(archived IN (0,1)))");
@@ -137,7 +139,7 @@ public final class CatalogStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TRIGGER stock_request_resolution BEFORE UPDATE ON stock_requests WHEN OLD.state<>'PENDING' OR NEW.state NOT IN ('APPLIED','CANCELLED') OR NEW.request_id IS NOT OLD.request_id OR NEW.material_id IS NOT OLD.material_id OR NEW.catalog_revision IS NOT OLD.catalog_revision OR NEW.expected_stock_revision IS NOT OLD.expected_stock_revision OR NEW.delta IS NOT OLD.delta OR NEW.reason IS NOT OLD.reason OR NEW.created_ms IS NOT OLD.created_ms OR (NEW.state='APPLIED' AND NOT EXISTS (SELECT 1 FROM stock_movements m WHERE m.request_id=OLD.request_id AND m.material_id=OLD.material_id AND m.catalog_revision=OLD.catalog_revision AND m.stock_revision=OLD.expected_stock_revision+1 AND m.delta=OLD.delta AND m.reason=OLD.reason)) OR (NEW.state='CANCELLED' AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.request_id=OLD.request_id)) BEGIN SELECT RAISE(ABORT,'Invalid stock request transition'); END");
     }
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (newVersion == 22 && oldVersion >= 1 && oldVersion <= 21) {
+        if (newVersion == SCHEMA_VERSION && oldVersion >= 1 && oldVersion < SCHEMA_VERSION) {
             if (oldVersion < 2) createStockLedger(db);
             if (oldVersion < 3) createRecipeSchema(db);
             if (oldVersion < 4) createPricingSchema(db);
@@ -158,7 +160,8 @@ public final class CatalogStore extends SQLiteOpenHelper {
             if(oldVersion<19)QuotationJournal.upgradeCreditConversion(db);
             if(oldVersion<20)ProductionJournal.upgrade(db);
             if(oldVersion<21)ProductionPolicy.upgrade(db);
-            QuoteProductionJournal.upgrade(db); return;
+            if(oldVersion<22)QuoteProductionJournal.upgrade(db);
+            SyncOutboxSchema.install(db); return;
         }
         throw new IllegalStateException("No migration path; existing catalog preserved");
     }
@@ -444,7 +447,7 @@ public final class CatalogStore extends SQLiteOpenHelper {
         return fixtureTransaction(db->{requireFixtureOwner(db,token);return NativeBackupSnapshot.review(db,backupContext.getCacheDir(),archive,password);});
     }
     byte[] migrateEncryptedFixtureBackup(String token,byte[] archive,char[] password){
-        return fixtureTransaction(db->{requireFixtureOwner(db,token);return NativeBackupSnapshot.migrateV21(db,backupContext.getCacheDir(),archive,password);});
+        return fixtureTransaction(db->{requireFixtureOwner(db,token);return NativeBackupSnapshot.migrateToCurrent(db,backupContext.getCacheDir(),archive,password);});
     }
     boolean fixtureInitialized(){
         return fixtureTransaction(CashierJournal::initialized);

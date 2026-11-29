@@ -68,6 +68,16 @@ final class NativeSyncOutboxSmoke {
                 try(Cursor c=target.rawQuery("SELECT COUNT(*) FROM catalog",null)){
                     require(c.moveToFirst()&&c.getLong(0)==0,"trusted target modified");
                 }
+                // Exercise actual backup preservation of a terminal row and restore fencing.
+                // The store itself owns transactions; insert the synthetic row using the schema here.
+                target.execSQL("INSERT INTO native_sync_outbox(server,owner,mutation_id,item_id,hundredths,note,occurred_at) VALUES(?,?,?,?,?,?,?)",new Object[]{ORIGIN,OWNER,"migration-history","synthetic-item",125,"fixture",NOW.toString()});
+                target.execSQL("UPDATE native_sync_outbox SET state='acknowledged',version=2 WHERE mutation_id='migration-history'");
+                byte[] history=NativeBackupSnapshot.create(target,privateDirectory,password);
+                try{
+                    NativeBackupSnapshot.Review review=NativeBackupSnapshot.review(target,privateDirectory,history,password);
+                    require(review.syncHistory==1&&review.currentSyncHistory==1,"sync history missing from snapshot review");
+                    reject(()->NativeBackupSnapshot.requireRestoreReady(target));
+                }finally{java.util.Arrays.fill(history,(byte)0);}
                 target.setTransactionSuccessful();
             }finally{target.endTransaction();}
             decoded=java.io.File.createTempFile("synthetic-sync-migration-",".db",privateDirectory);

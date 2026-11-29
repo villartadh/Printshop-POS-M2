@@ -71,9 +71,9 @@ final class NativeBackupSnapshot {
     }
     static final class Review {
         final int schema;
-        final long sales, pendingSales, openShifts, creditSources, pendingOperations,currentOpenShifts,currentPendingOperations;
-        Review(int schema,long sales,long pendingSales,long openShifts,long creditSources,long pendingOperations,long currentOpenShifts,long currentPendingOperations){
-            this.schema=schema;this.sales=sales;this.pendingSales=pendingSales;this.openShifts=openShifts;this.creditSources=creditSources;this.pendingOperations=pendingOperations;this.currentOpenShifts=currentOpenShifts;this.currentPendingOperations=currentPendingOperations;
+        final long sales, pendingSales, openShifts, creditSources, pendingOperations,currentOpenShifts,currentPendingOperations,syncHistory,currentSyncHistory;
+        Review(int schema,long sales,long pendingSales,long openShifts,long creditSources,long pendingOperations,long currentOpenShifts,long currentPendingOperations,long syncHistory,long currentSyncHistory){
+            this.schema=schema;this.sales=sales;this.pendingSales=pendingSales;this.openShifts=openShifts;this.creditSources=creditSources;this.pendingOperations=pendingOperations;this.currentOpenShifts=currentOpenShifts;this.currentPendingOperations=currentPendingOperations;this.syncHistory=syncHistory;this.currentSyncHistory=currentSyncHistory;
         }
     }
     private static Map<String,String> schema(SQLiteDatabase db){
@@ -85,18 +85,22 @@ final class NativeBackupSnapshot {
     /** Authenticated, isolated v21 -> v22 conversion. Returns a new encrypted archive;
      * does not authorize restore, modify the original archive or replace the live database. */
     static synchronized byte[] migrateV21(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password){
-        return migrate(trusted,privateDirectory,archive,password,21);
+        return migrate(trusted,privateDirectory,archive,password,21,22);
     }
-    /** Isolated v22 -> v23 archive migration. Not connected to the live app schema yet. */
+    /** Isolated v22 -> v23 archive migration. Used by isolated migration acceptance. */
     static synchronized byte[] migrateV22(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password){
-        return migrate(trusted,privateDirectory,archive,password,22);
+        return migrate(trusted,privateDirectory,archive,password,22,23);
     }
-    private static byte[] migrate(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password,int from){
-        int to=from+1;
+    static synchronized byte[] migrateToCurrent(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password){
+        return migrate(trusted,privateDirectory,archive,password,0,CatalogStore.SCHEMA_VERSION);
+    }
+    private static byte[] migrate(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password,int requiredFrom,int to){
         if(!trusted.inTransaction()||trusted.getVersion()!=to)throw new IllegalStateException("Migration requires current authorized transaction");
         File file=null;BackupStaging staging=null;byte[] migrated=null;
         try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,to,password)){
-            if(decoded.schema!=from)throw new IllegalArgumentException("Unexpected native archive schema");
+            int from=decoded.schema;
+            if((requiredFrom!=0&&from!=requiredFrom)||(from!=21&&from!=22)||from>=to)
+                throw new IllegalArgumentException("Unexpected native archive schema");
             Map<String,String> expected;
             try(SQLiteDatabase reference=SQLiteDatabase.create(null)){
                 CatalogStore.createSchemaThrough21(reference);
@@ -115,7 +119,7 @@ final class NativeBackupSnapshot {
                 candidate.beginTransaction();
                 try{
                     if(from==21)QuoteProductionJournal.upgrade(candidate);
-                    else SyncOutboxSchema.install(candidate);
+                    if(to>=23)SyncOutboxSchema.install(candidate);
                     candidate.setVersion(to);
                     if(!schema(trusted).equals(schema(candidate)))throw new IllegalArgumentException("Migrated schema differs from current app");
                     validate(candidate);
@@ -167,7 +171,7 @@ final class NativeBackupSnapshot {
                 }
                 return new Review(decoded.schema,count(candidate,"SELECT COUNT(*) FROM checkout_sales"),
                     count(candidate,"SELECT COUNT(*) FROM checkout_requests WHERE state='PENDING'")+count(candidate,"SELECT COUNT(*) FROM credit_checkout_requests WHERE state='PENDING'"),
-                    count(candidate,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),count(candidate,"SELECT COUNT(*) FROM credit_receivable_sources"),pendingOperations(candidate),count(trusted,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),pendingOperations(trusted));
+                    count(candidate,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),count(candidate,"SELECT COUNT(*) FROM credit_receivable_sources"),pendingOperations(candidate),count(trusted,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),pendingOperations(trusted),syncHistory(candidate),syncHistory(trusted));
             }
         }catch(IOException|android.database.sqlite.SQLiteException ex){throw new IllegalArgumentException("Backup candidate is not a valid native database",ex);}
         finally{try{if(file!=null)SQLiteDatabase.deleteDatabase(file);}finally{release(staging);}}
@@ -196,6 +200,9 @@ final class NativeBackupSnapshot {
         SyncOutboxSchema.requireRestoreReady(db);
         if(count(db,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(db)!=0)
             throw new IllegalStateException("Resolve open shifts and pending requests");
+    }
+    private static long syncHistory(SQLiteDatabase db){
+        return SyncOutboxSchema.present(db)?count(db,"SELECT COUNT(*) FROM native_sync_outbox"):0;
     }
     private static long pendingOperations(SQLiteDatabase db){
         long total=0;
