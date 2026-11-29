@@ -11,12 +11,25 @@ import android.widget.TextView;
 
 /** Exercises the real installed native activity, not a WebView or mock. */
 public final class NativeQuoteSmoke extends Instrumentation {
+    private Bundle syncArgs;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        if(args!=null&&"1".equals(args.getString("installed_sync")))syncArgs=args;
         start();
     }
     @Override public void onStart() {
         Bundle evidence = new Bundle();
+        if(syncArgs!=null){
+            try{
+                NativeDesktopSyncSmoke.verify(syncArgs);
+                evidence.putString("stream","NATIVE_INSTALLED_DESKTOP_HTTPS_PASS\n");
+                finish(Activity.RESULT_OK,evidence);
+            }catch(Throwable failure){
+                evidence.putString("stream","NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL: "+failure.getClass().getSimpleName()+"\n");
+                finish(Activity.RESULT_CANCELED,evidence);
+            }
+            return;
+        }
         Activity activity = null;
         int result = Activity.RESULT_CANCELED;
         String phase = "start quote Activity";

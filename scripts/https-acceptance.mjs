@@ -89,6 +89,34 @@ try {
   assert.equal(applied.length,1);
   assert.equal(applied[0].quantityDelta,1.25);
   assert.equal(applied[0].note,'Synthetic native stock adjustment');
+  if(process.env.POS_INSTALLED_ANDROID==='1'){
+    const androidItem=await request('/api/inventory',{body:{name:'Synthetic Installed Android Paper',unit:'sheet',quantityOnHand:20,unitCost:1},headers:{Authorization:'Bearer '+session.payload.token}});
+    assert.equal(androidItem.status,201);
+    const port='tcp:'+tlsPort;
+    execFileSync('adb',['reverse',port,port],{stdio:'ignore'});
+    try{
+      const instrumentArgs=['shell','am','instrument','-w','-r','-e','installed_sync','1','-e','sync_origin',origin,
+        '-e','sync_item',androidItem.payload.id,'-e','sync_cert',ca.toString('base64'),'-e','sync_user',credentials.username,
+        '-e','sync_password',credentials.password,'ph.printshop.pos.preview.test/ph.printshop.pos.NativeQuoteSmoke'];
+      const output=await new Promise((resolve,reject)=>{
+        const client=spawn('adb',instrumentArgs,{stdio:['ignore','pipe','ignore']});
+        let evidence='';
+        const kill=setTimeout(()=>client.kill(),120000);
+        client.stdout.setEncoding('utf8').on('data',chunk=>{evidence+=chunk;if(evidence.length>100000)client.kill();});
+        client.once('error',()=>{clearTimeout(kill);reject(new Error('Installed Android invocation failed'));});
+        client.once('exit',(code,signal)=>{clearTimeout(kill);if(code===0)resolve(evidence);else reject(new Error('Installed Android failed: '+(signal||code)));});
+      });
+      // Do not print instrumentation invocation arguments or unrestricted log output.
+      assert.ok(output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS')&&!output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL')&&/INSTRUMENTATION_CODE: -1(?:\r?\n|$)/.test(output),'Installed Android HTTPS marker missing');
+      const actual=await request('/api/inventory',{headers:{Authorization:'Bearer '+session.payload.token}});
+      assert.equal(actual.status,200);
+      assert.equal(actual.payload.items.find(i=>i.id===androidItem.payload.id).quantityOnHand,21.25);
+      const movements=actual.payload.stockMovements.filter(m=>m.inventoryItemId===androidItem.payload.id&&m.movementType==='adjustment');
+      assert.equal(movements.length,1);assert.equal(movements[0].quantityDelta,1.25);
+      assert.equal(movements[0].note,'Synthetic installed Android stock adjustment');
+      console.log('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS: real desktop stock and installed SQLite acknowledgment verified');
+    }finally{execFileSync('adb',['reverse','--remove',port],{stdio:'ignore'});}
+  }
   console.log('NATIVE_DESKTOP_HTTPS_PASS: actual Java login, inventory, applied adjustment, lost acknowledgment, duplicate retry, conflict and stale session checks');
   console.log('PASS trusted HTTPS, exact Host/Origin, local-only setup and PIN, password login, anonymous denial and loopback isolation');
 } finally {
