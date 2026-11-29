@@ -62,7 +62,14 @@ final class SyncOutboxStore {
                         sequence=c.getLong(0);
                         if(!row.itemId.equals(c.getString(1))||row.hundredths!=c.getLong(2)||!row.note.equals(c.getString(3))||
                             !row.occurredAt.equals(c.getString(4))||c.moveToNext())throw stale();
-                    }else sequence=enqueue(session,clock.get(),row);
+                    }else{
+                        // A new intent cannot conceal an unresolved earlier adjustment.
+                        try(Cursor unresolved=db.rawQuery("SELECT 1 FROM native_sync_outbox WHERE server=? AND owner=? AND state IN ('pending','conflict') LIMIT 1",
+                            new String[]{row.identity.server,row.identity.owner})){
+                            if(unresolved.moveToFirst())throw new IllegalStateException("Earlier adjustment requires reconciliation");
+                        }
+                        sequence=enqueue(session,clock.get(),row);
+                    }
                 }
                 draft.requireCurrent(active,clock.get());
                 db.setTransactionSuccessful();

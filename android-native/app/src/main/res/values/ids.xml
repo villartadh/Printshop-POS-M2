@@ -246,4 +246,10 @@
     <item name="sync_inventory_details" type="id"/>
     <item name="sync_inventory_previous" type="id"/>
     <item name="sync_inventory_next" type="id"/>
+    <item name="sync_adjustment_delta" type="id"/>
+    <item name="sync_adjustment_reason" type="id"/>
+    <item name="sync_adjustment_review" type="id"/>
+    <item name="sync_adjustment_details" type="id"/>
+    <item name="sync_adjustment_confirm" type="id"/>
+    <item name="sync_adjustment_cancel" type="id"/>
 </resources>

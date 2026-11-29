@@ -1,5 +1,9 @@
 # M2 autonomous development queue
 
+## Native inventory adjustment confirmation — 2026-11-29
+Exact parent `8b4a10f268f99616f23a7abe436d01097784165c`: software 46230016501 Windows/Linux, Android 46230016390, bridge 46230016450 all passed. Add explicit stock change review, immutable confirmation, lifecycle-leased local staging, same-draft retry, session clearing, and scope-specific unresolved pending/conflict guard. Local Activity/store Java stub compile, 24 existing draft checks, four SQLite guard assertions and 252 resource IDs passed; extended installed UI and SQLite scenarios require fresh hosted gates. No network dispatch or desktop stock change; pending/conflict recovery and deliberate sync initiation are next. Keep PR #19 draft and protected refs untouched.
+
+
 ## Reviewed native inventory adjustment candidate — 2026-11-29
 Verified prior retrieval head `7d14615f3f9fd090f145a567d7181a912c634743`: software 46225023843 (Windows/Linux), Android 46225023904 and bridge 46225023914 all passed. Active read-only inventory UI parent `1d4d71bb0a599ec52465c609caf2cc60000f6e6b` triggered software 46227321458, Android 46227321463, bridge 46227321476 (running at preparation). Isolated adjustment-review increment: exact selected server item ID, signed hundredths, displayed available quantity precheck (server remains authoritative), required reason, immutable random mutation identity, exact session generation; atomic idempotent enqueue of reviewed draft, duplicate confirmation returns original sequence, stale session rejects. Local 24 adjustment and 15 retrieval checks passed; store compiled against Android stubs, new installed SQLite tests pending. No UI action or live network mutation yet. Publish only after exact parent gates green and single-writer CAS; next connect explicit review/confirmation to lifecycle-leased outbox, display pending/conflict status and add installed end-to-end acceptance.
 

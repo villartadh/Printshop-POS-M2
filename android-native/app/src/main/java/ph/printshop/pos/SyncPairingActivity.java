@@ -20,14 +20,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Explicit native pairing. A connection is scoped to this foreground screen;
- * no saved credentials, discovery, background reconnect or inventory mutation. */
+ * no saved credentials, discovery, background reconnect or desktop inventory mutation. */
 public final class SyncPairingActivity extends Activity {
     private final SyncOutboxStore.ActiveSession active=new SyncOutboxStore.ActiveSession();
     private final SyncPairingController pairing=new SyncPairingController(active,Instant::now);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private EditText origin,username,password,deviceName;
     private Button review,confirm,cancel,loadInventory,previousItem,nextItem;
-    private TextView inventoryDetails;
+    private TextView inventoryDetails,adjustmentDetails;
+    private LinearLayout adjustmentPanel;
+    private EditText adjustmentDelta,adjustmentReason;
+    private Button reviewAdjustment,confirmAdjustment,cancelAdjustment;
+    private SyncSessionExchange.InventoryAdjustment draft;
+    private boolean saving,saveAttempted;
     private SyncSessionExchange.InventoryRead inventoryRead;
     private int inventoryIndex;
     private final Handler sessionTimer=new Handler(Looper.getMainLooper());
@@ -49,7 +54,7 @@ public final class SyncPairingActivity extends Activity {
         root.setPadding(dp(20),dp(16),dp(20),dp(16));root.setBackgroundColor(Color.rgb(247,249,252));
         scroll.addView(root);setContentView(scroll);
         label(root,"Connect to desktop POS",26);
-        label(root,"Enter the HTTPS address supplied by your desktop administrator. Verify the address before sending credentials. Inventory is read-only; no adjustments or sales are sent on this screen.",15);
+        label(root,"Enter the HTTPS address supplied by your desktop administrator. Verify the address before sending credentials. Review stock adjustments and save them on this device. Nothing is sent to desktop inventory yet.",15);
         origin=field(root,"Desktop HTTPS address",R.id.sync_origin,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI,300);
         username=field(root,"Desktop username",R.id.sync_username,InputType.TYPE_CLASS_TEXT,254);
         password=field(root,"Desktop password",R.id.sync_password,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,128);
@@ -63,6 +68,17 @@ public final class SyncPairingActivity extends Activity {
         inventoryDetails=label(root,"",16);inventoryDetails.setId(R.id.sync_inventory_details);inventoryDetails.setVisibility(View.GONE);
         previousItem=button(root,"Previous item",R.id.sync_inventory_previous);previousItem.setVisibility(View.GONE);
         nextItem=button(root,"Next item",R.id.sync_inventory_next);nextItem.setVisibility(View.GONE);
+        adjustmentPanel=new LinearLayout(this);adjustmentPanel.setOrientation(LinearLayout.VERTICAL);root.addView(adjustmentPanel);
+        adjustmentDelta=field(adjustmentPanel,"Stock change (positive to add, negative to remove)",R.id.sync_adjustment_delta,InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_SIGNED|InputType.TYPE_NUMBER_FLAG_DECIMAL,16);
+        adjustmentReason=field(adjustmentPanel,"Reason for change",R.id.sync_adjustment_reason,InputType.TYPE_CLASS_TEXT,500);
+        reviewAdjustment=button(adjustmentPanel,"Review stock change",R.id.sync_adjustment_review);
+        adjustmentDetails=label(adjustmentPanel,"",16);adjustmentDetails.setId(R.id.sync_adjustment_details);
+        confirmAdjustment=button(adjustmentPanel,"Save change on this device",R.id.sync_adjustment_confirm);
+        cancelAdjustment=button(adjustmentPanel,"Cancel review",R.id.sync_adjustment_cancel);
+        reviewAdjustment.setOnClickListener(v->reviewStockChange());
+        confirmAdjustment.setOnClickListener(v->saveStockChange());
+        cancelAdjustment.setOnClickListener(v->{if(!saving&&!saveAttempted){clearAdjustment();loadInventory.setEnabled(true);showInventoryItem(inventoryIndex);}});
+        clearAdjustment();adjustmentPanel.setVisibility(View.GONE);
         loadInventory.setOnClickListener(v->loadInventory());
         previousItem.setOnClickListener(v->showInventoryItem(inventoryIndex-1));
         nextItem.setOnClickListener(v->showInventoryItem(inventoryIndex+1));
@@ -135,6 +151,7 @@ public final class SyncPairingActivity extends Activity {
         });
     }
     private void loadInventory(){
+        if(saving||draft!=null)return;
         if(!foreground||!pairing.connected()){cancelConnection();return;}
         clearInventory();loadInventory.setEnabled(false);
         final long epoch=++uiEpoch;
@@ -156,6 +173,7 @@ public final class SyncPairingActivity extends Activity {
     }
     private void clearInventory(){
         inventoryRead=null;inventoryIndex=0;
+        if(adjustmentPanel!=null){clearAdjustment();adjustmentPanel.setVisibility(View.GONE);}
         if(inventoryDetails!=null){
             inventoryDetails.setText("");inventoryDetails.setVisibility(View.GONE);
             previousItem.setVisibility(View.GONE);nextItem.setVisibility(View.GONE);
@@ -163,17 +181,17 @@ public final class SyncPairingActivity extends Activity {
         }
     }
     private void showInventoryItem(int index){
-        if(!foreground||inventoryRead==null)return;
+        if(!foreground||inventoryRead==null||draft!=null||saving)return;
         try{
             var snapshot=inventoryRead.current(Instant.now());
             int count=snapshot.items.size();
             if(count==0){
                 inventoryDetails.setText("No active desktop inventory items.");
                 inventoryDetails.setVisibility(View.VISIBLE);
-                status.setText("Desktop inventory loaded — read-only");return;
+                status.setText("Desktop inventory loaded — no items");return;
             }
             if(index<0||index>=count)return;
-            inventoryIndex=index;
+            clearAdjustment();inventoryIndex=index;
             var item=snapshot.items.get(index);
             inventoryDetails.setText("Item "+(index+1)+" of "+count+"\n"+item.name+"\nID: "+item.id+
                 "\nOn hand: "+quantity(item.onHandHundredths)+" "+item.unit+
@@ -182,8 +200,63 @@ public final class SyncPairingActivity extends Activity {
             inventoryDetails.setVisibility(View.VISIBLE);
             previousItem.setVisibility(View.VISIBLE);previousItem.setEnabled(index>0);
             nextItem.setVisibility(View.VISIBLE);nextItem.setEnabled(index+1<count);
-            status.setText("Desktop inventory loaded — read-only");
+            adjustmentPanel.setVisibility(View.VISIBLE);
+            status.setText("Desktop inventory loaded — review a stock change below");
         }catch(IllegalArgumentException e){cancelConnection();status.setText("Session ended — reconnect to view inventory.");}
+    }
+    private void clearAdjustment(){
+        draft=null;saving=false;saveAttempted=false;
+        adjustmentDelta.setText("");adjustmentReason.setText("");
+        adjustmentDelta.setEnabled(true);adjustmentReason.setEnabled(true);
+        reviewAdjustment.setEnabled(true);reviewAdjustment.setVisibility(View.VISIBLE);
+        adjustmentDetails.setText("");adjustmentDetails.setVisibility(View.GONE);
+        confirmAdjustment.setText("Save change on this device");confirmAdjustment.setVisibility(View.GONE);confirmAdjustment.setEnabled(true);
+        cancelAdjustment.setVisibility(View.GONE);
+    }
+    private void reviewStockChange(){
+        if(!foreground||saving||draft!=null||inventoryRead==null)return;
+        try{
+            var now=Instant.now();
+            var item=inventoryRead.current(now).items.get(inventoryIndex);
+            draft=inventoryRead.review(inventoryIndex,adjustmentDelta.getText().toString(),adjustmentReason.getText().toString().trim(),now);
+            adjustmentDetails.setText("Review: "+item.name+" (ID: "+item.id+")\nChange: "+quantity(draft.row.hundredths)+" "+item.unit+
+                "\nReason: "+draft.row.note+"\nThis saves a pending change only. Desktop stock will not change yet.");
+            adjustmentDelta.setEnabled(false);adjustmentReason.setEnabled(false);
+            reviewAdjustment.setVisibility(View.GONE);adjustmentDetails.setVisibility(View.VISIBLE);
+            confirmAdjustment.setVisibility(View.VISIBLE);cancelAdjustment.setVisibility(View.VISIBLE);
+            previousItem.setEnabled(false);nextItem.setEnabled(false);loadInventory.setEnabled(false);
+            status.setText("Review the stock change before saving.");
+        }catch(IllegalArgumentException ex){
+            if(!pairing.connected()){cancelConnection();return;}
+            status.setText("Enter a valid stock change and reason. Check the available quantity.");
+        }
+    }
+    private void saveStockChange(){
+        if(!foreground||saving||draft==null)return;
+        final var reviewed=draft;
+        final long epoch=++uiEpoch;
+        saving=true;saveAttempted=true;confirmAdjustment.setEnabled(false);cancelAdjustment.setVisibility(View.GONE);
+        status.setText("Saving stock change on this device…");
+        worker.execute(()->{
+            boolean saved=false;
+            try(CatalogStore catalog=new CatalogStore(this)){
+                new SyncOutboxStore(catalog.getWritableDatabase()).enqueueReviewed(active,reviewed,Instant::now);
+                saved=true;
+            }catch(RuntimeException ignored){/* Retain exact draft for uncertain save or retry; no details exposed. */}
+            final boolean success=saved;
+            runOnUiThread(()->{
+                if(!foreground||epoch!=uiEpoch||isFinishing()||isDestroyed())return;
+                if(!pairing.connected()){cancelConnection();return;}
+                saving=false;
+                if(success){
+                    clearInventory();
+                    status.setText("Stock change saved on this device — not sent to desktop.");
+                }else{
+                    confirmAdjustment.setText("Retry saving this same change");confirmAdjustment.setEnabled(true);
+                    status.setText("Unable to confirm save. An earlier change may need review. Retry only this same change or disconnect.");
+                }
+            });
+        });
     }
     private static String quantity(long hundredths){
         return java.math.BigDecimal.valueOf(hundredths,2).toPlainString();

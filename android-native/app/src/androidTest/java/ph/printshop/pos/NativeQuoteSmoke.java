@@ -3153,6 +3153,14 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     TextView details=opened.findViewById(R.id.sync_inventory_details);
                     require(details.getText().toString().contains("Available: 10.33 sheet")&&details.getText().toString().contains("ID: paper-1"),"inventory identity or precision incorrect");
                     require(!opened.findViewById(R.id.sync_inventory_previous).isEnabled()&&opened.findViewById(R.id.sync_inventory_next).isEnabled(),"inventory navigation bounds incorrect");
+                    ((EditText)opened.findViewById(R.id.sync_adjustment_delta)).setText("-1.25");
+                    ((EditText)opened.findViewById(R.id.sync_adjustment_reason)).setText("Synthetic count");
+                    opened.findViewById(R.id.sync_adjustment_review).performClick();
+                    TextView adjustment=opened.findViewById(R.id.sync_adjustment_details);
+                    require(adjustment.getText().toString().contains("ID: paper-1")&&adjustment.getText().toString().contains("-1.25 sheet")&&adjustment.getText().toString().contains("Synthetic count"),"review identity or amount incorrect");
+                    require(opened.findViewById(R.id.sync_adjustment_confirm).getVisibility()==View.VISIBLE&&!opened.findViewById(R.id.sync_inventory_next).isEnabled(),"review did not fence navigation");
+                    opened.findViewById(R.id.sync_adjustment_cancel).performClick();
+                    require(opened.findViewById(R.id.sync_adjustment_confirm).getVisibility()==View.GONE&&opened.findViewById(R.id.sync_inventory_next).isEnabled(),"cancel review did not restore navigation");
                     opened.findViewById(R.id.sync_inventory_next).performClick();
                     require(details.getText().toString().contains("ID: ink-2")&&!opened.findViewById(R.id.sync_inventory_next).isEnabled(),"inventory selection incorrect");
                     active.replace(null);
