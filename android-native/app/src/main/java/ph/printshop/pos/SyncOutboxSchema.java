@@ -133,7 +133,21 @@ final class SyncOutboxSchema {
     static boolean conflictJournalPresent(SQLiteDatabase db){
         try(android.database.Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_sync_conflict_reviews'",null)){return c.moveToFirst();}
     }
+    static boolean closureJournalPresent(SQLiteDatabase db){
+        try(android.database.Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_sync_conflict_closures'",null)){return c.moveToFirst();}
+    }
     static void validateBackup(SQLiteDatabase db){
+        if(db.getVersion()>=25&&!closureJournalPresent(db))throw new IllegalStateException("Missing conflict closure journal");
+        if(closureJournalPresent(db)){
+            try(android.database.Cursor c=db.rawQuery("SELECT c.reason,c.recorded_at,r.recorded_at FROM native_sync_conflict_closures c LEFT JOIN native_sync_conflict_reviews r ON r.sequence=c.sequence",null)){
+                while(c.moveToNext()){
+                    String reason=c.getString(0);
+                    if(reason==null||reason.trim().isEmpty()||reason.length()>500||c.getString(2)==null)throw new IllegalStateException("Invalid conflict closure reference");
+                    try{SyncRequestEncoder.quote(reason);if(java.time.Instant.parse(c.getString(1)).isBefore(java.time.Instant.parse(c.getString(2))))throw new IllegalArgumentException("Closure precedes review");}
+                    catch(RuntimeException ex){throw new IllegalStateException("Invalid conflict closure record",ex);}
+                }
+            }
+        }
         if(db.getVersion()>=24&&!conflictJournalPresent(db))throw new IllegalStateException("Missing conflict review journal");
         if(conflictJournalPresent(db)){
             try(android.database.Cursor c=db.rawQuery("SELECT r.note,r.recorded_at FROM native_sync_conflict_reviews r LEFT JOIN native_sync_outbox o ON o.sequence=r.sequence WHERE o.sequence IS NULL OR o.state<>'conflict' OR o.version<>2",null)){

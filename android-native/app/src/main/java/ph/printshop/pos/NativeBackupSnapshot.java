@@ -99,13 +99,13 @@ final class NativeBackupSnapshot {
         File file=null;BackupStaging staging=null;byte[] migrated=null;
         try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,to,password)){
             int from=decoded.schema;
-            if((requiredFrom!=0&&from!=requiredFrom)||(from!=21&&from!=22&&from!=23)||from>=to)
+            if((requiredFrom!=0&&from!=requiredFrom)||(from!=21&&from!=22&&from!=23&&from!=24)||from>=to)
                 throw new IllegalArgumentException("Unexpected native archive schema");
             Map<String,String> expected;
             try(SQLiteDatabase reference=SQLiteDatabase.create(null)){
                 CatalogStore.createSchemaThrough21(reference);
                 if(from>=22)QuoteProductionJournal.upgrade(reference);
-                if(from>=23){reference.beginTransaction();try{SyncOutboxSchema.install(reference);reference.setTransactionSuccessful();}finally{reference.endTransaction();}}
+                if(from>=23){reference.beginTransaction();try{SyncOutboxSchema.install(reference);if(from>=24)SyncOutboxSchema.installConflictJournal(reference);reference.setTransactionSuccessful();}finally{reference.endTransaction();}}
                 expected=schema(reference);
             }
             staging=BackupStaging.acquire(privateDirectory);
@@ -121,7 +121,8 @@ final class NativeBackupSnapshot {
                 try{
                     if(from==21)QuoteProductionJournal.upgrade(candidate);
                     if(from<23&&to>=23)SyncOutboxSchema.install(candidate);
-                    if(to>=24)SyncOutboxSchema.installConflictJournal(candidate);
+                    if(from<24&&to>=24)SyncOutboxSchema.installConflictJournal(candidate);
+                    if(to>=25)SyncOutboxSchema.installConflictClosures(candidate);
                     candidate.setVersion(to);
                     if(!schema(trusted).equals(schema(candidate)))throw new IllegalArgumentException("Migrated schema differs from current app");
                     validate(candidate);

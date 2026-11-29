@@ -152,8 +152,8 @@ public final class CashierPreviewActivity extends Activity {
             case "Use up to three decimal places.":return message;
             case "Enter a printable reason (1–160 characters).":return message;
             case "Owner authorization required":return message;
-            case "Unexpected native archive schema":return "Only native schema 21, 22 or 23 archives can be converted. Choose Validate for schema 24.";
-            case "Older native schema requires isolated migration":return "Older archive: select it again and use Convert native schema 21, 22 or 23 backup if applicable.";
+            case "Unexpected native archive schema":return "Only native schema 21, 22, 23 or 24 archives can be converted. Choose Validate for schema 25.";
+            case "Older native schema requires isolated migration":return "Older archive: select it again and use Convert native schema 21, 22, 23 or 24 backup if applicable.";
             case "Backup encryption or authentication failed":return "Backup authentication failed. Select the archive again and check its passphrase.";
             case "Invalid source native schema":
             case "Sync history requires reconciliation before restore":
@@ -492,7 +492,7 @@ public final class CashierPreviewActivity extends Activity {
     }
     private void showBackupValidation(){
         if(pendingBackupImport==null){refreshDashboard();return;}
-        mode="backup-validation";screen("Validate selected backup","Enter the separate archive passphrase. Validate current archives or convert an older native schema 21, 22 or 23 archive to a new encrypted file. No data will be restored or changed.");
+        mode="backup-validation";screen("Validate selected backup","Enter the separate archive passphrase. Validate current archives or convert an older native schema 21, 22, 23 or 24 archive to a new encrypted file. No data will be restored or changed.");
         EditText password=credentialField("Backup passphrase",R.id.cashier_backup_password);
         button("Validate read-only backup",R.id.cashier_backup_review,()->{
             android.net.Uri source=pendingBackupImport;
@@ -512,7 +512,7 @@ public final class CashierPreviewActivity extends Activity {
             },v->showBackupReview((ReviewedBackup)v));
             if(!queued)Arrays.fill(secret,'\0');
         });
-        button("Convert native schema 21, 22 or 23 backup",R.id.cashier_backup_migrate,()->{
+        button("Convert native schema 21, 22, 23 or 24 backup",R.id.cashier_backup_migrate,()->{
             android.net.Uri source=pendingBackupImport;
             if(source==null){refreshDashboard();return;}
             char[] secret=takePassword(password);pendingBackupImport=null;
@@ -532,7 +532,7 @@ public final class CashierPreviewActivity extends Activity {
                 }
             },v->{
                 mode="backup-migrated";
-                screen("Older backup converted","The new schema 24 archive uses the same archive passphrase. Save it as a new file, then import and review it normally. Current training data remains unchanged.");
+                screen("Older backup converted","The new schema 25 archive uses the same archive passphrase. Save it as a new file, then import and review it normally. Current training data remains unchanged.");
                 back();launchBackupExport((byte[])v,source);
             });
             if(!queued)Arrays.fill(secret,'\0');
