@@ -25,7 +25,7 @@ final class NativePreRestoreRecovery {
             // This is a transactional snapshot, NOT a file replacement; RestoreJournal
             // independently refuses replacement while any SQLite sidecar remains.
             try(SQLiteDatabase db=SQLiteDatabase.openDatabase(live.toString(),null,SQLiteDatabase.OPEN_READWRITE)){
-                if(db.getVersion()!=22)throw new IllegalStateException("Unsupported current schema");
+                if(db.getVersion()!=CatalogStore.SCHEMA_VERSION)throw new IllegalStateException("Unsupported current schema");
                 boolean confirmed;
                 db.beginTransaction();
                 try{
@@ -45,7 +45,7 @@ final class NativePreRestoreRecovery {
                 }finally{db.endTransaction();}
             }
             lease.requireExclusive(live);
-            return RecoveryArchive.persist(RecoveryArchive.fixtureDirectory(context.getFilesDir().toPath(),fixtureId,true),archive,22,archivePassword);
+            return RecoveryArchive.persist(RecoveryArchive.fixtureDirectory(context.getFilesDir().toPath(),fixtureId,true),archive,CatalogStore.SCHEMA_VERSION,archivePassword);
         }finally{if(archive!=null)Arrays.fill(archive,(byte)0);}
     }
 }

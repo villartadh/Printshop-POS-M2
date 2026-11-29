@@ -61,6 +61,68 @@ try {
   assert.equal(bootstrap.status,200);
   assert.deepEqual(bootstrap.payload.transactions,[]);
   assert.equal((await fetch(local+'/api/health',{headers:{Origin:origin}})).status,403);
+  // Exercise the actual native Java protocol against the same disposable desktop server.
+  // The temporary JVM truststore contains only this synthetic server certificate.
+  const created=await request('/api/inventory',{body:{name:'Synthetic Native Paper',unit:'sheet',quantityOnHand:20,unitCost:1},headers:{Authorization:'Bearer '+session.payload.token}});
+  assert.equal(created.status,201);
+  const classes=path.join(work,'native-classes'), trust=path.join(work,'native-trust.p12');
+  await fs.mkdir(classes);
+  execFileSync('keytool',['-importcert','-noprompt','-alias','synthetic-pos','-file',cert,
+    '-keystore',trust,'-storetype','PKCS12','-storepass','synthetic-only'],{stdio:'ignore'});
+  const javaRoot=path.join(root,'android-native/app/src/main/java/ph/printshop/pos');
+  const protocol=['SyncOriginPolicy','SyncLoginExchange','SyncLoginDecoder','SyncSessionExchange','SyncHttpsTransport','SyncAckDecoder','SyncBatchPolicy','SyncRequestEncoder','SyncInventorySnapshot'];
+  execFileSync('javac',['-d',classes,...protocol.map(name=>path.join(javaRoot,name+'.java')),
+    path.join(root,'android-native/tests/SyncDesktopHttpsAcceptance.java')],{stdio:'inherit'});
+  await new Promise((resolve,reject)=>{
+    const client=spawn('java',['-Djavax.net.ssl.trustStore='+trust,'-Djavax.net.ssl.trustStorePassword=synthetic-only',
+      '-cp',classes,'ph.printshop.pos.SyncDesktopHttpsAcceptance',origin,created.payload.id],{
+      env:{...process.env,POS_SYNTHETIC_USER:credentials.username,POS_SYNTHETIC_PASSWORD:credentials.password},stdio:'inherit'
+    });
+    const kill=setTimeout(()=>client.kill(),60000);
+    client.once('error',e=>{clearTimeout(kill);reject(e);});
+    client.once('exit',(code,signal)=>{clearTimeout(kill);if(code===0)resolve();else reject(new Error('Native HTTPS acceptance failed: '+(signal||code)));});
+  });
+  const finalInventory=await request('/api/inventory',{headers:{Authorization:'Bearer '+session.payload.token}});
+  assert.equal(finalInventory.status,200);
+  assert.equal(finalInventory.payload.items.find(i=>i.id===created.payload.id).quantityOnHand,21.25);
+  const applied=finalInventory.payload.stockMovements.filter(m=>m.inventoryItemId===created.payload.id&&m.movementType==='adjustment');
+  assert.equal(applied.length,1);
+  assert.equal(applied[0].quantityDelta,1.25);
+  assert.equal(applied[0].note,'Synthetic native stock adjustment');
+  if(process.env.POS_INSTALLED_ANDROID==='1'){
+    const androidItem=await request('/api/inventory',{body:{name:'Synthetic Installed Android Paper',unit:'sheet',quantityOnHand:20,unitCost:1},headers:{Authorization:'Bearer '+session.payload.token}});
+    assert.equal(androidItem.status,201);
+    const port='tcp:'+tlsPort;
+    execFileSync('adb',['reverse',port,port],{stdio:'ignore'});
+    try{
+      const instrumentArgs=['shell','am','instrument','-w','-r','-e','installed_sync','1','-e','sync_origin',origin,
+        '-e','sync_item',androidItem.payload.id,'-e','sync_cert',ca.toString('base64'),'-e','sync_user',credentials.username,
+        '-e','sync_password',credentials.password,'ph.printshop.pos.preview.test/ph.printshop.pos.NativeQuoteSmoke'];
+      const output=await new Promise((resolve,reject)=>{
+        const client=spawn('adb',instrumentArgs,{stdio:['ignore','pipe','ignore']});
+        let evidence='';
+        const kill=setTimeout(()=>client.kill(),120000);
+        client.stdout.setEncoding('utf8').on('data',chunk=>{evidence+=chunk;if(evidence.length>100000)client.kill();});
+        client.once('error',()=>{clearTimeout(kill);reject(new Error('Installed Android invocation failed'));});
+        client.once('exit',(code,signal)=>{clearTimeout(kill);if(code===0)resolve(evidence);else reject(new Error('Installed Android failed: '+(signal||code)));});
+      });
+      // Do not print instrumentation invocation arguments or unrestricted log output.
+      assert.ok(output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS')&&!output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL')&&output.includes('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS')&&/INSTRUMENTATION_CODE: -1(?:\r?\n|$)/.test(output),'Installed Android HTTPS marker missing');
+      const actual=await request('/api/inventory',{headers:{Authorization:'Bearer '+session.payload.token}});
+      assert.equal(actual.status,200);
+      assert.equal(actual.payload.items.find(i=>i.id===androidItem.payload.id).quantityOnHand,22);
+      const movements=actual.payload.stockMovements.filter(m=>m.inventoryItemId===androidItem.payload.id&&m.movementType==='adjustment');
+      assert.equal(movements.length,4);
+      assert.equal(movements.filter(m=>m.quantityDelta===1.25&&m.note==='Synthetic installed Android stock adjustment').length,1);
+      assert.equal(movements.filter(m=>m.quantityDelta===0.75&&m.note==='Synthetic operator UI adjustment').length,1);
+      assert.equal(movements.filter(m=>m.quantityDelta===-1&&m.note==='Synthetic competing desktop adjustment').length,1);
+      assert.equal(movements.filter(m=>m.quantityDelta===1&&m.note==='Synthetic fresh replacement adjustment').length,1);
+      assert.equal(movements.filter(m=>m.note==='Synthetic operator rejected stock change').length,0);
+      console.log('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS: actual pairing, cancel, local save, explicit send, durable acknowledgment, rejection, review, closure and fresh replacement');
+      console.log('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS: real desktop stock and installed SQLite acknowledgment verified');
+    }finally{execFileSync('adb',['reverse','--remove',port],{stdio:'ignore'});}
+  }
+  console.log('NATIVE_DESKTOP_HTTPS_PASS: actual Java login, inventory, applied adjustment, lost acknowledgment, duplicate retry, conflict and stale session checks');
   console.log('PASS trusted HTTPS, exact Host/Origin, local-only setup and PIN, password login, anonymous denial and loopback isolation');
 } finally {
   if(server && server.exitCode===null && server.signalCode===null){

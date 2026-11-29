@@ -11,12 +11,25 @@ import android.widget.TextView;
 
 /** Exercises the real installed native activity, not a WebView or mock. */
 public final class NativeQuoteSmoke extends Instrumentation {
+    private Bundle syncArgs;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        if(args!=null&&"1".equals(args.getString("installed_sync")))syncArgs=args;
         start();
     }
     @Override public void onStart() {
         Bundle evidence = new Bundle();
+        if(syncArgs!=null){
+            try{
+                NativeDesktopSyncSmoke.verify(this,syncArgs);
+                evidence.putString("stream","NATIVE_INSTALLED_DESKTOP_HTTPS_PASS\nNATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS\n");
+                finish(Activity.RESULT_OK,evidence);
+            }catch(Throwable failure){
+                evidence.putString("stream","NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL: "+failure.getClass().getSimpleName()+"\n");
+                finish(Activity.RESULT_CANCELED,evidence);
+            }
+            return;
+        }
         Activity activity = null;
         int result = Activity.RESULT_CANCELED;
         String phase = "start quote Activity";
@@ -49,6 +62,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 require(hasText(root, "Total: PHP 0.01"), "centavo total mismatch");
                 require(hasText(root, "Change: PHP 0.00"), "exact tender mismatch");
             });
+            phase = "native pairing screen"; verifyPairingScreen(screen);
             phase = "catalog store"; verifyCatalog();
             phase = "catalog screen"; verifyCatalogScreen(screen);
             phase = "stock ledger"; verifyStockLedger();
@@ -73,6 +87,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase = "v19 production migration"; verifyCheckoutMigration(19);
             phase = "v20 production policy migration"; verifyCheckoutMigration(20);
             phase = "v21 quotation job migration"; verifyCheckoutMigration(21);
+            phase = "v22 sync outbox migration"; verifyCheckoutMigration(22);
             phase = "saved quotation journal"; verifySavedQuotation();
             phase = "saved quotation cash conversion"; verifyQuotationCashConversion();
             phase = "saved quotation credit conversion"; verifyQuotationCreditConversion();
@@ -97,7 +112,10 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase = "native database lifecycle fence"; verifyDatabaseLifecycleFence();
             phase = "native pre-restore recovery"; verifyPreRestoreRecovery();
             phase = "native SQLite fixture restoration"; verifyNativeRestoreCoordinator();
-            evidence.putString("stream", "NATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
+            phase = "native synchronization outbox"; NativeSyncOutboxSmoke.verify();
+            phase = "native synchronization archive migration"; NativeSyncOutboxSmoke.verifyMigration(getTargetContext().getCacheDir());
+            NativeSyncOutboxSmoke.verifyV25Migration(getTargetContext().getCacheDir());
+            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
             result = Activity.RESULT_OK;
         } catch (Throwable error) {
             evidence.putString("stream", failureDetails(phase, error));
@@ -447,8 +465,8 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 }
                 require(monitor.getHits()==1&&output!=null&&java.util.Arrays.equals(expected,output),"content provider export bytes differ");
             }finally{removeMonitor(monitor);}
-            try(BackupEnvelope.Decoded opened=BackupEnvelope.open(output,22,secret)){
-                require(opened.schema==22,"provider export schema differs");
+            try(BackupEnvelope.Decoded opened=BackupEnvelope.open(output,25,secret)){
+                require(opened.schema==25,"provider export schema differs");
             }
             trainingClick(activity,R.id.cashier_back);
             awaitText(activity,"No open shift","provider export return failed");
@@ -496,11 +514,14 @@ public final class NativeQuoteSmoke extends Instrumentation {
             try(CatalogStore store=CatalogStore.checkoutFixture(getTargetContext(),fixtureId)){
                 String token=store.signInFixture(owner,ownerSecret);
                 byte[] archive=store.encryptedFixtureBackup(token,archiveSecret);
-                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,22,archiveSecret);
+                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,25,archiveSecret);
                     java.io.FileOutputStream out=new java.io.FileOutputStream(legacyDb)){out.write(decoded.snapshot);}
                 finally{java.util.Arrays.fill(archive,(byte)0);store.signOutFixture(token);}
             }
             try(android.database.sqlite.SQLiteDatabase candidate=android.database.sqlite.SQLiteDatabase.openDatabase(legacyDb.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                candidate.execSQL("DROP TABLE native_sync_conflict_closures");
+                candidate.execSQL("DROP TABLE native_sync_conflict_reviews");
+                candidate.execSQL("DROP TABLE native_sync_outbox");
                 candidate.execSQL("DROP VIEW production_quote_current");
                 candidate.execSQL("DROP TABLE production_quote_events");
                 candidate.setVersion(21);
@@ -593,7 +614,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 char[] recoverySecret="Synthetic-UI-Recovery-Archive-01".toCharArray();
                 byte[] output;
                 try(java.io.InputStream in=new java.io.FileInputStream(exported)){output=BackupFileTransfer.read(in);}
-                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(output,22,recoverySecret)){require(decoded.schema==22&&java.util.Arrays.equals(output,expectedRecovery),"recovery export bytes or schema");}
+                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(output,25,recoverySecret)){require(decoded.schema==25&&java.util.Arrays.equals(output,expectedRecovery),"recovery export bytes or schema");}
                 finally{java.util.Arrays.fill(output,(byte)0);java.util.Arrays.fill(recoverySecret,'\0');}
                 require(!RecoveryArchive.list(scope).isEmpty(),"export removed retained original");
             }finally{java.util.Arrays.fill(expectedRecovery,(byte)0);exported.delete();}
@@ -1612,7 +1633,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 exclusive.requireExclusive(path);
             }
             try(CatalogStore reopened=CatalogStore.checkoutFixture(context,fixture)){
-                require(reopened.getReadableDatabase().getVersion()==22,"Database reopen after lifecycle exclusion");
+                require(reopened.getReadableDatabase().getVersion()==25,"Database reopen after lifecycle exclusion");
             }
         }finally{context.deleteDatabase(filename);}
     }
@@ -1648,7 +1669,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 byte[] archive=java.nio.file.Files.readAllBytes(recovery);
                 try{
                     NativeBackupSnapshot.Review review=store.reviewEncryptedFixtureBackup(owner,archive,archivePass);
-                    require(review.schema==22&&review.openShifts==0&&review.pendingOperations==0,"Recovery contents invalid");
+                    require(review.schema==25&&review.openShifts==0&&review.pendingOperations==0,"Recovery contents invalid");
                     require(trainingCount(store,"SELECT COUNT(*) FROM cashier_sessions")>=2,"Recovery altered source sessions");
                     android.database.sqlite.SQLiteDatabase live=store.getWritableDatabase();
                     live.beginTransaction();
@@ -1702,7 +1723,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             // Simulate interruption after atomic replacement but before acceptance.
             byte[] recoveryBytes=java.nio.file.Files.readAllBytes(recovery);
             try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true);
-                BackupEnvelope.Decoded decoded=BackupEnvelope.open(recoveryBytes,22,recoveryPass)){
+                BackupEnvelope.Decoded decoded=BackupEnvelope.open(recoveryBytes,25,recoveryPass)){
                 try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(live.toString(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
                     NativeRestoreCoordinator.checkpoint(db);
                 }
@@ -1745,7 +1766,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             require(java.util.Arrays.equals(archive,transferred),"encrypted archive transfer changed bytes");
             java.util.Arrays.fill(transferred,(byte)0);
             NativeBackupSnapshot.Review review=store.reviewEncryptedFixtureBackup(owner,archive,backup);
-            require(review.schema==22&&review.sales==1&&review.pendingSales==1&&review.openShifts==1,"backup review totals");
+            require(review.schema==25&&review.sales==1&&review.pendingSales==1&&review.openShifts==1,"backup review totals");
             require(review.pendingOperations==1&&review.currentOpenShifts==1&&review.currentPendingOperations==1,"restore readiness blockers missing");
             java.io.File residual=new java.io.File(context.getCacheDir(),"native-backup-123456789.db");
             try(java.io.FileOutputStream out=new java.io.FileOutputStream(residual)){out.write(1);}
@@ -1756,17 +1777,17 @@ public final class NativeQuoteSmoke extends Instrumentation {
             try{rejectStock(()->store.reviewEncryptedFixtureBackup(owner,archive,wrong));}finally{java.util.Arrays.fill(wrong,'\0');}
             byte[] bad=archive.clone();bad[bad.length-1]^=1;
             rejectStock(()->store.reviewEncryptedFixtureBackup(owner,bad,backup));
-            byte[] malformed=BackupEnvelope.seal(new byte[]{1,2,3},22,backup);
+            byte[] malformed=BackupEnvelope.seal(new byte[]{1,2,3},25,backup);
             rejectStock(()->store.reviewEncryptedFixtureBackup(owner,malformed,backup));
             require(store.expectedFixtureCash(owner,shift)==500,"backup changed source cash");
             require(trainingCount(store,"SELECT COUNT(*) FROM cashier_sessions")>=2,"backup removed source sessions");
-            try(BackupEnvelope.Decoded opened=BackupEnvelope.open(archive,22,backup)){
-                require(opened.schema==22,"backup schema mismatch");
+            try(BackupEnvelope.Decoded opened=BackupEnvelope.open(archive,25,backup)){
+                require(opened.schema==25,"backup schema mismatch");
                 try(java.io.FileOutputStream out=new java.io.FileOutputStream(decoded)){out.write(opened.snapshot);}
             }
             try(android.database.sqlite.SQLiteDatabase candidate=android.database.sqlite.SQLiteDatabase.openDatabase(decoded.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)){
                 NativeBackupSnapshot.validate(candidate);
-                require(candidate.getVersion()==22,"snapshot version mismatch");
+                require(candidate.getVersion()==25,"snapshot version mismatch");
                 try(android.database.Cursor c=candidate.rawQuery("SELECT COUNT(*) FROM checkout_requests WHERE state='APPLIED' OR state='PENDING'",null)){
                     require(c.moveToFirst()&&c.getLong(0)==2,"committed WAL sale or pending request missing");
                 }
@@ -1774,7 +1795,25 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require(c.moveToFirst()&&c.getLong(0)==500,"backup cash mismatch");
                 }
             }
-            // Synthetic predecessor snapshot: remove only the five objects added at schema 22.
+            // Synthetic predecessor snapshot: remove only the outbox and quote production objects added after schema 21.
+            try(android.database.sqlite.SQLiteDatabase candidate=android.database.sqlite.SQLiteDatabase.openDatabase(decoded.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                candidate.execSQL("DROP TABLE native_sync_conflict_closures");
+                candidate.execSQL("DROP TABLE native_sync_conflict_reviews");
+                candidate.execSQL("DROP TABLE native_sync_outbox");
+                candidate.setVersion(22);
+            }
+            byte[] v22Bytes=java.nio.file.Files.readAllBytes(decoded.toPath());
+            byte[] v22Archive=BackupEnvelope.seal(v22Bytes,22,backup);
+            java.util.Arrays.fill(v22Bytes,(byte)0);
+            byte[] v25Archive=null;
+            try{
+                v25Archive=store.migrateEncryptedFixtureBackup(owner,v22Archive,backup);
+                NativeBackupSnapshot.Review v25Review=store.reviewEncryptedFixtureBackup(owner,v25Archive,backup);
+                require(v25Review.schema==25&&v25Review.sales==1&&v25Review.pendingSales==1&&v25Review.syncHistory==0,"v22 backup migration changed data");
+            }finally{
+                java.util.Arrays.fill(v22Archive,(byte)0);
+                if(v25Archive!=null)java.util.Arrays.fill(v25Archive,(byte)0);
+            }
             try(android.database.sqlite.SQLiteDatabase candidate=android.database.sqlite.SQLiteDatabase.openDatabase(decoded.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
                 candidate.execSQL("DROP VIEW production_quote_current");
                 candidate.execSQL("DROP TABLE production_quote_events");
@@ -1790,9 +1829,9 @@ public final class NativeQuoteSmoke extends Instrumentation {
             byte[] migrated=store.migrateEncryptedFixtureBackup(owner,oldArchive,backup);
             try{
                 NativeBackupSnapshot.Review migratedReview=store.reviewEncryptedFixtureBackup(owner,migrated,backup);
-                require(migratedReview.schema==22&&migratedReview.sales==1&&migratedReview.pendingSales==1&&migratedReview.openShifts==1,"migration changed ledger totals");
+                require(migratedReview.schema==25&&migratedReview.sales==1&&migratedReview.pendingSales==1&&migratedReview.openShifts==1,"migration changed ledger totals");
                 require(store.expectedFixtureCash(owner,shift)==500,"migration changed live cash");
-                try(BackupEnvelope.Decoded old=BackupEnvelope.open(oldArchive,22,backup)){require(old.schema==21,"original archive changed");}
+                try(BackupEnvelope.Decoded old=BackupEnvelope.open(oldArchive,25,backup)){require(old.schema==21,"original archive changed");}
                 try(android.database.sqlite.SQLiteDatabase candidate=android.database.sqlite.SQLiteDatabase.openDatabase(decoded.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
                     candidate.execSQL("CREATE TABLE unexpected_legacy_object (id INTEGER)");
                 }
@@ -2094,7 +2133,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 db.setVersion(4);
             }
             try(CatalogStore store=new CatalogStore(context,filename)){
-                require(store.getReadableDatabase().getVersion()==22,"v4-to-v22 migration version wrong");
+                require(store.getReadableDatabase().getVersion()==25,"v4-to-v25 migration version wrong");
                 require(store.stockBalance(material).quantity==1500&&store.stockHistory(material,0,5).size()==1,"v4 stock lost");
                 require(store.recipeBindings(service).get(0).quantityMilli==500&&store.pricing(service).tiers.get(0).rateCentavos==250,"v4 recipe/pricing lost");
                 require(store.pendingStock(material)==null,"unexpected migrated pending request");
@@ -2292,10 +2331,12 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 if(former>=19)QuotationJournal.upgradeCreditConversion(db);
                 if(former>=20)ProductionJournal.upgrade(db);
                 if(former>=21)ProductionPolicy.upgrade(db);
+                if(former>=22)QuoteProductionJournal.upgrade(db);
                 db.setVersion(former);
             }
             try(CatalogStore store=former>=7?CatalogStore.checkoutFixture(context,fixture):new CatalogStore(context,filename)){
-                require(store.getReadableDatabase().getVersion()==22,"v5-v22 migration failed");
+                require(store.getReadableDatabase().getVersion()==25,"v5-v25 migration failed");
+                require(SyncOutboxSchema.present(store.getReadableDatabase()),"migrated outbox missing");
                 require(store.stockBalance(material).quantity==1500&&store.stockHistory(material,0,10).size()==1,"v5 stock changed");
                 require(store.pendingStock(material)!=null&&store.pendingStock(material).id.equals(pending),"v5 pending stock lost");
                 require(store.get(material).centavos==199,"v5 catalog changed");
@@ -3087,6 +3128,69 @@ public final class NativeQuoteSmoke extends Instrumentation {
             }
         } finally { context.deleteDatabase(filename); }
     }
+    private void verifyPairingScreen(Activity screen){
+        Activity pairing=null;
+        ActivityMonitor monitor=addMonitor(SyncPairingActivity.class.getName(),null,false);
+        try{
+            trainingClick(screen,R.id.open_sync_pairing);
+            pairing=waitForMonitorWithTimeout(monitor,10000);
+            require(pairing!=null,"pairing activity unavailable");
+            final Activity opened=pairing;
+            waitForIdleSync();
+            runOnMainChecked(()->{
+                require((opened.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"pairing screen capture protection missing");
+                require(!opened.findViewById(R.id.sync_password).isSaveEnabled(),"password state saving enabled");
+                require(opened.findViewById(R.id.sync_inventory_load).getVisibility()==View.GONE&&opened.findViewById(R.id.sync_inventory_details).getVisibility()==View.GONE,"unpaired inventory access");
+            });
+            trainingField(opened,R.id.sync_origin,"http://pos.example");
+            trainingField(opened,R.id.sync_username,"synthetic");
+            trainingField(opened,R.id.sync_password,"synthetic-password");
+            trainingClick(opened,R.id.sync_review);
+            awaitText(opened,"Enter a valid HTTPS address, username, password and device name.","cleartext pairing accepted");
+            runOnMainChecked(()->require(((EditText)opened.findViewById(R.id.sync_password)).length()==0,"password not cleared"));
+            trainingField(opened,R.id.sync_origin,"https://POS.example:443/");
+            trainingField(opened,R.id.sync_password,"synthetic-password");
+            trainingClick(opened,R.id.sync_review);
+            awaitText(opened,"Verify desktop address: https://pos.example","canonical origin not shown");
+            runOnMainChecked(()->require(opened.findViewById(R.id.sync_confirm).getVisibility()==View.VISIBLE,"confirmation unavailable"));
+            trainingClick(opened,R.id.sync_cancel);
+            awaitText(opened,"Not connected","cancel did not disconnect");
+            runOnMainChecked(()->require(((EditText)opened.findViewById(R.id.sync_password)).length()==0&&opened.findViewById(R.id.sync_confirm).getVisibility()==View.GONE,"cancel retained secret or confirmation"));
+            runOnMainChecked(()->require(opened.findViewById(R.id.sync_inventory_load).getVisibility()==View.GONE&&opened.findViewById(R.id.sync_inventory_details).getVisibility()==View.GONE,"disconnected inventory visible"));
+            // Synthetic authenticated projection only: no network or production credentials.
+            runOnMainChecked(()->{
+                try{
+                    var activeField=SyncPairingActivity.class.getDeclaredField("active");activeField.setAccessible(true);
+                    var active=(SyncSessionExchange.ActiveSession)activeField.get(opened);
+                    var now=java.time.Instant.now();
+                    active.replace(new SyncSessionExchange.Session(SyncOriginPolicy.parse("https://pos.example"),"synthetic-owner","synthetic.token",now.plusSeconds(60)));
+                    String payload="{\"ownerId\":\"synthetic-owner\",\"serverTime\":\""+now+"\",\"items\":[{\"id\":\"paper-1\",\"name\":\"Paper\",\"unit\":\"sheet\",\"onHandHundredths\":1234,\"reservedHundredths\":201},{\"id\":\"ink-2\",\"name\":\"Ink\",\"unit\":\"ml\",\"onHandHundredths\":500,\"reservedHundredths\":0}]}";
+                    var read=SyncSessionExchange.inventory(active,()->now,(o,b)->payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    var readField=SyncPairingActivity.class.getDeclaredField("inventoryRead");readField.setAccessible(true);readField.set(opened,read);
+                    var show=SyncPairingActivity.class.getDeclaredMethod("showInventoryItem",int.class);show.setAccessible(true);show.invoke(opened,0);
+                    TextView details=opened.findViewById(R.id.sync_inventory_details);
+                    require(details.getText().toString().contains("Available: 10.33 sheet")&&details.getText().toString().contains("ID: paper-1"),"inventory identity or precision incorrect");
+                    require(!opened.findViewById(R.id.sync_inventory_previous).isEnabled()&&opened.findViewById(R.id.sync_inventory_next).isEnabled(),"inventory navigation bounds incorrect");
+                    ((EditText)opened.findViewById(R.id.sync_adjustment_delta)).setText("-1.25");
+                    ((EditText)opened.findViewById(R.id.sync_adjustment_reason)).setText("Synthetic count");
+                    opened.findViewById(R.id.sync_adjustment_review).performClick();
+                    TextView adjustment=opened.findViewById(R.id.sync_adjustment_details);
+                    require(adjustment.getText().toString().contains("ID: paper-1")&&adjustment.getText().toString().contains("-1.25 sheet")&&adjustment.getText().toString().contains("Synthetic count"),"review identity or amount incorrect");
+                    require(opened.findViewById(R.id.sync_adjustment_confirm).getVisibility()==View.VISIBLE&&!opened.findViewById(R.id.sync_inventory_next).isEnabled(),"review did not fence navigation");
+                    opened.findViewById(R.id.sync_adjustment_cancel).performClick();
+                    require(opened.findViewById(R.id.sync_adjustment_confirm).getVisibility()==View.GONE&&opened.findViewById(R.id.sync_inventory_next).isEnabled(),"cancel review did not restore navigation");
+                    opened.findViewById(R.id.sync_inventory_next).performClick();
+                    require(details.getText().toString().contains("ID: ink-2")&&!opened.findViewById(R.id.sync_inventory_next).isEnabled(),"inventory selection incorrect");
+                    active.replace(null);
+                    opened.findViewById(R.id.sync_inventory_previous).performClick();
+                    require(details.getVisibility()==View.GONE&&details.getText().length()==0,"stale inventory retained");
+                }catch(Exception e){throw new AssertionError("Synthetic inventory UI check failed",e);}
+            });
+        }finally{
+            removeMonitor(monitor);
+            if(pairing!=null){final Activity closing=pairing;runOnMainChecked(closing::finish);waitForIdleSync();}
+        }
+    }
     private void verifyCatalogScreen(Activity screen) {
         android.content.Context context = getTargetContext();
         try (CatalogStore store = new CatalogStore(context)) {
@@ -3216,7 +3320,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             }
             java.util.List<PricingMath.Tier> tiers=java.util.Arrays.asList(new PricingMath.Tier(2000,200),new PricingMath.Tier(1000,250));
             try(CatalogStore store=new CatalogStore(context,filename)){
-                require(store.getReadableDatabase().getVersion()==22,"v3-to-v22 migration version wrong");
+                require(store.getReadableDatabase().getVersion()==25,"v3-to-v25 migration version wrong");
                 require(store.pricing(service).revision==0&&!store.pricing(service).needsAdvancedQuote(),"legacy default changed");
                 require(store.recipeRevision(service)==1&&store.stockBalance(material).quantity==1500,"migration changed recipe or stock");
                 PricingProfile saved=store.savePricing(service,1,0,PricingMath.Method.PER_PAGE,true,tiers);

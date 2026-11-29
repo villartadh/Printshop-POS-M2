@@ -233,4 +233,28 @@
     <item type="id" name="cashier_recovery_first"/>
     <item type="id" name="cashier_recovery_password"/>
     <item type="id" name="cashier_recovery_export"/>
+    <item name="open_sync_pairing" type="id"/>
+    <item name="sync_origin" type="id"/>
+    <item name="sync_username" type="id"/>
+    <item name="sync_password" type="id"/>
+    <item name="sync_device_name" type="id"/>
+    <item name="sync_review" type="id"/>
+    <item name="sync_confirm" type="id"/>
+    <item name="sync_cancel" type="id"/>
+    <item name="sync_status" type="id"/>
+    <item name="sync_inventory_load" type="id"/>
+    <item name="sync_inventory_details" type="id"/>
+    <item name="sync_inventory_previous" type="id"/>
+    <item name="sync_inventory_next" type="id"/>
+    <item name="sync_adjustment_delta" type="id"/>
+    <item name="sync_adjustment_reason" type="id"/>
+    <item name="sync_adjustment_review" type="id"/>
+    <item name="sync_adjustment_details" type="id"/>
+    <item name="sync_adjustment_confirm" type="id"/>
+    <item name="sync_adjustment_cancel" type="id"/>
+    <item name="sync_recovery_load" type="id"/>
+    <item name="sync_recovery_details" type="id"/>
+    <item name="sync_recovery_send" type="id"/>
+    <item name="sync_conflict_note" type="id"/>
+    <item name="sync_conflict_record" type="id"/>
 </resources>

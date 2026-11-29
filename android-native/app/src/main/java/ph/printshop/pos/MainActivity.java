@@ -46,6 +46,8 @@ public final class MainActivity extends Activity {
         catalog.setOnClickListener(v->startActivityForResult(new Intent(this,CatalogActivity.class),41));
         Button cashier=new Button(this);cashier.setId(R.id.open_cashier_training);cashier.setText("Cashier training preview");cashier.setMinHeight(dp(48));root.addView(cashier);
         cashier.setOnClickListener(v->startActivity(new Intent(this,CashierPreviewActivity.class)));
+        Button sync=new Button(this);sync.setId(R.id.open_sync_pairing);sync.setText("Connect to desktop POS");sync.setMinHeight(dp(48));root.addView(sync);
+        sync.setOnClickListener(v->startActivity(new Intent(this,SyncPairingActivity.class)));
         linkedService=label(root,"No service linked",16);
         price=field(root,"Base unit price (PHP)",R.id.quote_price,true);
         countSection=section(root);

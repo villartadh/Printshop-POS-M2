@@ -71,9 +71,9 @@ final class NativeBackupSnapshot {
     }
     static final class Review {
         final int schema;
-        final long sales, pendingSales, openShifts, creditSources, pendingOperations,currentOpenShifts,currentPendingOperations;
-        Review(int schema,long sales,long pendingSales,long openShifts,long creditSources,long pendingOperations,long currentOpenShifts,long currentPendingOperations){
-            this.schema=schema;this.sales=sales;this.pendingSales=pendingSales;this.openShifts=openShifts;this.creditSources=creditSources;this.pendingOperations=pendingOperations;this.currentOpenShifts=currentOpenShifts;this.currentPendingOperations=currentPendingOperations;
+        final long sales, pendingSales, openShifts, creditSources, pendingOperations,currentOpenShifts,currentPendingOperations,syncHistory,currentSyncHistory;
+        Review(int schema,long sales,long pendingSales,long openShifts,long creditSources,long pendingOperations,long currentOpenShifts,long currentPendingOperations,long syncHistory,long currentSyncHistory){
+            this.schema=schema;this.sales=sales;this.pendingSales=pendingSales;this.openShifts=openShifts;this.creditSources=creditSources;this.pendingOperations=pendingOperations;this.currentOpenShifts=currentOpenShifts;this.currentPendingOperations=currentPendingOperations;this.syncHistory=syncHistory;this.currentSyncHistory=currentSyncHistory;
         }
     }
     private static Map<String,String> schema(SQLiteDatabase db){
@@ -85,28 +85,45 @@ final class NativeBackupSnapshot {
     /** Authenticated, isolated v21 -> v22 conversion. Returns a new encrypted archive;
      * does not authorize restore, modify the original archive or replace the live database. */
     static synchronized byte[] migrateV21(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password){
-        if(!trusted.inTransaction()||trusted.getVersion()!=22)throw new IllegalStateException("Migration requires current authorized transaction");
+        return migrate(trusted,privateDirectory,archive,password,21,22);
+    }
+    /** Isolated v22 -> v23 archive migration. Used by isolated migration acceptance. */
+    static synchronized byte[] migrateV22(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password){
+        return migrate(trusted,privateDirectory,archive,password,22,23);
+    }
+    static synchronized byte[] migrateToCurrent(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password){
+        return migrate(trusted,privateDirectory,archive,password,0,CatalogStore.SCHEMA_VERSION);
+    }
+    private static byte[] migrate(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password,int requiredFrom,int to){
+        if(!trusted.inTransaction()||trusted.getVersion()!=to)throw new IllegalStateException("Migration requires current authorized transaction");
         File file=null;BackupStaging staging=null;byte[] migrated=null;
-        try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,22,password)){
-            if(decoded.schema!=21)throw new IllegalArgumentException("Only native schema 21 can migrate");
+        try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,to,password)){
+            int from=decoded.schema;
+            if((requiredFrom!=0&&from!=requiredFrom)||(from!=21&&from!=22&&from!=23&&from!=24)||from>=to)
+                throw new IllegalArgumentException("Unexpected native archive schema");
             Map<String,String> expected;
             try(SQLiteDatabase reference=SQLiteDatabase.create(null)){
                 CatalogStore.createSchemaThrough21(reference);
+                if(from>=22)QuoteProductionJournal.upgrade(reference);
+                if(from>=23){reference.beginTransaction();try{SyncOutboxSchema.install(reference);if(from>=24)SyncOutboxSchema.installConflictJournal(reference);reference.setTransactionSuccessful();}finally{reference.endTransaction();}}
                 expected=schema(reference);
             }
             staging=BackupStaging.acquire(privateDirectory);
             file=File.createTempFile("native-backup-review-",".db",staging.directory);
             try(FileOutputStream out=new FileOutputStream(file)){out.write(decoded.snapshot);out.getFD().sync();}
             try(SQLiteDatabase candidate=SQLiteDatabase.openDatabase(file.getPath(),null,SQLiteDatabase.OPEN_READONLY)){
-                if(candidate.getVersion()!=21||!expected.equals(schema(candidate)))throw new IllegalArgumentException("Invalid version 21 native schema");
+                if(candidate.getVersion()!=from||!expected.equals(schema(candidate)))throw new IllegalArgumentException("Invalid source native schema");
                 validate(candidate);
             }
             try(SQLiteDatabase candidate=SQLiteDatabase.openDatabase(file.getPath(),null,SQLiteDatabase.OPEN_READWRITE)){
                 candidate.setForeignKeyConstraintsEnabled(true);
                 candidate.beginTransaction();
                 try{
-                    QuoteProductionJournal.upgrade(candidate);
-                    candidate.setVersion(22);
+                    if(from==21)QuoteProductionJournal.upgrade(candidate);
+                    if(from<23&&to>=23)SyncOutboxSchema.install(candidate);
+                    if(from<24&&to>=24)SyncOutboxSchema.installConflictJournal(candidate);
+                    if(to>=25)SyncOutboxSchema.installConflictClosures(candidate);
+                    candidate.setVersion(to);
                     if(!schema(trusted).equals(schema(candidate)))throw new IllegalArgumentException("Migrated schema differs from current app");
                     validate(candidate);
                     candidate.setTransactionSuccessful();
@@ -119,7 +136,7 @@ final class NativeBackupSnapshot {
                 int pos=0;while(pos<migrated.length){int n=in.read(migrated,pos,migrated.length-pos);if(n<0)throw new IOException("Migration truncated");pos+=n;}
                 if(in.read()!=-1)throw new IOException("Migration changed");
             }
-            return BackupEnvelope.seal(migrated,22,password);
+            return BackupEnvelope.seal(migrated,to,password);
         }catch(IOException|android.database.sqlite.SQLiteException ex){throw new IllegalArgumentException("Unable to migrate native backup",ex);}
         finally{
             if(migrated!=null)Arrays.fill(migrated,(byte)0);
@@ -152,11 +169,12 @@ final class NativeBackupSnapshot {
                 if(strictRestore){
                     if(count(candidate,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(candidate)!=0)
                         throw new IllegalStateException("Archive has unresolved shifts or pending requests");
+                    SyncOutboxSchema.requireRestoreReady(candidate);
                     requireCredentialContinuity(trusted,candidate);
                 }
                 return new Review(decoded.schema,count(candidate,"SELECT COUNT(*) FROM checkout_sales"),
                     count(candidate,"SELECT COUNT(*) FROM checkout_requests WHERE state='PENDING'")+count(candidate,"SELECT COUNT(*) FROM credit_checkout_requests WHERE state='PENDING'"),
-                    count(candidate,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),count(candidate,"SELECT COUNT(*) FROM credit_receivable_sources"),pendingOperations(candidate),count(trusted,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),pendingOperations(trusted));
+                    count(candidate,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),count(candidate,"SELECT COUNT(*) FROM credit_receivable_sources"),pendingOperations(candidate),count(trusted,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),pendingOperations(trusted),syncHistory(candidate),syncHistory(trusted));
             }
         }catch(IOException|android.database.sqlite.SQLiteException ex){throw new IllegalArgumentException("Backup candidate is not a valid native database",ex);}
         finally{try{if(file!=null)SQLiteDatabase.deleteDatabase(file);}finally{release(staging);}}
@@ -182,8 +200,12 @@ final class NativeBackupSnapshot {
     }
     static void requireRestoreReady(SQLiteDatabase db){
         if(!db.inTransaction())throw new IllegalStateException("Restore readiness requires a transaction");
+        SyncOutboxSchema.requireRestoreReady(db);
         if(count(db,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(db)!=0)
             throw new IllegalStateException("Resolve open shifts and pending requests");
+    }
+    private static long syncHistory(SQLiteDatabase db){
+        return SyncOutboxSchema.present(db)?count(db,"SELECT COUNT(*) FROM native_sync_outbox"):0;
     }
     private static long pendingOperations(SQLiteDatabase db){
         long total=0;
@@ -220,6 +242,7 @@ final class NativeBackupSnapshot {
         }
     }
     static void validate(SQLiteDatabase db){
+        SyncOutboxSchema.validateBackup(db);
         try(Cursor c=db.rawQuery("PRAGMA integrity_check",null)){
             if(!c.moveToFirst()||!"ok".equals(c.getString(0))||c.moveToNext())throw new IllegalStateException("Backup integrity check failed");
         }
