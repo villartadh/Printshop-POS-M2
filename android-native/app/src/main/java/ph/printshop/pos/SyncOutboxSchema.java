@@ -18,6 +18,7 @@ final class SyncOutboxSchema {
           occurred_at TEXT NOT NULL CHECK(length(occurred_at) BETWEEN 1 AND 40),
           state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','acknowledged','conflict')),
           version INTEGER NOT NULL DEFAULT 1 CHECK(typeof(version)='integer' AND version>=1),
+          CHECK((state='pending' AND version=1) OR (state IN ('acknowledged','conflict') AND version=2)),
           UNIQUE(server,owner,mutation_id)
         )
         """;
@@ -59,6 +60,33 @@ final class SyncOutboxSchema {
         WHERE sequence=? AND server=? AND owner=? AND mutation_id=? AND version=?
           AND state='pending' AND item_id=? AND hundredths=? AND note=? AND occurred_at=?
         """;
+    // Backups copy rows before triggers exist: validate the reachable state/version
+    // contract independently, and fail closed on restore until reconciliation exists.
+    static final String BACKUP_INVALID = """
+        SELECT 1 FROM native_sync_outbox WHERE NOT
+          ((state='pending' AND version=1) OR (state IN ('acknowledged','conflict') AND version=2))
+        LIMIT 1
+        """;
+    static final String BACKUP_HISTORY = """
+        SELECT 1 FROM native_sync_outbox LIMIT 1
+        """;
+    static boolean present(SQLiteDatabase db){
+        try(android.database.Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_sync_outbox'",null)){
+            return c.moveToFirst();
+        }
+    }
+    static void validateBackup(SQLiteDatabase db){
+        if(!present(db))return;
+        try(android.database.Cursor c=db.rawQuery(BACKUP_INVALID,null)){
+            if(c.moveToFirst())throw new IllegalStateException("Backup sync state is invalid");
+        }
+    }
+    static void requireRestoreReady(SQLiteDatabase db){
+        if(!present(db))return;
+        try(android.database.Cursor c=db.rawQuery(BACKUP_HISTORY,null)){
+            if(c.moveToFirst())throw new IllegalStateException("Sync history requires reconciliation before restore");
+        }
+    }
     static void install(SQLiteDatabase db){
         if(!db.inTransaction())throw new IllegalStateException("Outbox migration requires transaction");
         db.execSQL(TABLE);db.execSQL(INDEX);db.execSQL(INSERT_GUARD);

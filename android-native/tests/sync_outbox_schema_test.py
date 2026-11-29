@@ -89,5 +89,32 @@ with tempfile.TemporaryDirectory() as directory:
         check(db.execute(sql["TRANSITION"],("acknowledged",*aa)).rowcount==1)
         check(db.execute(sql["TRANSITION"],("acknowledged",*aa)).rowcount==0)
     check(db.execute(sql["EXACT"],aa).fetchone() is None)
+    # Simulate backup snapshot order: copy trusted rows before installing triggers,
+    # preserve terminal history, and reject replay/erasure even if no pending rows.
+    snapshot=sqlite3.connect(":memory:")
+    snapshot.execute(sql["TABLE"])
+    check(snapshot.execute(sql["BACKUP_HISTORY"]).fetchone() is None)
+    original=db.execute("SELECT * FROM native_sync_outbox ORDER BY sequence").fetchall()
+    snapshot.executemany("INSERT INTO native_sync_outbox VALUES(?,?,?,?,?,?,?,?,?,?)",original)
+    for key in ("INDEX","INSERT_GUARD","UPDATE_GUARD","DELETE_GUARD"):
+        snapshot.execute(sql[key])
+    check(snapshot.execute("SELECT * FROM native_sync_outbox ORDER BY sequence").fetchall()==original)
+    check(snapshot.execute(sql["BACKUP_INVALID"]).fetchone() is None)
+    check(snapshot.execute(sql["BACKUP_HISTORY"]).fetchone() is not None)
+    reject(snapshot,"DELETE FROM native_sync_outbox")
+    terminal=sqlite3.connect(":memory:")
+    terminal.execute(sql["TABLE"])
+    terminal.execute("INSERT INTO native_sync_outbox VALUES(?,?,?,?,?,?,?,?,?,?)",original[0])
+    check(terminal.execute(sql["BACKUP_HISTORY"]).fetchone() is not None)
+    check(terminal.execute(sql["PENDING"],row[:2]).fetchall()==[])
+    # Even before triggers exist, impossible version/state combinations are rejected.
+    reject(terminal,"UPDATE native_sync_outbox SET version=3")
+    reject(terminal,"UPDATE native_sync_outbox SET state='pending'")
+    # Defense in depth: simulate a damaged database with ignored CHECK constraints.
+    terminal.execute("PRAGMA ignore_check_constraints=ON")
+    terminal.execute("UPDATE native_sync_outbox SET version=7")
+    check(terminal.execute(sql["BACKUP_INVALID"]).fetchone() is not None)
+    terminal.close()
+    snapshot.close()
     db.close()
 print(f"SyncOutboxSchema: {checks} SQLite checks PASS")

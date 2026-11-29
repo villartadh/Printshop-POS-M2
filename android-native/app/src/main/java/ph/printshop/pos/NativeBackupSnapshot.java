@@ -152,6 +152,7 @@ final class NativeBackupSnapshot {
                 if(strictRestore){
                     if(count(candidate,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(candidate)!=0)
                         throw new IllegalStateException("Archive has unresolved shifts or pending requests");
+                    SyncOutboxSchema.requireRestoreReady(candidate);
                     requireCredentialContinuity(trusted,candidate);
                 }
                 return new Review(decoded.schema,count(candidate,"SELECT COUNT(*) FROM checkout_sales"),
@@ -182,6 +183,7 @@ final class NativeBackupSnapshot {
     }
     static void requireRestoreReady(SQLiteDatabase db){
         if(!db.inTransaction())throw new IllegalStateException("Restore readiness requires a transaction");
+        SyncOutboxSchema.requireRestoreReady(db);
         if(count(db,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(db)!=0)
             throw new IllegalStateException("Resolve open shifts and pending requests");
     }
@@ -220,6 +222,7 @@ final class NativeBackupSnapshot {
         }
     }
     static void validate(SQLiteDatabase db){
+        SyncOutboxSchema.validateBackup(db);
         try(Cursor c=db.rawQuery("PRAGMA integrity_check",null)){
             if(!c.moveToFirst()||!"ok".equals(c.getString(0))||c.moveToNext())throw new IllegalStateException("Backup integrity check failed");
         }
