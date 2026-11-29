@@ -36,6 +36,60 @@ final class NativeSyncOutboxSmoke {
         try{run.run();}catch(IllegalArgumentException|IllegalStateException expected){return;}
         throw new AssertionError("unsafe exchange accepted");
     }
+    static void verifyMigration(java.io.File privateDirectory)throws IOException{
+        byte[] old=null,migrated=null;
+        char[] password="Synthetic-Outbox-Archive-01".toCharArray();
+        java.io.File decoded=null;
+        try(SQLiteDatabase source=SQLiteDatabase.create(null);SQLiteDatabase target=SQLiteDatabase.create(null)){
+            source.beginTransaction();
+            try{
+                CatalogStore.createSchemaThrough21(source);
+                QuoteProductionJournal.upgrade(source);
+                source.setVersion(22);
+                source.execSQL("INSERT INTO catalog VALUES('synthetic-item','MATERIAL','Synthetic paper','sheet',125,1,0)");
+                source.execSQL("INSERT INTO catalog_history VALUES('synthetic-item',1,'MATERIAL','Synthetic paper','sheet',125,0,'CREATE')");
+                old=NativeBackupSnapshot.create(source,privateDirectory,password);
+                source.setTransactionSuccessful();
+            }finally{source.endTransaction();}
+            target.beginTransaction();
+            try{
+                CatalogStore.createSchemaThrough21(target);
+                QuoteProductionJournal.upgrade(target);
+                SyncOutboxSchema.install(target);
+                target.setVersion(23);
+                migrated=NativeBackupSnapshot.migrateV22(target,privateDirectory,old,password);
+                require(NativeBackupSnapshot.review(target,privateDirectory,migrated,password).schema==23,"migration review version");
+                final byte[] current=migrated, prior=old;
+                reject(()->NativeBackupSnapshot.migrateV22(target,privateDirectory,current,password));
+                char[] wrong="Synthetic-Wrong-Archive-01".toCharArray();
+                try{reject(()->NativeBackupSnapshot.migrateV22(target,privateDirectory,prior,wrong));}
+                finally{java.util.Arrays.fill(wrong,'\0');}
+                require(!SyncOutboxSchema.present(source)&&source.getVersion()==22,"source modified");
+                try(Cursor c=target.rawQuery("SELECT COUNT(*) FROM catalog",null)){
+                    require(c.moveToFirst()&&c.getLong(0)==0,"trusted target modified");
+                }
+                target.setTransactionSuccessful();
+            }finally{target.endTransaction();}
+            decoded=java.io.File.createTempFile("synthetic-sync-migration-",".db",privateDirectory);
+            try(BackupEnvelope.Decoded result=BackupEnvelope.open(migrated,23,password);
+                java.io.FileOutputStream out=new java.io.FileOutputStream(decoded)){
+                out.write(result.snapshot);
+            }
+            try(SQLiteDatabase candidate=SQLiteDatabase.openDatabase(decoded.getPath(),null,SQLiteDatabase.OPEN_READONLY)){
+                require(candidate.getVersion()==23&&SyncOutboxSchema.present(candidate),"missing migrated schema");
+                NativeBackupSnapshot.validate(candidate);
+                SyncOutboxSchema.requireRestoreReady(candidate);
+                try(Cursor c=candidate.rawQuery("SELECT centavos FROM catalog WHERE id='synthetic-item'",null)){
+                    require(c.moveToFirst()&&c.getLong(0)==125,"original catalog changed");
+                }
+            }
+        }finally{
+            if(decoded!=null)SQLiteDatabase.deleteDatabase(decoded);
+            if(old!=null)java.util.Arrays.fill(old,(byte)0);
+            if(migrated!=null)java.util.Arrays.fill(migrated,(byte)0);
+            java.util.Arrays.fill(password,'\0');
+        }
+    }
     static void verify()throws IOException{
         try(SQLiteDatabase db=SQLiteDatabase.create(null)){
             db.beginTransaction();

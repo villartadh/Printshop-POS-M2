@@ -117,4 +117,31 @@ with tempfile.TemporaryDirectory() as directory:
     terminal.close()
     snapshot.close()
     db.close()
+# An additive migration must leave existing catalog data intact and roll back
+# the entire schema change if a later step fails (SQLiteOpenHelper transaction).
+with sqlite3.connect(":memory:") as legacy:
+    legacy.execute("CREATE TABLE legacy_catalog(id TEXT PRIMARY KEY, centavos INTEGER)")
+    legacy.execute("INSERT INTO legacy_catalog VALUES('synthetic',125)")
+    legacy.execute("PRAGMA user_version=22")
+    legacy.commit()
+    try:
+        with legacy:
+            legacy.execute("BEGIN")
+            for key in ("TABLE","INDEX","INSERT_GUARD","UPDATE_GUARD","DELETE_GUARD"):
+                legacy.execute(sql[key])
+            legacy.execute("PRAGMA user_version=23")
+            raise RuntimeError("synthetic migration failure")
+    except RuntimeError:
+        pass
+    check(legacy.execute("PRAGMA user_version").fetchone()==(22,))
+    check(legacy.execute("SELECT name FROM sqlite_master WHERE name LIKE 'native_sync_%'").fetchall()==[])
+    check(legacy.execute("SELECT * FROM legacy_catalog").fetchall()==[("synthetic",125)])
+    with legacy:
+        legacy.execute("BEGIN")
+        for key in ("TABLE","INDEX","INSERT_GUARD","UPDATE_GUARD","DELETE_GUARD"):
+            legacy.execute(sql[key])
+        legacy.execute("PRAGMA user_version=23")
+    check(legacy.execute("PRAGMA user_version").fetchone()==(23,))
+    check(legacy.execute("SELECT * FROM legacy_catalog").fetchall()==[("synthetic",125)])
+    check(legacy.execute(sql["BACKUP_HISTORY"]).fetchone() is None)
 print(f"SyncOutboxSchema: {checks} SQLite checks PASS")

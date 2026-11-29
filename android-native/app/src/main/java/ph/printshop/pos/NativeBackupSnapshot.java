@@ -85,28 +85,38 @@ final class NativeBackupSnapshot {
     /** Authenticated, isolated v21 -> v22 conversion. Returns a new encrypted archive;
      * does not authorize restore, modify the original archive or replace the live database. */
     static synchronized byte[] migrateV21(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password){
-        if(!trusted.inTransaction()||trusted.getVersion()!=22)throw new IllegalStateException("Migration requires current authorized transaction");
+        return migrate(trusted,privateDirectory,archive,password,21);
+    }
+    /** Isolated v22 -> v23 archive migration. Not connected to the live app schema yet. */
+    static synchronized byte[] migrateV22(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password){
+        return migrate(trusted,privateDirectory,archive,password,22);
+    }
+    private static byte[] migrate(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password,int from){
+        int to=from+1;
+        if(!trusted.inTransaction()||trusted.getVersion()!=to)throw new IllegalStateException("Migration requires current authorized transaction");
         File file=null;BackupStaging staging=null;byte[] migrated=null;
-        try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,22,password)){
-            if(decoded.schema!=21)throw new IllegalArgumentException("Only native schema 21 can migrate");
+        try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,to,password)){
+            if(decoded.schema!=from)throw new IllegalArgumentException("Unexpected native archive schema");
             Map<String,String> expected;
             try(SQLiteDatabase reference=SQLiteDatabase.create(null)){
                 CatalogStore.createSchemaThrough21(reference);
+                if(from==22)QuoteProductionJournal.upgrade(reference);
                 expected=schema(reference);
             }
             staging=BackupStaging.acquire(privateDirectory);
             file=File.createTempFile("native-backup-review-",".db",staging.directory);
             try(FileOutputStream out=new FileOutputStream(file)){out.write(decoded.snapshot);out.getFD().sync();}
             try(SQLiteDatabase candidate=SQLiteDatabase.openDatabase(file.getPath(),null,SQLiteDatabase.OPEN_READONLY)){
-                if(candidate.getVersion()!=21||!expected.equals(schema(candidate)))throw new IllegalArgumentException("Invalid version 21 native schema");
+                if(candidate.getVersion()!=from||!expected.equals(schema(candidate)))throw new IllegalArgumentException("Invalid source native schema");
                 validate(candidate);
             }
             try(SQLiteDatabase candidate=SQLiteDatabase.openDatabase(file.getPath(),null,SQLiteDatabase.OPEN_READWRITE)){
                 candidate.setForeignKeyConstraintsEnabled(true);
                 candidate.beginTransaction();
                 try{
-                    QuoteProductionJournal.upgrade(candidate);
-                    candidate.setVersion(22);
+                    if(from==21)QuoteProductionJournal.upgrade(candidate);
+                    else SyncOutboxSchema.install(candidate);
+                    candidate.setVersion(to);
                     if(!schema(trusted).equals(schema(candidate)))throw new IllegalArgumentException("Migrated schema differs from current app");
                     validate(candidate);
                     candidate.setTransactionSuccessful();
@@ -119,7 +129,7 @@ final class NativeBackupSnapshot {
                 int pos=0;while(pos<migrated.length){int n=in.read(migrated,pos,migrated.length-pos);if(n<0)throw new IOException("Migration truncated");pos+=n;}
                 if(in.read()!=-1)throw new IOException("Migration changed");
             }
-            return BackupEnvelope.seal(migrated,22,password);
+            return BackupEnvelope.seal(migrated,to,password);
         }catch(IOException|android.database.sqlite.SQLiteException ex){throw new IllegalArgumentException("Unable to migrate native backup",ex);}
         finally{
             if(migrated!=null)Arrays.fill(migrated,(byte)0);
