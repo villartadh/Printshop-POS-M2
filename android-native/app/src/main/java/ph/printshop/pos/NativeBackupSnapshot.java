@@ -71,9 +71,10 @@ final class NativeBackupSnapshot {
     }
     static final class Review {
         final int schema;
+        final boolean terminalSyncHistoryMatches;
         final long sales, pendingSales, openShifts, creditSources, pendingOperations,currentOpenShifts,currentPendingOperations,syncHistory,currentSyncHistory;
-        Review(int schema,long sales,long pendingSales,long openShifts,long creditSources,long pendingOperations,long currentOpenShifts,long currentPendingOperations,long syncHistory,long currentSyncHistory){
-            this.schema=schema;this.sales=sales;this.pendingSales=pendingSales;this.openShifts=openShifts;this.creditSources=creditSources;this.pendingOperations=pendingOperations;this.currentOpenShifts=currentOpenShifts;this.currentPendingOperations=currentPendingOperations;this.syncHistory=syncHistory;this.currentSyncHistory=currentSyncHistory;
+        Review(int schema,long sales,long pendingSales,long openShifts,long creditSources,long pendingOperations,long currentOpenShifts,long currentPendingOperations,long syncHistory,long currentSyncHistory,boolean terminalSyncHistoryMatches){
+            this.schema=schema;this.sales=sales;this.pendingSales=pendingSales;this.openShifts=openShifts;this.creditSources=creditSources;this.pendingOperations=pendingOperations;this.currentOpenShifts=currentOpenShifts;this.currentPendingOperations=currentPendingOperations;this.syncHistory=syncHistory;this.currentSyncHistory=currentSyncHistory;this.terminalSyncHistoryMatches=terminalSyncHistoryMatches;
         }
     }
     private static Map<String,String> schema(SQLiteDatabase db){
@@ -145,7 +146,7 @@ final class NativeBackupSnapshot {
     }
     /** Read-only candidate inspection; never opens candidate in SQLiteOpenHelper or runs migrations. */
     static synchronized Review review(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password){
-        return reviewInternal(trusted,privateDirectory,archive,password,false);
+        return reviewInternal(trusted,privateDirectory,archive,password,false,false);
     }
     /** Strict restore-only review: no account resurrection, stale credentials or lockout rollback.
      * Ordinary read-only archive review remains available for historical inspection. */
@@ -153,9 +154,15 @@ final class NativeBackupSnapshot {
         if(!trusted.inTransaction())throw new IllegalStateException("Restore review requires transaction");
         CashierSecurity.requireOwner(CashierJournal.requireSession(trusted,ownerToken,System.currentTimeMillis()).role);
         requireRestoreReady(trusted);
-        return reviewInternal(trusted,privateDirectory,archive,password,true);
+        return reviewInternal(trusted,privateDirectory,archive,password,true,false);
     }
-    private static Review reviewInternal(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password,boolean strictRestore){
+    /** Only the stopped-writer fixture coordinator may opt into terminal history. */
+    static synchronized Review reviewForRestoreLocked(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password,String ownerToken,DatabaseLifecycleLease lease)throws IOException{
+        requireRestoreReadyLocked(trusted,lease);
+        CashierSecurity.requireOwner(CashierJournal.requireSession(trusted,ownerToken,System.currentTimeMillis()).role);
+        return reviewInternal(trusted,privateDirectory,archive,password,true,true);
+    }
+    private static Review reviewInternal(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password,boolean strictRestore,boolean terminalHistory){
         if(!trusted.inTransaction())throw new IllegalStateException("Backup review requires authorized transaction");
         File file=null;BackupStaging staging=null;
         try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,trusted.getVersion(),password)){
@@ -169,12 +176,13 @@ final class NativeBackupSnapshot {
                 if(strictRestore){
                     if(count(candidate,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(candidate)!=0)
                         throw new IllegalStateException("Archive has unresolved shifts or pending requests");
-                    SyncOutboxSchema.requireRestoreReady(candidate);
+                    if(terminalHistory)SyncRestoreHistory.requireIdenticalTerminalHistory(trusted,candidate);
+                    else SyncOutboxSchema.requireRestoreReady(candidate);
                     requireCredentialContinuity(trusted,candidate);
                 }
                 return new Review(decoded.schema,count(candidate,"SELECT COUNT(*) FROM checkout_sales"),
                     count(candidate,"SELECT COUNT(*) FROM checkout_requests WHERE state='PENDING'")+count(candidate,"SELECT COUNT(*) FROM credit_checkout_requests WHERE state='PENDING'"),
-                    count(candidate,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),count(candidate,"SELECT COUNT(*) FROM credit_receivable_sources"),pendingOperations(candidate),count(trusted,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),pendingOperations(trusted),syncHistory(candidate),syncHistory(trusted));
+                    count(candidate,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),count(candidate,"SELECT COUNT(*) FROM credit_receivable_sources"),pendingOperations(candidate),count(trusted,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'"),pendingOperations(trusted),syncHistory(candidate),syncHistory(trusted),terminalHistoryMatches(trusted,candidate));
             }
         }catch(IOException|android.database.sqlite.SQLiteException ex){throw new IllegalArgumentException("Backup candidate is not a valid native database",ex);}
         finally{try{if(file!=null)SQLiteDatabase.deleteDatabase(file);}finally{release(staging);}}
@@ -203,6 +211,19 @@ final class NativeBackupSnapshot {
         SyncOutboxSchema.requireRestoreReady(db);
         if(count(db,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(db)!=0)
             throw new IllegalStateException("Resolve open shifts and pending requests");
+    }
+    static void requireRestoreReadyLocked(SQLiteDatabase db,DatabaseLifecycleLease lease)throws IOException{
+        if(!db.inTransaction()||lease==null)throw new IllegalStateException("Restore readiness requires exclusive transaction");
+        lease.requireExclusive(java.nio.file.Paths.get(db.getPath()));
+        SyncRestoreHistory.requireTerminalHistory(db);
+        if(count(db,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(db)!=0)
+            throw new IllegalStateException("Resolve open shifts and pending requests");
+    }
+    // Read-only preview is advisory; restore independently repeats the comparison under exclusive lease.
+    private static boolean terminalHistoryMatches(SQLiteDatabase trusted,SQLiteDatabase candidate){
+        if(trusted.getVersion()!=25||candidate.getVersion()!=25)return false;
+        try{SyncRestoreHistory.requireIdenticalTerminalHistory(trusted,candidate);return true;}
+        catch(IllegalStateException refused){return false;}
     }
     private static long syncHistory(SQLiteDatabase db){
         return SyncOutboxSchema.present(db)?count(db,"SELECT COUNT(*) FROM native_sync_outbox"):0;
