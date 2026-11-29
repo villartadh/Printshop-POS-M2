@@ -121,6 +121,17 @@ final class NativeSyncOutboxSmoke {
                 return mixed;
             })==2,"incorrect terminal count");
             state(db,"a","acknowledged",2);state(db,"b","pending",1);
+            var recovery=store.recovery(active,()->NOW);
+            var outstanding=recovery.current(NOW);
+            require(outstanding.size()==2&&!recovery.more&&outstanding.get(0).adjustment.identity.id.equals("b")&&
+                outstanding.get(0).state.equals("pending")&&outstanding.get(1).adjustment.identity.id.equals("c")&&
+                outstanding.get(1).state.equals("conflict"),"recovery scope, ordering or state incorrect");
+            reject(()->recovery.current(original.expires));
+            active.replace(other);
+            reject(()->recovery.current(NOW));
+            require(store.recovery(active,()->NOW).current(NOW).size()==1,"other scope recovery incorrect");
+            active.replace(original);
+            reject(()->recovery.current(NOW));
             state(db,"c","conflict",2);state(db,"isolated","pending",1);
             reject(()->store.synchronize(active,()->NOW,(o,b,p)->mixed));
             state(db,"b","pending",1);

@@ -1,5 +1,9 @@
 # M2 autonomous development queue
 
+## Native unfinished stock recovery — 2026-11-29
+Exact parent `3c9fb03c8b786ef8f1b5df6365e12837069006da` hosted software 46231834370, Android 46231834390, bridge 46231834367: all four passed. Develop `c15616fc5f033e05e672f9edc36452c3737e6e74` documentation-only cleanup passed software 46232148511 and Android 46232148500, all three jobs. Merge both parents without changing app baseline; add session-fenced read-only pending/conflict recovery projection and foreground screen, original item/amount/reason/reference, 50-row bound and account/server separation. Local Activity/store stub compile, 24 adjustment checks, six SQLite recovery assertions and 254 unique IDs passed; installed recovery tests await fresh CI. No desktop transmission, editing or discarding originals. Next exact hosted gates then explicit safe pending transmission and conflict reconciliation; keep PR #19 draft.
+
+
 ## Native inventory adjustment confirmation — 2026-11-29
 Exact parent `8b4a10f268f99616f23a7abe436d01097784165c`: software 46230016501 Windows/Linux, Android 46230016390, bridge 46230016450 all passed. Add explicit stock change review, immutable confirmation, lifecycle-leased local staging, same-draft retry, session clearing, and scope-specific unresolved pending/conflict guard. Local Activity/store Java stub compile, 24 existing draft checks, four SQLite guard assertions and 252 resource IDs passed; extended installed UI and SQLite scenarios require fresh hosted gates. No network dispatch or desktop stock change; pending/conflict recovery and deliberate sync initiation are next. Keep PR #19 draft and protected refs untouched.
 
@@ -746,3 +750,18 @@ Exact 18ed643007f0b1e6b72d17cc56b9994f9df8f896 passed all four hosted latest job
 
 ### Native synchronization — authoritative inventory projection
 Exact eac51b83d95d4c8b6d1673e278c76f2ca6cbeb84 passed all four hosted latest jobs (software 46221375143, Android 46221375136, bridge 46221375116), including installed pairing screen. Added authenticated read-only /api/sync/inventory projection with canonical desktop item IDs, names/units, exact integer hundredths on-hand and reserved, owner and server time; excludes archived rows and private supplier/history, bounds 1000 rows and 1 MiB, fails closed on unsupported quantities. Android strict UTF-8 decoder binds owner and origin to active session, rejects duplicate IDs/fields, unknown fields, malformed values, expiry and oversized snapshots. 24 new Java checks and 2 Node projection suites passed locally (Java 21 source/target17, Node24; hosted Java17/Node22 and API acceptance pending). Added mandatory JVM test and authenticated real-server acceptance check. No Android GET transport, UI inventory writes, real data or promotion; next authenticated GET with session fence, then selecting authoritative item and queueing exact mutation. Hourly sole writer; PR #19 draft and protected refs unchanged.
+
+
+## Branch cleanup recovery register — 2026-11-29
+Owner explicitly requested deletion of integrated feature branches. At integrated develop `bb709cfc2c3383108c9b5aaee35d26ad8331e2ff` (software 46115158697 and Android 46115158805 passed), each listed branch is an ancestor with zero unique commits, all three exact-tip Windows/Linux/Android jobs passed, and no open PR uses its head or base. Verify refs and automation again immediately before cleanup; these are recovery SHAs, not a claim of completed deletion until independently verified.
+- `feature/native-android-backup`: `356bdf58d18bda04e0c890b6403e197241f1b6f7`; runs 46113353879, 46113353871.
+- `feature/native-android-checkout`: `d41b46819fb5e214a8bbe39200df56dc34cb06f4`; runs 45960367011, 45960367060.
+- `feature/native-android-pricing-math`: `4a550e3d2fe9d7955dc8c02626095d70aa7efd86`; runs 45925292623, 45925292617.
+- `feature/native-android-pricing-settings`: `743c5b637ca1f8148d3fc90bc85cc433562fe235`; runs 45958245581, 45958245568.
+- `feature/native-android-production`: `31fa60e9fa0aafd4ace68b5802b93a2e42ccb88d`; runs 46009240032, 46009240327.
+- `feature/native-android-quotations`: `bab39791e497c6a5ac4c961c32dec63f135b6192`; runs 45987221521, 45987221538.
+- `feature/native-android-receipts`: `69496a4de0cc5a14726355bbf5e92fdd5509d6bd`; runs 46011649274, 46011649212.
+- `feature/native-android-stock-recovery`: `8a20f4f82cebd6ea2ee10ced3bdc46e339fa8e0f`; runs 45959148931, 45959148892.
+Preserve main, develop, baseline/v0.9.5, pilot/v0.9.6, automation/bridge-cas-pilot and active feature/native-android-sync (PR #19, incomplete). This documentation-only update does not alter app source. Reconcile PR #19 against updated develop and rerun exact current-base gates before integration. Hourly automation unchanged.
+
+Independent cleanup verified: all eight listed branch refs removed; recovery SHAs preserved. See issue #14.

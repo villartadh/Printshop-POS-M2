@@ -91,6 +91,50 @@ final class SyncOutboxStore {
         return Collections.unmodifiableList(result);
     }
 
+    /** Read-only recovery view. Exact account/server scope and session generation
+     * are checked again before displaying the immutable original requests. */
+    static final class RecoveryRow {
+        final SyncRequestEncoder.Adjustment adjustment;
+        final String state;
+        RecoveryRow(SyncRequestEncoder.Adjustment adjustment,String state,long version){
+            if(!("pending".equals(state)&&version==1||"conflict".equals(state)&&version==2))
+                throw stale();
+            this.adjustment=adjustment;this.state=state;
+        }
+    }
+    static final class RecoveryRead {
+        private final ActiveSession active;
+        private final SyncSessionExchange.Session session;
+        private final long epoch;
+        private final List<RecoveryRow> rows;
+        final boolean more;
+        RecoveryRead(ActiveSession active,SyncSessionExchange.Session session,long epoch,List<RecoveryRow> rows,boolean more){
+            this.active=active;this.session=session;this.epoch=epoch;
+            this.rows=Collections.unmodifiableList(new ArrayList<>(rows));this.more=more;
+        }
+        List<RecoveryRow> current(Instant now){
+            synchronized(active){requireCurrent(active,session,epoch,now);return rows;}
+        }
+    }
+    RecoveryRead recovery(ActiveSession active,Supplier<Instant> clock){
+        if(active==null||clock==null)throw new IllegalArgumentException("Invalid recovery context");
+        synchronized(active){
+            var session=active.get();long epoch=active.epoch();requireCurrent(active,session,epoch,clock.get());
+            String origin=session.origin.identity();
+            List<RecoveryRow> rows=new ArrayList<>();boolean more=false;
+            try(Cursor c=db.rawQuery("SELECT mutation_id,item_id,hundredths,note,occurred_at,state,version FROM native_sync_outbox WHERE server=? AND owner=? AND state IN ('pending','conflict') ORDER BY sequence LIMIT 51",
+                new String[]{origin,session.owner})){
+                while(c.moveToNext()){
+                    if(rows.size()==50){more=true;break;}
+                    var id=new SyncBatchPolicy.Mutation(origin,session.owner,c.getString(0),SyncBatchPolicy.Kind.ADJUST_INVENTORY);
+                    var row=new SyncRequestEncoder.Adjustment(id,c.getString(1),c.getLong(2),c.getString(3),c.getString(4));
+                    rows.add(new RecoveryRow(row,c.getString(5),c.getLong(6)));
+                }
+            }
+            requireCurrent(active,session,epoch,clock.get());
+            return new RecoveryRead(active,session,epoch,rows,more);
+        }
+    }
     /** Exchange pending inventory only, then atomically commit exact-row results.
      * No response is applied after session replacement, expiry or stale rows.
      * Caller must also hold the application database lifecycle lease. */

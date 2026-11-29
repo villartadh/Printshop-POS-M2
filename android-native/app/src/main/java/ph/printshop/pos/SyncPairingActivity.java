@@ -27,7 +27,9 @@ public final class SyncPairingActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private EditText origin,username,password,deviceName;
     private Button review,confirm,cancel,loadInventory,previousItem,nextItem;
-    private TextView inventoryDetails,adjustmentDetails;
+    private TextView inventoryDetails,adjustmentDetails,recoveryDetails;
+    private Button loadRecovery;
+    private boolean recoveryLoading;
     private LinearLayout adjustmentPanel;
     private EditText adjustmentDelta,adjustmentReason;
     private Button reviewAdjustment,confirmAdjustment,cancelAdjustment;
@@ -65,6 +67,9 @@ public final class SyncPairingActivity extends Activity {
         confirm=button(root,"Confirm and connect",R.id.sync_confirm);confirm.setVisibility(View.GONE);
         cancel=button(root,"Cancel / disconnect",R.id.sync_cancel);
         loadInventory=button(root,"Load desktop inventory",R.id.sync_inventory_load);loadInventory.setVisibility(View.GONE);
+        loadRecovery=button(root,"Review unfinished stock changes",R.id.sync_recovery_load);loadRecovery.setVisibility(View.GONE);
+        recoveryDetails=label(root,"",16);recoveryDetails.setId(R.id.sync_recovery_details);recoveryDetails.setVisibility(View.GONE);
+        loadRecovery.setOnClickListener(w->loadRecovery());
         inventoryDetails=label(root,"",16);inventoryDetails.setId(R.id.sync_inventory_details);inventoryDetails.setVisibility(View.GONE);
         previousItem=button(root,"Previous item",R.id.sync_inventory_previous);previousItem.setVisibility(View.GONE);
         nextItem=button(root,"Next item",R.id.sync_inventory_next);nextItem.setVisibility(View.GONE);
@@ -77,7 +82,7 @@ public final class SyncPairingActivity extends Activity {
         cancelAdjustment=button(adjustmentPanel,"Cancel review",R.id.sync_adjustment_cancel);
         reviewAdjustment.setOnClickListener(v->reviewStockChange());
         confirmAdjustment.setOnClickListener(v->saveStockChange());
-        cancelAdjustment.setOnClickListener(v->{if(!saving&&!saveAttempted){clearAdjustment();loadInventory.setEnabled(true);showInventoryItem(inventoryIndex);}});
+        cancelAdjustment.setOnClickListener(v->{if(!saving&&!saveAttempted){clearAdjustment();loadInventory.setEnabled(true);loadRecovery.setEnabled(true);showInventoryItem(inventoryIndex);}});
         clearAdjustment();adjustmentPanel.setVisibility(View.GONE);
         loadInventory.setOnClickListener(v->loadInventory());
         previousItem.setOnClickListener(v->showInventoryItem(inventoryIndex-1));
@@ -146,14 +151,15 @@ public final class SyncPairingActivity extends Activity {
                 fieldsEnabled(!valid);
                 status.setText(valid?"Connected — inventory not loaded":"Connection failed or canceled.");
                 loadInventory.setVisibility(valid?View.VISIBLE:View.GONE);
+                loadRecovery.setVisibility(valid?View.VISIBLE:View.GONE);
                 if(valid){sessionTimer.removeCallbacks(expiryCheck);sessionTimer.postDelayed(expiryCheck,1000);}
             });
         });
     }
     private void loadInventory(){
-        if(saving||draft!=null)return;
+        if(saving||draft!=null||recoveryLoading)return;
         if(!foreground||!pairing.connected()){cancelConnection();return;}
-        clearInventory();loadInventory.setEnabled(false);
+        clearInventory();clearRecovery();loadInventory.setEnabled(false);loadRecovery.setEnabled(false);
         final long epoch=++uiEpoch;
         status.setText("Loading desktop inventory…");
         worker.execute(()->{
@@ -164,10 +170,50 @@ public final class SyncPairingActivity extends Activity {
             runOnUiThread(()->{
                 if(!foreground||epoch!=uiEpoch||isFinishing()||isDestroyed())return;
                 if(!pairing.connected()){cancelConnection();return;}
-                loadInventory.setEnabled(true);
+                loadInventory.setEnabled(true);loadRecovery.setEnabled(true);
                 if(read==null){status.setText("Inventory unavailable — try again.");return;}
                 inventoryRead=read;
                 showInventoryItem(0);
+            });
+        });
+    }
+    private void clearRecovery(){
+        recoveryLoading=false;
+        if(recoveryDetails!=null){recoveryDetails.setText("");recoveryDetails.setVisibility(View.GONE);loadRecovery.setEnabled(true);}
+    }
+    private void loadRecovery(){
+        if(saving||draft!=null||recoveryLoading)return;
+        if(!foreground||!pairing.connected()){cancelConnection();return;}
+        clearInventory();clearRecovery();recoveryLoading=true;
+        loadRecovery.setEnabled(false);loadInventory.setEnabled(false);
+        final long epoch=++uiEpoch;status.setText("Reading unfinished stock changes…");
+        worker.execute(()->{
+            SyncOutboxStore.RecoveryRead result=null;
+            try(CatalogStore catalog=new CatalogStore(this)){
+                result=new SyncOutboxStore(catalog.getReadableDatabase()).recovery(active,Instant::now);
+            }catch(RuntimeException ignored){result=null;}
+            final var read=result;
+            runOnUiThread(()->{
+                if(!foreground||epoch!=uiEpoch||isFinishing()||isDestroyed())return;
+                if(!pairing.connected()){cancelConnection();return;}
+                recoveryLoading=false;loadRecovery.setEnabled(true);loadInventory.setEnabled(true);
+                if(read==null){status.setText("Unfinished changes unavailable — try again.");return;}
+                try{
+                    var rows=read.current(Instant.now());
+                    StringBuilder details=new StringBuilder();
+                    if(rows.isEmpty())details.append("No unfinished stock changes for this desktop account.");
+                    for(var entry:rows){
+                        var row=entry.adjustment;
+                        if(details.length()>0)details.append("\n\n");
+                        details.append("pending".equals(entry.state)?"Waiting to send":"Needs attention")
+                            .append("\nItem ID: ").append(row.itemId).append("\nChange: ").append(quantity(row.hundredths))
+                            .append("\nReason: ").append(row.note).append("\nRecorded: ").append(row.occurredAt)
+                            .append("\nReference: ").append(row.identity.id);
+                    }
+                    if(read.more)details.append("\n\nMore unfinished changes exist; contact your desktop administrator.");
+                    recoveryDetails.setText(details.toString());recoveryDetails.setVisibility(View.VISIBLE);
+                    status.setText("Unfinished changes — review only. Nothing sent or deleted.");
+                }catch(IllegalArgumentException|IllegalStateException e){cancelConnection();}
             });
         });
     }
@@ -224,7 +270,7 @@ public final class SyncPairingActivity extends Activity {
             adjustmentDelta.setEnabled(false);adjustmentReason.setEnabled(false);
             reviewAdjustment.setVisibility(View.GONE);adjustmentDetails.setVisibility(View.VISIBLE);
             confirmAdjustment.setVisibility(View.VISIBLE);cancelAdjustment.setVisibility(View.VISIBLE);
-            previousItem.setEnabled(false);nextItem.setEnabled(false);loadInventory.setEnabled(false);
+            previousItem.setEnabled(false);nextItem.setEnabled(false);loadInventory.setEnabled(false);loadRecovery.setEnabled(false);
             status.setText("Review the stock change before saving.");
         }catch(IllegalArgumentException ex){
             if(!pairing.connected()){cancelConnection();return;}
@@ -249,7 +295,7 @@ public final class SyncPairingActivity extends Activity {
                 if(!pairing.connected()){cancelConnection();return;}
                 saving=false;
                 if(success){
-                    clearInventory();
+                    clearInventory();loadRecovery.setEnabled(true);
                     status.setText("Stock change saved on this device — not sent to desktop.");
                 }else{
                     confirmAdjustment.setText("Retry saving this same change");confirmAdjustment.setEnabled(true);
@@ -263,7 +309,8 @@ public final class SyncPairingActivity extends Activity {
     }
     private void cancelConnection(){
         ++uiEpoch;pairing.disconnect();reviewedOrigin=null;
-        sessionTimer.removeCallbacks(expiryCheck);clearInventory();
+        sessionTimer.removeCallbacks(expiryCheck);clearInventory();clearRecovery();
+        if(loadRecovery!=null)loadRecovery.setVisibility(View.GONE);
         if(loadInventory!=null)loadInventory.setVisibility(View.GONE);
         if(password!=null){password.setText("");confirm.setVisibility(View.GONE);fieldsEnabled(true);status.setText("Not connected");}
     }
