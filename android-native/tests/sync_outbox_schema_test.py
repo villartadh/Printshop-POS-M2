@@ -61,5 +61,33 @@ with tempfile.TemporaryDirectory() as directory:
         check(len(selected)==50 and selected[0][1]=="m2" and selected[-1][1]=="m51")
         db.execute("UPDATE native_sync_outbox SET state='conflict',version=2 WHERE sequence=? AND version=1",(selected[0][0],))
         check(db.execute(sql["PENDING"],row[:2]).fetchall()[0][1]=="m3")
+    # Exercise the production exact-row SQL and transaction rollback when a later
+    # row is stale. Binding strings matches Android rawQuery/SQLiteStatement.
+    def args(entry,server,owner):
+        seq,mid,item,amount,note,occurred,version=entry
+        return tuple(map(str,(seq,server,owner,mid,version,item,amount,note,occurred)))
+    entries=db.execute(sql["PENDING"],row[:2]).fetchall()
+    a,b=entries[:2]
+    aa,bb=args(a,*row[:2]),args(b,*row[:2])
+    check(len(db.execute(sql["EXACT"],aa).fetchall())==1)
+    wrong=list(aa);wrong[2]="other"
+    check(db.execute(sql["EXACT"],wrong).fetchall()==[])
+    wrong=list(aa);wrong[6]="999"
+    check(db.execute(sql["EXACT"],wrong).fetchall()==[])
+    with db:
+        check(db.execute(sql["TRANSITION"],("conflict",*bb)).rowcount==1)
+    try:
+        with db:
+            check(db.execute(sql["TRANSITION"],("acknowledged",*aa)).rowcount==1)
+            if db.execute(sql["EXACT"],bb).fetchone() is None:
+                raise RuntimeError("stale batch")
+            raise AssertionError("stale row accepted")
+    except RuntimeError:
+        pass
+    check(db.execute(sql["EXACT"],aa).fetchone() is not None)
+    with db:
+        check(db.execute(sql["TRANSITION"],("acknowledged",*aa)).rowcount==1)
+        check(db.execute(sql["TRANSITION"],("acknowledged",*aa)).rowcount==0)
+    check(db.execute(sql["EXACT"],aa).fetchone() is None)
     db.close()
 print(f"SyncOutboxSchema: {checks} SQLite checks PASS")

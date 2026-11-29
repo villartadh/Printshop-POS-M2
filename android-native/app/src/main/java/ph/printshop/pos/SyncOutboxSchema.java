@@ -49,6 +49,16 @@ final class SyncOutboxSchema {
         FROM native_sync_outbox WHERE server=? AND owner=? AND state='pending'
         ORDER BY sequence LIMIT 50
         """;
+    static final String EXACT = """
+        SELECT sequence FROM native_sync_outbox
+        WHERE sequence=? AND server=? AND owner=? AND mutation_id=? AND version=?
+          AND state='pending' AND item_id=? AND hundredths=? AND note=? AND occurred_at=?
+        """;
+    static final String TRANSITION = """
+        UPDATE native_sync_outbox SET state=?,version=version+1
+        WHERE sequence=? AND server=? AND owner=? AND mutation_id=? AND version=?
+          AND state='pending' AND item_id=? AND hundredths=? AND note=? AND occurred_at=?
+        """;
     static void install(SQLiteDatabase db){
         if(!db.inTransaction())throw new IllegalStateException("Outbox migration requires transaction");
         db.execSQL(TABLE);db.execSQL(INDEX);db.execSQL(INSERT_GUARD);
