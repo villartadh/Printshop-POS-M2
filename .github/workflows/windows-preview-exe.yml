@@ -1,0 +1,43 @@
+name: Windows preview executable
+on:
+  push:
+    branches: [preview/windows-exe]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package-preview:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: v0.9.7-windows-x64-candidate
+          run-id: 46232148511
+          github-token: ${{ github.token }}
+          path: verified-package
+      - name: Verify pinned Windows payload and compile executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $payload = (Resolve-Path 'verified-package/Printshop-POS-v0.9.7-Windows-x64.zip').Path
+          $expected = (Get-Content verified-package/SHA256SUMS.txt).Split(' ')[0]
+          if ((Get-FileHash $payload -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Source package digest mismatch' }
+          $csc = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/resource:$payload,printshop-preview.zip" /out:Printshop-POS-v0.9.7-Preview-x64.exe tools/windows-preview/PreviewLauncher.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
+          & .\Printshop-POS-v0.9.7-Preview-x64.exe --verify-only
+          if ($LASTEXITCODE -ne 0) { throw 'Executable verification failed' }
+          $hash = (Get-FileHash Printshop-POS-v0.9.7-Preview-x64.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Encoding ascii SHA256SUMS.txt "$hash  Printshop-POS-v0.9.7-Preview-x64.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Printshop-POS-v0.9.7-Preview-x64
+          path: |
+            Printshop-POS-v0.9.7-Preview-x64.exe
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
