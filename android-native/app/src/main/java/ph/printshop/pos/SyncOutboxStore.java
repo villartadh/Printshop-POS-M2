@@ -169,6 +169,38 @@ final class SyncOutboxStore {
             }finally{db.endTransaction();}
         }
     }
+    /** Explicitly abandon an already-reviewed rejected request. This never sends,
+     * changes stock, clears restore fences, or certifies a desktop correction.
+     * Requires the separate closure journal and exact reviewed session projection. */
+    void abandonConflict(ActiveSession active,RecoveryRead reviewed,int index,String reason,Supplier<Instant> clock){
+        if(active==null||reviewed==null||reviewed.active!=active||clock==null||db.inTransaction()||
+            reason==null||reason.length()>500||reason.trim().isEmpty())throw new IllegalArgumentException("Invalid conflict closure");
+        SyncRequestEncoder.quote(reason);
+        synchronized(active){
+            Instant now=clock.get();
+            List<RecoveryRow> rows=reviewed.current(now);
+            if(index<0||index>=rows.size())throw stale();
+            RecoveryRow row=rows.get(index);
+            if(!"conflict".equals(row.state)||row.reviewNote==null||row.reviewedAt==null)throw stale();
+            var a=row.adjustment;
+            db.beginTransaction();
+            try{
+                try(Cursor c=db.rawQuery("SELECT o.sequence FROM native_sync_outbox o JOIN native_sync_conflict_reviews r ON r.sequence=o.sequence WHERE o.sequence=? AND o.server=? AND o.owner=? AND o.mutation_id=? AND o.version=2 AND o.state='conflict' AND o.item_id=? AND o.hundredths=? AND o.note=? AND o.occurred_at=? AND r.note=? AND r.recorded_at=?",
+                    new String[]{Long.toString(row.sequence),a.identity.server,a.identity.owner,a.identity.id,a.itemId,Long.toString(a.hundredths),a.note,a.occurredAt,row.reviewNote,row.reviewedAt})){
+                    if(!c.moveToFirst()||c.moveToNext()||now.isBefore(Instant.parse(row.reviewedAt)))throw stale();
+                }
+                try(Cursor c=db.rawQuery("SELECT reason FROM native_sync_conflict_closures WHERE sequence=?",new String[]{Long.toString(row.sequence)})){
+                    if(c.moveToFirst()){
+                        if(!reason.equals(c.getString(0))||c.moveToNext())throw stale();
+                    }else{
+                        ContentValues values=new ContentValues();values.put("sequence",row.sequence);values.put("reason",reason);values.put("recorded_at",now.toString());
+                        db.insertOrThrow("native_sync_conflict_closures",null,values);
+                    }
+                }
+                reviewed.current(clock.get());db.setTransactionSuccessful();
+            }finally{db.endTransaction();}
+        }
+    }
     /** Exchange pending inventory only, then atomically commit exact-row results.
      * No response is applied after session replacement, expiry or stale rows.
      * Caller must also hold the application database lifecycle lease. */

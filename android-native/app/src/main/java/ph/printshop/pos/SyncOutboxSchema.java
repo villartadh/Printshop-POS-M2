@@ -97,6 +97,34 @@ final class SyncOutboxSchema {
         db.execSQL(CONFLICT_REVIEW_TABLE);db.execSQL(CONFLICT_REVIEW_INSERT);
         db.execSQL(CONFLICT_REVIEW_UPDATE);db.execSQL(CONFLICT_REVIEW_DELETE);
     }
+    // Future additive disposition journal; closure means abandon the rejected request, not correct desktop stock.
+    static final String CONFLICT_CLOSURE_TABLE = """
+        CREATE TABLE native_sync_conflict_closures (
+          sequence INTEGER PRIMARY KEY REFERENCES native_sync_conflict_reviews(sequence),
+          reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
+          recorded_at TEXT NOT NULL CHECK(length(recorded_at) BETWEEN 1 AND 40)
+        )
+        """;
+    static final String CONFLICT_CLOSURE_INSERT = """
+        CREATE TRIGGER native_sync_conflict_closure_insert BEFORE INSERT ON native_sync_conflict_closures
+        WHEN NOT EXISTS(SELECT 1 FROM native_sync_conflict_reviews r JOIN native_sync_outbox o ON o.sequence=r.sequence
+            WHERE r.sequence=NEW.sequence AND o.state='conflict' AND o.version=2)
+          OR EXISTS(SELECT 1 FROM native_sync_conflict_closures WHERE sequence=NEW.sequence)
+        BEGIN SELECT RAISE(ABORT,'Invalid conflict closure'); END
+        """;
+    static final String CONFLICT_CLOSURE_UPDATE = """
+        CREATE TRIGGER native_sync_conflict_closure_update BEFORE UPDATE ON native_sync_conflict_closures
+        BEGIN SELECT RAISE(ABORT,'Conflict closure is immutable'); END
+        """;
+    static final String CONFLICT_CLOSURE_DELETE = """
+        CREATE TRIGGER native_sync_conflict_closure_delete BEFORE DELETE ON native_sync_conflict_closures
+        BEGIN SELECT RAISE(ABORT,'Conflict closure cannot be deleted'); END
+        """;
+    static void installConflictClosures(SQLiteDatabase db){
+        if(!db.inTransaction())throw new IllegalStateException("Conflict closure migration requires transaction");
+        db.execSQL(CONFLICT_CLOSURE_TABLE);db.execSQL(CONFLICT_CLOSURE_INSERT);
+        db.execSQL(CONFLICT_CLOSURE_UPDATE);db.execSQL(CONFLICT_CLOSURE_DELETE);
+    }
     static boolean present(SQLiteDatabase db){
         try(android.database.Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_sync_outbox'",null)){
             return c.moveToFirst();

@@ -257,9 +257,22 @@ final class NativeSyncOutboxSmoke {
             }
             state(db,"second","conflict",2);
             var conflictAfter=store.recovery(active,()->NOW);
+            db.beginTransaction();
+            try{SyncOutboxSchema.installConflictClosures(db);db.setTransactionSuccessful();}finally{db.endTransaction();}
+            reject(()->store.abandonConflict(active,conflictReview,0,"Not reviewed in this projection",()->NOW));
+            reject(()->store.abandonConflict(active,conflictAfter,0," ",()->NOW));
+            store.abandonConflict(active,conflictAfter,0,"Discard rejected request",()->NOW);
+            store.abandonConflict(active,conflictAfter,0,"Discard rejected request",()->NOW);
+            reject(()->store.abandonConflict(active,conflictAfter,0,"Different reason",()->NOW));
+            try(Cursor c=db.rawQuery("SELECT reason,recorded_at FROM native_sync_conflict_closures",null)){
+                require(c.moveToFirst()&&"Discard rejected request".equals(c.getString(0))&&NOW.toString().equals(c.getString(1))&&!c.moveToNext(),"closure history missing");
+            }
+            state(db,"second","conflict",2);
             var recorded=conflictAfter.current(NOW).get(0);
             require("Checked desktop inventory".equals(recorded.reviewNote)&&NOW.toString().equals(recorded.reviewedAt),"review projection missing");
             reject(()->store.synchronizeReviewed(active,conflictAfter,()->NOW,(o,b,p)->{throw new AssertionError("conflict transmitted");}));
+            active.replace(sending);
+            reject(()->store.abandonConflict(active,conflictAfter,0,"Discard rejected request",()->NOW));
         }
     }
 }

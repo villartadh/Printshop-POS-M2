@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Explicit rejected-request closure foundation — 2026-11-29
+Exact parent `4064ecc1177544552c98ae94b55e623ed2c7330b`: software 46242191920 (Windows/Linux), Android 46242191916, bridge 46242191915 all four jobs passed. Add isolated append-only closure journal linked to reviewed conflict; exact session and original projection, explicit reason, idempotent same reason, immutable original and no retransmission. Local Java compile with Android stubs, 10 SQLite closure checks and 24 adjustment checks passed; installed smoke pending fresh CI. Existing app remains v24; closure journal not installed/exposed and does not unblock new requests or restore. Next additive migration/backup validation, explicit operator closure UI, fresh inventory review before renewed intent, combined Android/desktop acceptance. PR #19 draft.
+
 ## Native operator conflict review — 2026-11-29
 Exact parent `5ed06be8868912a7e7cd8a5b403acb439dabdf3d`: software 46240346702 (Windows/Linux), Android 46240346733 and bridge 46240346684 all four jobs passed. Show exact scoped rejected stock change, original reference, note and recorded time; explicitly record operator attestation in v24 journal using existing session fence and worker lifecycle; no resend or desktop correction, no automatic unblocking of conflict. Installed SQLite smoke asserts reviewed note projection; local Java compile with Android stubs, 24 adjustment checks and unique resource IDs passed. Fresh hosted Android runtime and interaction acceptance pending. Next explicit conflict resolution policy and combined installed Android-to-desktop gate; PR #19 draft.
 
