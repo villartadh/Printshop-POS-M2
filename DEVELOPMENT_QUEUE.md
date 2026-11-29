@@ -1,5 +1,9 @@
 # M2 autonomous development queue
 
+## Native inventory retrieval checkpoint — 2026-11-29
+Exact verified parent `391353d82e8e28807785b78eecdbf6a5e102375b`: software 46223035595 (Windows/Linux), Android 46223035608 and bridge 46223035629 all successful (4 jobs). New increment: fixed authenticated HTTPS GET `/api/sync/inventory` with no body, bounded response, no redirects or TLS overrides; exact session-generation fence before/after network and at result consumption, including logout and same-object replacement. Local Java 117 checks passed (40 origin, 24 snapshot, 15 existing exchange, 15 inventory exchange, 33 synthetic TLS); hosted gates pending on this increment. Next: foreground pairing UI retrieval and authenticated inventory selection, then adjustment/outbox workflow and installed end-to-end acceptance. No physical or production acceptance; PR #19 stays draft, protected refs unchanged.
+
+
 Target: v0.9.7 expanded automated acceptance following the verified v0.9.6 software pilot, not a production release. Preserve main, baseline/v0.9.5, and the original Printshop-POS repo. Use develop only; inspect current head and both CI runs before advancing. Make cohesive atomic changes, with tests and evidence; never bypass failing gates.
 
 ## Verified at 2291837

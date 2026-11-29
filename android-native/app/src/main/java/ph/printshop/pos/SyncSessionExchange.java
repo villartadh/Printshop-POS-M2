@@ -41,6 +41,45 @@ final class SyncSessionExchange {
             return true;
         }
     }
+    interface InventoryTransport {
+        byte[] get(SyncOriginPolicy origin,String bearer)throws IOException;
+    }
+    /** A read result remains provisional until its exact session generation is checked at use. */
+    static final class InventoryRead {
+        private final ActiveSession active;
+        private final Session session;
+        private final long epoch;
+        private final SyncInventorySnapshot snapshot;
+        private InventoryRead(ActiveSession active,Session session,long epoch,SyncInventorySnapshot snapshot){
+            this.active=active;this.session=session;this.epoch=epoch;this.snapshot=snapshot;
+        }
+        SyncInventorySnapshot current(Instant now){
+            synchronized(active){
+                requireInventory(active.match(session,epoch),now);
+                return snapshot;
+            }
+        }
+    }
+    static InventoryRead inventory(ActiveSession active,Supplier<Instant> clock,InventoryTransport transport)throws IOException{
+        if(active==null||clock==null||transport==null)throw invalid();
+        Session session;long epoch;
+        synchronized(active){
+            session=active.get();epoch=active.epoch();
+            requireInventory(session,clock.get());
+        }
+        byte[] bytes;
+        try{bytes=transport.get(session.origin,session.bearer);}
+        catch(IOException|RuntimeException e){throw new IOException("Synchronization inventory exchange failed");}
+        synchronized(active){
+            requireInventory(active.match(session,epoch),clock.get());
+            SyncInventorySnapshot snapshot=SyncInventorySnapshot.decode(bytes,session,clock.get());
+            requireInventory(active.match(session,epoch),clock.get());
+            return new InventoryRead(active,session,epoch,snapshot);
+        }
+    }
+    private static void requireInventory(Session session,Instant now){
+        if(session==null||now==null||!now.isBefore(session.expires))throw invalid();
+    }
     interface Transport {
         byte[] post(SyncOriginPolicy origin,String bearer,byte[] body) throws IOException;
     }

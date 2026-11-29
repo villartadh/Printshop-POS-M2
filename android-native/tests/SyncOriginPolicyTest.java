@@ -6,6 +6,7 @@ public final class SyncOriginPolicyTest {
     public static void main(String[] args){
         SyncOriginPolicy p=SyncOriginPolicy.parse("HTTPS://POS.Example:443/");
         check(p.identity().equals("https://pos.example"));
+        check(p.inventoryEndpoint().toString().equals("https://pos.example/api/sync/inventory"));
         check(p.batchEndpoint().toString().equals("https://pos.example/api/sync/batch"));
         check(SyncOriginPolicy.parse("https://192.168.1.20:8443").identity().equals("https://192.168.1.20:8443"));
         check(SyncOriginPolicy.parse("https://localhost:9443").identity().equals("https://localhost:9443"));

@@ -53,6 +53,21 @@ public final class SyncHttpsTransportTest {
                 e.sendResponseHeaders(200,bytes.length);e.getResponseBody().write(bytes);
             }finally{e.close();}
         });
+        AtomicInteger inventoryCalls=new AtomicInteger();
+        server.createContext("/api/sync/inventory",e->{
+            try{
+                inventoryCalls.incrementAndGet();
+                if(!"GET".equals(e.getRequestMethod())||!"Bearer synthetic.token".equals(e.getRequestHeaders().getFirst("Authorization"))||
+                    e.getRequestBody().readAllBytes().length!=0){e.sendResponseHeaders(400,-1);return;}
+                int m=mode.get();
+                if(m==1){e.getResponseHeaders().set("Location","/redirect");e.sendResponseHeaders(302,-1);return;}
+                if(m==2){e.sendResponseHeaders(401,-1);return;}
+                e.getResponseHeaders().set("Content-Type",m==3?"text/html":"application/json");
+                if(m==4)e.getResponseHeaders().set("Content-Encoding","gzip");
+                byte[] bytes=m>=5?new byte[1024*1024+1]:SyncInventoryExchangeTest.BYTES;
+                e.sendResponseHeaders(200,m==5?0:bytes.length);e.getResponseBody().write(bytes);
+            }finally{e.close();}
+        });
         server.start();
         try{
             String port=":"+server.getAddress().getPort();
@@ -71,6 +86,16 @@ public final class SyncHttpsTransportTest {
             check(logins.get()==4&&redirects.get()==0);
             reject(()->SyncLoginExchange.login(origin,"demo","","tablet","Shop Tablet",()->SyncLoginDecoderTest.NOW));
             check(logins.get()==4);
+            mode.set(0);
+            var active=new SyncSessionExchange.ActiveSession();
+            active.replace(new SyncSessionExchange.Session(origin,"owner","synthetic.token",SyncInventoryExchangeTest.NOW.plusSeconds(60)));
+            check(SyncSessionExchange.inventory(active,()->SyncInventoryExchangeTest.NOW,SyncHttpsTransport::inventory).current(SyncInventoryExchangeTest.NOW).items.isEmpty());
+            for(int i=1;i<=6;i++){mode.set(i);reject(()->SyncHttpsTransport.inventory(origin,"synthetic.token"));}
+            check(inventoryCalls.get()==7&&redirects.get()==0);
+            mode.set(0);
+            reject(()->SyncHttpsTransport.inventory(origin,"bad\r\nheader"));
+            reject(()->SyncHttpsTransport.inventory(SyncOriginPolicy.parse("https://127.0.0.1"+port),"synthetic.token"));
+            check(inventoryCalls.get()==7);
             check(SyncHttpsTransport.readBounded(new ByteArrayInputStream(response),response.length).length==response.length);
             reject(()->SyncHttpsTransport.readBounded(new ByteArrayInputStream(response),response.length+1));
             reject(()->SyncHttpsTransport.readBounded(new ByteArrayInputStream(new byte[0]),0));

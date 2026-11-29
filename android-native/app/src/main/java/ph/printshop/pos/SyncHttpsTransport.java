@@ -24,8 +24,13 @@ final class SyncHttpsTransport {
             throw new IllegalArgumentException("Invalid synchronization login request");
         return send(origin.loginEndpoint(),null,encoded,16384);
     }
+    static byte[] inventory(SyncOriginPolicy origin,String bearer)throws IOException{
+        if(origin==null||bearer==null||bearer.length()>2048||!bearer.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))
+            throw new IllegalArgumentException("Invalid synchronization inventory request");
+        return send(origin.inventoryEndpoint(),bearer,null,1024*1024);
+    }
     private static byte[] send(java.net.URI endpoint,String bearer,byte[] encoded,int maxResponse)throws IOException{
-        byte[] request=encoded.clone();
+        byte[] request=encoded==null?null:encoded.clone();
         HttpsURLConnection connection=null;
         try {
             connection=(HttpsURLConnection)endpoint.toURL().openConnection(java.net.Proxy.NO_PROXY);
@@ -34,14 +39,16 @@ final class SyncHttpsTransport {
             connection.setConnectTimeout(TIMEOUT_MS);
             connection.setReadTimeout(TIMEOUT_MS);
             connection.setUseCaches(false);
-            connection.setRequestMethod("POST");
-            connection.setDoOutput(true);
-            connection.setFixedLengthStreamingMode(request.length);
+            connection.setRequestMethod(request==null?"GET":"POST");
+            if(request!=null){
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(request.length);
+                connection.setRequestProperty("Content-Type","application/json; charset=utf-8");
+            }
             if(bearer!=null)connection.setRequestProperty("Authorization","Bearer "+bearer);
-            connection.setRequestProperty("Content-Type","application/json; charset=utf-8");
             connection.setRequestProperty("Accept","application/json");
             connection.setRequestProperty("Accept-Encoding","identity");
-            try(OutputStream out=connection.getOutputStream()){out.write(request);}
+            if(request!=null)try(OutputStream out=connection.getOutputStream()){out.write(request);}
             if(connection.getResponseCode()!=200)throw failure();
             String type=connection.getContentType();
             if(type==null||!type.toLowerCase(Locale.ROOT).matches("application/json(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|\"utf-8\"))?"))throw failure();
@@ -54,7 +61,7 @@ final class SyncHttpsTransport {
             // Never expose URL, bearer, server error body or platform exception text.
             throw failure();
         }finally{
-            java.util.Arrays.fill(request,(byte)0);
+            if(request!=null)java.util.Arrays.fill(request,(byte)0);
             if(connection!=null)connection.disconnect();
         }
     }
