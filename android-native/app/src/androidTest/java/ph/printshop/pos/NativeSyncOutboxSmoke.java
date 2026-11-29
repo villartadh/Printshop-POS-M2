@@ -1,0 +1,90 @@
+package ph.printshop.pos;
+
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Synthetic installed Android SQLite contract; never opens the application DB. */
+final class NativeSyncOutboxSmoke {
+    private static final Instant NOW=Instant.parse("2026-11-28T05:00:00Z");
+    private static final String ORIGIN="https://pos.example", OWNER="synthetic-owner";
+    private static void require(boolean ok,String label){if(!ok)throw new AssertionError(label);}
+    private static SyncSessionExchange.Session session(String owner){
+        return new SyncSessionExchange.Session(SyncOriginPolicy.parse(ORIGIN),owner,"synthetic.token",NOW.plusSeconds(60));
+    }
+    private static SyncRequestEncoder.Adjustment row(String owner,String id){
+        return new SyncRequestEncoder.Adjustment(new SyncBatchPolicy.Mutation(ORIGIN,owner,id,
+            SyncBatchPolicy.Kind.ADJUST_INVENTORY),"synthetic-sku",125,"fixture",NOW.toString());
+    }
+    private static byte[] ack(String rows){
+        return ("{\"results\":["+rows+"],\"syncedAt\":\""+NOW+"\"}").getBytes(StandardCharsets.UTF_8);
+    }
+    private static String ok(String id){return "{\"clientMutationId\":\""+id+"\",\"status\":\"duplicate\"}";}
+    private static String error(String id,boolean retry){
+        return "{\"clientMutationId\":\""+id+"\",\"status\":\"error\",\"retryable\":"+retry+"}";
+    }
+    private static void state(SQLiteDatabase db,String id,String state,int version){
+        try(Cursor c=db.rawQuery("SELECT state,version FROM native_sync_outbox WHERE mutation_id=?",new String[]{id})){
+            require(c.moveToFirst()&&state.equals(c.getString(0))&&c.getInt(1)==version&&!c.moveToNext(),"unexpected outbox state");
+        }
+    }
+    interface Checked{void run() throws IOException;}
+    private static void reject(Checked run)throws IOException{
+        try{run.run();}catch(IllegalArgumentException|IllegalStateException expected){return;}
+        throw new AssertionError("unsafe exchange accepted");
+    }
+    static void verify()throws IOException{
+        try(SQLiteDatabase db=SQLiteDatabase.create(null)){
+            db.beginTransaction();
+            try{SyncOutboxSchema.install(db);db.setTransactionSuccessful();}finally{db.endTransaction();}
+            var store=new SyncOutboxStore(db);
+            var original=session(OWNER);
+            var other=session("other-owner");
+            var active=new SyncOutboxStore.ActiveSession();
+            active.replace(original);
+            store.enqueue(original,NOW,row(OWNER,"a"));
+            store.enqueue(original,NOW,row(OWNER,"b"));
+            store.enqueue(original,NOW,row(OWNER,"c"));
+            store.enqueue(other,NOW,row("other-owner","isolated"));
+            require(store.pending(original,NOW).size()==3,"scope leak");
+            byte[] mixed=ack(ok("a")+","+error("b",true)+","+error("c",false));
+            require(store.synchronize(active,()->NOW,(o,b,p)->{
+                String body=new String(p,StandardCharsets.UTF_8);
+                require(!body.contains("isolated")&&body.contains("1.25"),"incorrect request scope or amount");
+                return mixed;
+            })==2,"incorrect terminal count");
+            state(db,"a","acknowledged",2);state(db,"b","pending",1);
+            state(db,"c","conflict",2);state(db,"isolated","pending",1);
+            reject(()->store.synchronize(active,()->NOW,(o,b,p)->mixed));
+            state(db,"b","pending",1);
+            reject(()->store.synchronize(active,()->NOW,(o,b,p)->{
+                active.replace(null);active.replace(original);return ack(ok("b"));
+            }));
+            state(db,"b","pending",1);
+            var clock=new AtomicReference<>(NOW);
+            reject(()->store.synchronize(active,clock::get,(o,b,p)->{
+                clock.set(original.expires);return ack(ok("b"));
+            }));
+            state(db,"b","pending",1);
+            store.enqueue(original,NOW,row(OWNER,"d"));
+            // Simulate a competing completed exchange while the first response is in flight.
+            reject(()->store.synchronize(active,()->NOW,(o,b,p)->{
+                require(store.synchronize(active,()->NOW,(oo,bb,pp)->ack(error("b",true)+","+ok("d")))==1,
+                    "competing exchange failed");
+                return ack(ok("b")+","+ok("d"));
+            }));
+            state(db,"b","pending",1);state(db,"d","acknowledged",2);
+            try{
+                store.synchronize(active,()->NOW,(o,b,p)->{throw new IOException("synthetic failure");});
+                throw new AssertionError("transport error accepted");
+            }catch(IOException expected){state(db,"b","pending",1);}
+            require(store.synchronize(active,()->NOW,(o,b,p)->ack(ok("b")))==1,"retry failed");
+            state(db,"b","acknowledged",2);
+            require(store.synchronize(active,()->NOW,(o,b,p)->{throw new AssertionError("empty batch sent");})==0,"empty queue");
+            state(db,"isolated","pending",1);
+        }
+    }
+}
