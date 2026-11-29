@@ -39,7 +39,7 @@ final class NativeRestoreCoordinator {
             try(SQLiteDatabase db=SQLiteDatabase.openDatabase(live.toString(),null,SQLiteDatabase.OPEN_READWRITE)){
                 db.beginTransaction();
                 try{
-                    NativeBackupSnapshot.reviewForRestore(db,context.getCacheDir(),frozen,archivePassword,ownerToken);
+                    NativeBackupSnapshot.reviewForRestoreLocked(db,context.getCacheDir(),frozen,archivePassword,ownerToken,lease);
                     db.setTransactionSuccessful();
                 }finally{db.endTransaction();}
                 checkpoint(db);
@@ -54,6 +54,12 @@ final class NativeRestoreCoordinator {
                 try(SQLiteDatabase reopened=SQLiteDatabase.openDatabase(live.toString(),null,SQLiteDatabase.OPEN_READONLY)){
                     if(reopened.getVersion()!=CatalogStore.SCHEMA_VERSION)throw new IllegalStateException("Restored schema mismatch");
                     NativeBackupSnapshot.validate(reopened); // Includes session exclusion.
+                    lease.requireExclusive(live);
+                    Path previous=live.resolveSibling(live.getFileName()+".restore-previous");
+                    if(!Files.isRegularFile(previous,LinkOption.NOFOLLOW_LINKS))throw new IOException("Missing rollback history");
+                    try(SQLiteDatabase before=SQLiteDatabase.openDatabase(previous.toString(),null,SQLiteDatabase.OPEN_READONLY)){
+                        SyncRestoreHistory.requireIdenticalTerminalHistory(before,reopened);
+                    }
                 }
                 journal.accept();
                 return recovery;

@@ -24,11 +24,8 @@ final class SyncRestoreHistory {
     static void requireIdenticalTerminalHistory(SQLiteDatabase current,SQLiteDatabase candidate){
         if(current==null||candidate==null||current==candidate||current.getVersion()!=25||candidate.getVersion()!=25)
             throw rejected();
-        SyncOutboxSchema.validateBackup(current);
-        SyncOutboxSchema.validateBackup(candidate);
-        try(Cursor a=current.rawQuery(UNFINISHED,null);Cursor b=candidate.rawQuery(UNFINISHED,null)){
-            if(a.moveToFirst()||b.moveToFirst())throw rejected();
-        }
+        requireTerminalHistory(current);
+        requireTerminalHistory(candidate);
         try(Cursor a=current.rawQuery(HISTORY,null);Cursor b=candidate.rawQuery(HISTORY,null)){
             while(a.moveToNext()){
                 if(!b.moveToNext())throw rejected();
@@ -37,6 +34,13 @@ final class SyncRestoreHistory {
                 }
             }
             if(b.moveToNext())throw rejected();
+        }
+    }
+    static void requireTerminalHistory(SQLiteDatabase db){
+        if(db==null||db.getVersion()!=25)throw rejected();
+        SyncOutboxSchema.validateBackup(db);
+        try(Cursor rows=db.rawQuery(UNFINISHED,null)){
+            if(rows.moveToFirst())throw rejected();
         }
     }
     private static IllegalStateException rejected(){

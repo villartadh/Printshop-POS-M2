@@ -36,7 +36,7 @@ final class NativePreRestoreRecovery {
                 db.beginTransaction();
                 try{
                     CashierSecurity.requireOwner(CashierJournal.requireSession(db,token,System.currentTimeMillis()).role);
-                    NativeBackupSnapshot.requireRestoreReady(db);
+                    NativeBackupSnapshot.requireRestoreReadyLocked(db,lease);
                     archive=NativeBackupSnapshot.create(db,context.getCacheDir(),archivePassword);
                     NativeBackupSnapshot.Review review=NativeBackupSnapshot.review(db,context.getCacheDir(),archive,archivePassword);
                     if(review.currentOpenShifts!=0||review.currentPendingOperations!=0||review.openShifts!=0||review.pendingOperations!=0)

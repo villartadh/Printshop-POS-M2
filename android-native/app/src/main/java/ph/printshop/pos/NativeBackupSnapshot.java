@@ -145,7 +145,7 @@ final class NativeBackupSnapshot {
     }
     /** Read-only candidate inspection; never opens candidate in SQLiteOpenHelper or runs migrations. */
     static synchronized Review review(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password){
-        return reviewInternal(trusted,privateDirectory,archive,password,false);
+        return reviewInternal(trusted,privateDirectory,archive,password,false,false);
     }
     /** Strict restore-only review: no account resurrection, stale credentials or lockout rollback.
      * Ordinary read-only archive review remains available for historical inspection. */
@@ -153,9 +153,15 @@ final class NativeBackupSnapshot {
         if(!trusted.inTransaction())throw new IllegalStateException("Restore review requires transaction");
         CashierSecurity.requireOwner(CashierJournal.requireSession(trusted,ownerToken,System.currentTimeMillis()).role);
         requireRestoreReady(trusted);
-        return reviewInternal(trusted,privateDirectory,archive,password,true);
+        return reviewInternal(trusted,privateDirectory,archive,password,true,false);
     }
-    private static Review reviewInternal(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password,boolean strictRestore){
+    /** Only the stopped-writer fixture coordinator may opt into terminal history. */
+    static synchronized Review reviewForRestoreLocked(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password,String ownerToken,DatabaseLifecycleLease lease)throws IOException{
+        requireRestoreReadyLocked(trusted,lease);
+        CashierSecurity.requireOwner(CashierJournal.requireSession(trusted,ownerToken,System.currentTimeMillis()).role);
+        return reviewInternal(trusted,privateDirectory,archive,password,true,true);
+    }
+    private static Review reviewInternal(SQLiteDatabase trusted,File privateDirectory,byte[] archive,char[] password,boolean strictRestore,boolean terminalHistory){
         if(!trusted.inTransaction())throw new IllegalStateException("Backup review requires authorized transaction");
         File file=null;BackupStaging staging=null;
         try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,trusted.getVersion(),password)){
@@ -169,7 +175,8 @@ final class NativeBackupSnapshot {
                 if(strictRestore){
                     if(count(candidate,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(candidate)!=0)
                         throw new IllegalStateException("Archive has unresolved shifts or pending requests");
-                    SyncOutboxSchema.requireRestoreReady(candidate);
+                    if(terminalHistory)SyncRestoreHistory.requireIdenticalTerminalHistory(trusted,candidate);
+                    else SyncOutboxSchema.requireRestoreReady(candidate);
                     requireCredentialContinuity(trusted,candidate);
                 }
                 return new Review(decoded.schema,count(candidate,"SELECT COUNT(*) FROM checkout_sales"),
@@ -201,6 +208,13 @@ final class NativeBackupSnapshot {
     static void requireRestoreReady(SQLiteDatabase db){
         if(!db.inTransaction())throw new IllegalStateException("Restore readiness requires a transaction");
         SyncOutboxSchema.requireRestoreReady(db);
+        if(count(db,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(db)!=0)
+            throw new IllegalStateException("Resolve open shifts and pending requests");
+    }
+    static void requireRestoreReadyLocked(SQLiteDatabase db,DatabaseLifecycleLease lease)throws IOException{
+        if(!db.inTransaction()||lease==null)throw new IllegalStateException("Restore readiness requires exclusive transaction");
+        lease.requireExclusive(java.nio.file.Paths.get(db.getPath()));
+        SyncRestoreHistory.requireTerminalHistory(db);
         if(count(db,"SELECT COUNT(*) FROM cashier_shifts WHERE state='OPEN'")!=0||pendingOperations(db)!=0)
             throw new IllegalStateException("Resolve open shifts and pending requests");
     }
