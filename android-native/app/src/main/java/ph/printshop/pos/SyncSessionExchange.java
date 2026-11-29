@@ -22,6 +22,25 @@ final class SyncSessionExchange {
             this.origin=origin;this.owner=owner;this.bearer=bearer;this.expires=expires;
         }
     }
+    /** Single in-memory session holder shared by pairing and outbox commit fencing. */
+    static class ActiveSession {
+        private Session current;
+        private long generation;
+        synchronized void replace(Session next){
+            generation=Math.addExact(generation,1);
+            current=next;
+        }
+        synchronized long epoch(){return generation;}
+        synchronized Session match(Session expected,long epoch){
+            return generation==epoch&&current==expected?current:null;
+        }
+        synchronized Session get(){return current;}
+        synchronized boolean installIfCurrent(long epoch,Session next){
+            if(generation!=epoch||current!=null||next==null)return false;
+            replace(next);
+            return true;
+        }
+    }
     interface Transport {
         byte[] post(SyncOriginPolicy origin,String bearer,byte[] body) throws IOException;
     }

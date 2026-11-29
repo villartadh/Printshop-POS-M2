@@ -22,18 +22,7 @@ final class SyncOutboxStore {
     }
     /** All replacement/logout operations must use this single holder.
      * No network operation holds this lock. */
-    static final class ActiveSession {
-        private SyncSessionExchange.Session current;
-        private long generation;
-        synchronized void replace(SyncSessionExchange.Session next){
-            generation=Math.addExact(generation,1);
-            current=next;
-        }
-        synchronized SyncSessionExchange.Session match(SyncSessionExchange.Session expected,long epoch){
-            return generation==epoch&&current==expected?current:null;
-        }
-        synchronized SyncSessionExchange.Session get(){return current;}
-    }
+    static final class ActiveSession extends SyncSessionExchange.ActiveSession {}
     static final class Entry {
         final long sequence,version;
         final SyncRequestEncoder.Adjustment adjustment;
@@ -81,7 +70,7 @@ final class SyncOutboxStore {
         final long epoch;
         synchronized(active){
             session=active.get();
-            epoch=active.generation;
+            epoch=active.epoch();
             rows=pending(session,clock.get());
         }
         if(rows.isEmpty())return 0;
