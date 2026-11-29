@@ -109,7 +109,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase = "native cashier training UI"; verifyCashierTrainingScreen(screen);
             phase = "native receipt PDF"; verifyReceiptPdf();
             phase = "native encrypted backup snapshot"; verifyNativeBackupSnapshot();
-            phase = "native database lifecycle fence"; verifyDatabaseLifecycleFence();
+            phase = "native database lifecycle fence"; verifyDatabaseLifecycleFence(); verifyOrdinaryDatabaseLifecycleFence();
             phase = "native pre-restore recovery"; verifyPreRestoreRecovery();
             phase = "native SQLite fixture restoration"; verifyNativeRestoreCoordinator();
             phase = "native synchronization outbox"; NativeSyncOutboxSmoke.verify();
@@ -1675,6 +1675,49 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 require(reopened.getReadableDatabase().getVersion()==25,"Database reopen after lifecycle exclusion");
             }
         }finally{context.deleteDatabase(filename);}
+    }
+
+    private void verifyOrdinaryDatabaseLifecycleFence() throws java.io.IOException{
+        android.content.Context context=getTargetContext();
+        String filename="ordinary-lifecycle-"+stockId()+".db";
+        java.nio.file.Path path=context.getDatabasePath(filename).toPath();
+        java.nio.file.Path artifact=path.resolveSibling(path.getFileName()+".restore-previous");
+        try{
+            try(CatalogStore first=new CatalogStore(context,filename)){
+                first.getWritableDatabase();
+                try(CatalogStore second=new CatalogStore(context,filename)){
+                    second.getReadableDatabase();
+                    try(DatabaseLifecycleLease ignored=DatabaseLifecycleLease.open(path,true)){
+                        throw new AssertionError("Exclusive lease while ordinary helpers open");
+                    }catch(java.io.IOException expected){}
+                }
+                try(DatabaseLifecycleLease ignored=DatabaseLifecycleLease.open(path,true)){
+                    throw new AssertionError("Exclusive lease while one ordinary helper remains");
+                }catch(java.io.IOException expected){}
+            }
+            try(DatabaseLifecycleLease exclusive=DatabaseLifecycleLease.open(path,true);
+                CatalogStore blocked=new CatalogStore(context,filename)){
+                rejectStock(blocked::getWritableDatabase);
+                exclusive.requireExclusive(path);
+            }
+            // An ordinary store must not remove or recover unknown restore artifacts.
+            java.nio.file.Files.write(artifact,new byte[]{1,2,3});
+            try(CatalogStore blocked=new CatalogStore(context,filename)){
+                rejectStock(blocked::getReadableDatabase);
+                require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(artifact),new byte[]{1,2,3}),"Ordinary restore artifact changed");
+            }
+            try(DatabaseLifecycleLease exclusive=DatabaseLifecycleLease.open(path,true)){
+                exclusive.requireExclusive(path);
+                java.nio.file.Files.delete(artifact);
+            }
+            try(CatalogStore reopened=new CatalogStore(context,filename)){
+                require(reopened.getReadableDatabase().getVersion()==25,"Ordinary database reopen after lifecycle exclusion");
+                rejectStock(()->reopened.bootstrapDemoFixtureOwner("ordinary-owner","Synthetic-Ordinary-Owner-01".toCharArray()));
+            }
+        }finally{
+            java.nio.file.Files.deleteIfExists(artifact);
+            context.deleteDatabase(filename);
+        }
     }
 
     private void verifyPreRestoreRecovery() throws java.io.IOException{

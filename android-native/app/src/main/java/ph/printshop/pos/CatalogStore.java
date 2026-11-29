@@ -28,11 +28,12 @@ public final class CatalogStore extends SQLiteOpenHelper {
         return new CatalogStore(context,"checkout-fixture-"+fixtureId+".db",true);
     }
     private void acquireLifecycle(){
-        if(!fixtureCheckoutWrites||lifecycleLease!=null)return;
+        if(lifecycleLease!=null)return;
         try{
             lifecycleLease=DatabaseLifecycleLease.open(databasePath,false);
             if(NativeRestoreCoordinator.hasArtifacts(databasePath)){
                 try{lifecycleLease.close();}finally{lifecycleLease=null;}
+                if(!fixtureCheckoutWrites)throw new java.io.IOException("Interrupted restore requires authorized recovery");
                 try(DatabaseLifecycleLease recovery=DatabaseLifecycleLease.open(databasePath,true)){
                     if(RestoreJournal.hasArtifacts(databasePath))new RestoreJournal(databasePath,recovery).recover();
                 }
@@ -43,7 +44,7 @@ public final class CatalogStore extends SQLiteOpenHelper {
                 }
             }
         }
-        catch(java.io.IOException ex){throw new IllegalStateException("Training database is unavailable",ex);}
+        catch(java.io.IOException ex){throw new IllegalStateException(fixtureCheckoutWrites?"Training database is unavailable":"Database is unavailable",ex);}
     }
     @Override public synchronized SQLiteDatabase getWritableDatabase(){
         acquireLifecycle();
