@@ -28,3 +28,16 @@ Virtual PDF output for all five receipt formats passed CI 45734634658 and 457346
 CI 45737463509 and 45737457229 passed measured 100/125/150% Chromium DPR simulation, Android touch checkout and offline reconciliation, tablet portrait/landscape and PWA readiness checks. A hosted Windows bundled baseline/candidate lifecycle gate is submitted for verification. The baseline is rebuilt from pinned v0.9.5 source and lockfile; it is not a byte-identical historical installer. Actual OS DPI, real devices and physical printer remain unverified.
 
 Durable expense recovery passed CI 45744443359 and 45744436626. A bounded concurrent single-server financial replay and contested-stock/receivable gate is submitted, not yet verified. This is a correctness test, not a production capacity estimate.
+
+
+## Native Android inventory synchronization — November 29, 2026
+
+Integrated develop `db195fe65cb009ac3049704b8f2811376c10509c`: Windows/Linux 46263628915 and native Android 46263628905 all passed. Native debug APK is an engineering candidate, not production signing or physical device acceptance; the earlier 0.9.6 matrix above is historical.
+
+| Capability | Current engineering status |
+| --- | --- |
+| Native local POS | Catalog/pricing, quotations, audited cash and credit checkout, production and receipt history previously integrated |
+| Android inventory sync | Explicit authenticated HTTPS pairing, authoritative inventory read, reviewed stock outbox, exact retry/ack, conflict review and closure; installed emulator against disposable desktop passed |
+| Native backup | Encrypted archive and additive migration through schema 25, including sync history validation; restore with any sync history remains intentionally blocked |
+| General shared business data | Sales/financial/customer replication and broader parity not established by the inventory gate |
+| Release and physical | Touch-first accessibility, kiosk, physical Windows/device/printer acceptance and BIR review remain open |
