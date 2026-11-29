@@ -107,13 +107,15 @@ try {
         client.once('exit',(code,signal)=>{clearTimeout(kill);if(code===0)resolve(evidence);else reject(new Error('Installed Android failed: '+(signal||code)));});
       });
       // Do not print instrumentation invocation arguments or unrestricted log output.
-      assert.ok(output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS')&&!output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL')&&/INSTRUMENTATION_CODE: -1(?:\r?\n|$)/.test(output),'Installed Android HTTPS marker missing');
+      assert.ok(output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS')&&!output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL')&&output.includes('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS')&&/INSTRUMENTATION_CODE: -1(?:\r?\n|$)/.test(output),'Installed Android HTTPS marker missing');
       const actual=await request('/api/inventory',{headers:{Authorization:'Bearer '+session.payload.token}});
       assert.equal(actual.status,200);
-      assert.equal(actual.payload.items.find(i=>i.id===androidItem.payload.id).quantityOnHand,21.25);
+      assert.equal(actual.payload.items.find(i=>i.id===androidItem.payload.id).quantityOnHand,22);
       const movements=actual.payload.stockMovements.filter(m=>m.inventoryItemId===androidItem.payload.id&&m.movementType==='adjustment');
-      assert.equal(movements.length,1);assert.equal(movements[0].quantityDelta,1.25);
-      assert.equal(movements[0].note,'Synthetic installed Android stock adjustment');
+      assert.equal(movements.length,2);
+      assert.equal(movements.filter(m=>m.quantityDelta===1.25&&m.note==='Synthetic installed Android stock adjustment').length,1);
+      assert.equal(movements.filter(m=>m.quantityDelta===0.75&&m.note==='Synthetic operator UI adjustment').length,1);
+      console.log('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS: actual pairing, cancel, local save, explicit send and durable acknowledgment');
       console.log('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS: real desktop stock and installed SQLite acknowledgment verified');
     }finally{execFileSync('adb',['reverse','--remove',port],{stdio:'ignore'});}
   }
