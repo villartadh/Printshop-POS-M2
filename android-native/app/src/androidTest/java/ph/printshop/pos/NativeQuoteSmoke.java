@@ -3122,6 +3122,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             runOnMainChecked(()->{
                 require((opened.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"pairing screen capture protection missing");
                 require(!opened.findViewById(R.id.sync_password).isSaveEnabled(),"password state saving enabled");
+                require(opened.findViewById(R.id.sync_inventory_load).getVisibility()==View.GONE&&opened.findViewById(R.id.sync_inventory_details).getVisibility()==View.GONE,"unpaired inventory access");
             });
             trainingField(opened,R.id.sync_origin,"http://pos.example");
             trainingField(opened,R.id.sync_username,"synthetic");
@@ -3137,6 +3138,28 @@ public final class NativeQuoteSmoke extends Instrumentation {
             trainingClick(opened,R.id.sync_cancel);
             awaitText(opened,"Not connected","cancel did not disconnect");
             runOnMainChecked(()->require(((EditText)opened.findViewById(R.id.sync_password)).length()==0&&opened.findViewById(R.id.sync_confirm).getVisibility()==View.GONE,"cancel retained secret or confirmation"));
+            runOnMainChecked(()->require(opened.findViewById(R.id.sync_inventory_load).getVisibility()==View.GONE&&opened.findViewById(R.id.sync_inventory_details).getVisibility()==View.GONE,"disconnected inventory visible"));
+            // Synthetic authenticated projection only: no network or production credentials.
+            runOnMainChecked(()->{
+                try{
+                    var activeField=SyncPairingActivity.class.getDeclaredField("active");activeField.setAccessible(true);
+                    var active=(SyncSessionExchange.ActiveSession)activeField.get(opened);
+                    var now=java.time.Instant.now();
+                    active.replace(new SyncSessionExchange.Session(SyncOriginPolicy.parse("https://pos.example"),"synthetic-owner","synthetic.token",now.plusSeconds(60)));
+                    String payload="{\"ownerId\":\"synthetic-owner\",\"serverTime\":\""+now+"\",\"items\":[{\"id\":\"paper-1\",\"name\":\"Paper\",\"unit\":\"sheet\",\"onHandHundredths\":1234,\"reservedHundredths\":201},{\"id\":\"ink-2\",\"name\":\"Ink\",\"unit\":\"ml\",\"onHandHundredths\":500,\"reservedHundredths\":0}]}";
+                    var read=SyncSessionExchange.inventory(active,()->now,(o,b)->payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    var readField=SyncPairingActivity.class.getDeclaredField("inventoryRead");readField.setAccessible(true);readField.set(opened,read);
+                    var show=SyncPairingActivity.class.getDeclaredMethod("showInventoryItem",int.class);show.setAccessible(true);show.invoke(opened,0);
+                    TextView details=opened.findViewById(R.id.sync_inventory_details);
+                    require(details.getText().toString().contains("Available: 10.33 sheet")&&details.getText().toString().contains("ID: paper-1"),"inventory identity or precision incorrect");
+                    require(!opened.findViewById(R.id.sync_inventory_previous).isEnabled()&&opened.findViewById(R.id.sync_inventory_next).isEnabled(),"inventory navigation bounds incorrect");
+                    opened.findViewById(R.id.sync_inventory_next).performClick();
+                    require(details.getText().toString().contains("ID: ink-2")&&!opened.findViewById(R.id.sync_inventory_next).isEnabled(),"inventory selection incorrect");
+                    active.replace(null);
+                    opened.findViewById(R.id.sync_inventory_previous).performClick();
+                    require(details.getVisibility()==View.GONE&&details.getText().length()==0,"stale inventory retained");
+                }catch(Exception e){throw new AssertionError("Synthetic inventory UI check failed",e);}
+            });
         }finally{
             removeMonitor(monitor);
             if(pairing!=null){final Activity closing=pairing;runOnMainChecked(closing::finish);waitForIdleSync();}

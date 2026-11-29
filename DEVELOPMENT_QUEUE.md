@@ -1,5 +1,9 @@
 # M2 autonomous development queue
 
+## Native inventory UI candidate — 2026-11-29
+Parent `7d14615f3f9fd090f145a567d7181a912c634743`: software 46225023843 passed both OS jobs; Android 46225023904 and bridge 46225023914 still running at preparation, require all four exact-parent jobs green before publishing. Foreground explicit read-only inventory load, exact item IDs and hundredths, bounded previous/next navigation, clearing on disconnect/pause/expiry, sanitized failures and no persistent credentials or inventory writes. Local Java Activity stub compilation and 246 unique resource IDs passed; installed synthetic UI scenario added but not executed here. Next: verify parent, publish candidate only with non-force CAS and no competing writer; verify hosted UI gate, then adjustment/outbox workflow and installed end-to-end acceptance. No production or physical acceptance.
+
+
 ## Native inventory retrieval checkpoint — 2026-11-29
 Exact verified parent `391353d82e8e28807785b78eecdbf6a5e102375b`: software 46223035595 (Windows/Linux), Android 46223035608 and bridge 46223035629 all successful (4 jobs). New increment: fixed authenticated HTTPS GET `/api/sync/inventory` with no body, bounded response, no redirects or TLS overrides; exact session-generation fence before/after network and at result consumption, including logout and same-object replacement. Local Java 117 checks passed (40 origin, 24 snapshot, 15 existing exchange, 15 inventory exchange, 33 synthetic TLS); hosted gates pending on this increment. Next: foreground pairing UI retrieval and authenticated inventory selection, then adjustment/outbox workflow and installed end-to-end acceptance. No physical or production acceptance; PR #19 stays draft, protected refs unchanged.
 

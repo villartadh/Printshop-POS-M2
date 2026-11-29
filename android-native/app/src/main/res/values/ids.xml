@@ -242,4 +242,8 @@
     <item name="sync_confirm" type="id"/>
     <item name="sync_cancel" type="id"/>
     <item name="sync_status" type="id"/>
+    <item name="sync_inventory_load" type="id"/>
+    <item name="sync_inventory_details" type="id"/>
+    <item name="sync_inventory_previous" type="id"/>
+    <item name="sync_inventory_next" type="id"/>
 </resources>
