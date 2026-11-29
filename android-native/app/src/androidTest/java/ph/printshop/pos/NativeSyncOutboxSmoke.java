@@ -166,6 +166,7 @@ final class NativeSyncOutboxSmoke {
         }
     }
     static void verify()throws IOException{
+        NativeSyncRestoreHistorySmoke.verify();
         try(SQLiteDatabase db=SQLiteDatabase.create(null)){
             db.beginTransaction();
             try{SyncOutboxSchema.install(db);SyncOutboxSchema.installConflictJournal(db);SyncOutboxSchema.installConflictClosures(db);db.setTransactionSuccessful();}finally{db.endTransaction();}
