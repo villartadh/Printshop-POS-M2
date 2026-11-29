@@ -61,6 +61,35 @@ try {
   assert.equal(bootstrap.status,200);
   assert.deepEqual(bootstrap.payload.transactions,[]);
   assert.equal((await fetch(local+'/api/health',{headers:{Origin:origin}})).status,403);
+  // Exercise the actual native Java protocol against the same disposable desktop server.
+  // The temporary JVM truststore contains only this synthetic server certificate.
+  const created=await request('/api/inventory',{body:{name:'Synthetic Native Paper',unit:'sheet',quantityOnHand:20,unitCost:1},headers:{Authorization:'Bearer '+session.payload.token}});
+  assert.equal(created.status,201);
+  const classes=path.join(work,'native-classes'), trust=path.join(work,'native-trust.p12');
+  await fs.mkdir(classes);
+  execFileSync('keytool',['-importcert','-noprompt','-alias','synthetic-pos','-file',cert,
+    '-keystore',trust,'-storetype','PKCS12','-storepass','synthetic-only'],{stdio:'ignore'});
+  const javaRoot=path.join(root,'android-native/app/src/main/java/ph/printshop/pos');
+  const protocol=['SyncOriginPolicy','SyncLoginExchange','SyncLoginDecoder','SyncSessionExchange','SyncHttpsTransport','SyncAckDecoder','SyncBatchPolicy','SyncRequestEncoder','SyncInventorySnapshot'];
+  execFileSync('javac',['-d',classes,...protocol.map(name=>path.join(javaRoot,name+'.java')),
+    path.join(root,'android-native/tests/SyncDesktopHttpsAcceptance.java')],{stdio:'inherit'});
+  await new Promise((resolve,reject)=>{
+    const client=spawn('java',['-Djavax.net.ssl.trustStore='+trust,'-Djavax.net.ssl.trustStorePassword=synthetic-only',
+      '-cp',classes,'ph.printshop.pos.SyncDesktopHttpsAcceptance',origin,created.payload.id],{
+      env:{...process.env,POS_SYNTHETIC_USER:credentials.username,POS_SYNTHETIC_PASSWORD:credentials.password},stdio:'inherit'
+    });
+    const kill=setTimeout(()=>client.kill(),60000);
+    client.once('error',e=>{clearTimeout(kill);reject(e);});
+    client.once('exit',(code,signal)=>{clearTimeout(kill);if(code===0)resolve();else reject(new Error('Native HTTPS acceptance failed: '+(signal||code)));});
+  });
+  const finalInventory=await request('/api/inventory',{headers:{Authorization:'Bearer '+session.payload.token}});
+  assert.equal(finalInventory.status,200);
+  assert.equal(finalInventory.payload.items.find(i=>i.id===created.payload.id).quantityOnHand,21.25);
+  const applied=finalInventory.payload.stockMovements.filter(m=>m.inventoryItemId===created.payload.id&&m.movementType==='adjustment');
+  assert.equal(applied.length,1);
+  assert.equal(applied[0].quantityDelta,1.25);
+  assert.equal(applied[0].note,'Synthetic native stock adjustment');
+  console.log('NATIVE_DESKTOP_HTTPS_PASS: actual Java login, inventory, applied adjustment, lost acknowledgment, duplicate retry, conflict and stale session checks');
   console.log('PASS trusted HTTPS, exact Host/Origin, local-only setup and PIN, password login, anonymous denial and loopback isolation');
 } finally {
   if(server && server.exitCode===null && server.signalCode===null){
