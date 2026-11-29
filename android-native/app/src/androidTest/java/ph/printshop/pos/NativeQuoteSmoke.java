@@ -2201,7 +2201,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 java.util.Collections.singletonList(new PricingMath.Tier(1000,225)));
             CheckoutPlan.Inputs input=new CheckoutPlan.Inputs(1,5,2,null,null,null,CheckoutPlan.UsageBasis.BILLABLE_UNIT,2500);
             CheckoutPlan.Proposal proposed=store.prepareCheckout(request,print.id,1,1,1,input);
-            require(proposed.totalCentavos==2350&&proposed.changeCentavos==250&&proposed.materialCostCentavos==995,"checkout total or cost not authoritative");
+            require(proposed.totalCentavos==2250&&proposed.changeCentavos==250&&proposed.materialCostCentavos==995,"checkout total or cost not authoritative");
             require(proposed.materials.size()==1&&proposed.materials.get(0).afterMilli==0,"checkout stock calculation wrong");
             require(proposed.sameSnapshot(store.prepareCheckout(request,print.id,1,1,1,input)),"repeat plan differs");
             require(store.stockBalance(paper.id).quantity==5000&&store.stockBalance(paper.id).revision==1&&store.stockHistory(paper.id,0,5).size()==1,"preview changed stock");
@@ -2928,7 +2928,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     ready.countDown();
                     if(!go.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new AssertionError("checkout race start timed out");
                     CheckoutJournal.Record applied=store.applyFixtureCheckout(first,firstHash);
-                    require(applied.state.equals("APPLIED")&&applied.total==2350&&applied.received==2500&&applied.change==250,"concurrent replay result wrong");
+                    require(applied.state.equals("APPLIED")&&applied.total==2250&&applied.received==2500&&applied.change==250,"concurrent replay result wrong");
                 }catch(Throwable t){error.compareAndSet(null,t);}
             };
             Thread a=new Thread(worker,"fixture-checkout-a"),b=new Thread(worker,"fixture-checkout-b");
@@ -2942,7 +2942,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             if(error.get()!=null)throw new AssertionError("checkout race failed",error.get());
             try(CatalogStore reopened=CatalogStore.checkoutFixture(context,fixture)){
                 CheckoutJournal.Record applied=reopened.fixtureCheckout(first);
-                require(applied.state.equals("APPLIED")&&applied.total==2350&&applied.materialCost==1120,"checkout recorded totals wrong");
+                require(applied.state.equals("APPLIED")&&applied.total==2250&&applied.materialCost==1120,"checkout recorded totals wrong");
                 require(applied.previewReceipt().contains("SYNTHETIC CHECKOUT RECORD — NOT A TAX DOCUMENT")&&applied.previewReceipt().contains("Change: PHP 2.50"),"synthetic receipt wrong");
                 require(reopened.stockBalance(paperId).quantity==0&&reopened.stockBalance(inkId).quantity==0,"checkout stock debit wrong");
                 require(reopened.stockHistory(paperId,0,10).size()==2&&reopened.stockHistory(inkId,0,10).size()==2,"duplicate checkout movement");
@@ -3324,7 +3324,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require(hasText(root,"Pricing settings saved."),"pricing save not confirmed");
                 });
                 PricingProfile saved=store.pricing(service.id);
-                require(saved.revision==1&&saved.method==PricingMath.Method.PER_PAGE&&saved.pagesAndCopies&&saved.tiers.size()==1&&saved.tiers.get(0).rateCentavos==235,"editor profile not persisted");
+                require(saved.revision==1&&saved.method==PricingMath.Method.PER_PAGE&&saved.pagesAndCopies&&saved.tiers.size()==1&&saved.tiers.get(0).rateCentavos==225,"editor profile not persisted");
                 runOnMainChecked(form::finish);
                 awaitText(shown,"Pricing: Per page · 1 tier(s)","catalog pricing summary not refreshed");
                 runOnMainChecked(shown::finish);
