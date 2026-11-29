@@ -100,6 +100,56 @@ final class NativeSyncOutboxSmoke {
             java.util.Arrays.fill(password,'\0');
         }
     }
+    static void verifyV24Migration(java.io.File privateDirectory)throws IOException{
+        char[] password="Synthetic-Conflict-Archive-01".toCharArray();
+        byte[] old=null,migrated=null,reviewed=null;
+        java.io.File decoded=null;
+        try(SQLiteDatabase source=SQLiteDatabase.create(null);SQLiteDatabase target=SQLiteDatabase.create(null)){
+            source.beginTransaction();
+            try{
+                CatalogStore.createSchemaThrough21(source);
+                QuoteProductionJournal.upgrade(source);
+                SyncOutboxSchema.install(source);
+                source.setVersion(23);
+                source.execSQL("INSERT INTO native_sync_outbox(server,owner,mutation_id,item_id,hundredths,note,occurred_at) VALUES(?,?,?,?,?,?,?)",new Object[]{ORIGIN,OWNER,"v24-conflict","synthetic-item",125,"fixture",NOW.toString()});
+                source.execSQL("UPDATE native_sync_outbox SET state='conflict',version=2");
+                old=NativeBackupSnapshot.create(source,privateDirectory,password);
+                source.setTransactionSuccessful();
+            }finally{source.endTransaction();}
+            target.beginTransaction();
+            try{
+                CatalogStore.createSchemaThrough21(target);
+                QuoteProductionJournal.upgrade(target);
+                SyncOutboxSchema.install(target);
+                SyncOutboxSchema.installConflictJournal(target);
+                target.setVersion(24);
+                migrated=NativeBackupSnapshot.migrateToCurrent(target,privateDirectory,old,password);
+                require(NativeBackupSnapshot.review(target,privateDirectory,migrated,password).syncHistory==1,"history lost during v24 migration");
+                require(source.getVersion()==23&&!SyncOutboxSchema.conflictJournalPresent(source),"original archive source changed");
+                target.setTransactionSuccessful();
+            }finally{target.endTransaction();}
+            decoded=java.io.File.createTempFile("synthetic-conflict-migration-",".db",privateDirectory);
+            try(BackupEnvelope.Decoded result=BackupEnvelope.open(migrated,24,password);
+                java.io.FileOutputStream out=new java.io.FileOutputStream(decoded)){out.write(result.snapshot);}
+            try(SQLiteDatabase candidate=SQLiteDatabase.openDatabase(decoded.getPath(),null,SQLiteDatabase.OPEN_READWRITE)){
+                require(candidate.getVersion()==24&&SyncOutboxSchema.conflictJournalPresent(candidate),"missing v24 journal");
+                state(candidate,"v24-conflict","conflict",2);
+                candidate.beginTransaction();
+                try{
+                    candidate.execSQL("INSERT INTO native_sync_conflict_reviews SELECT sequence,'Checked desktop',? FROM native_sync_outbox",new Object[]{NOW.toString()});
+                    reviewed=NativeBackupSnapshot.create(candidate,privateDirectory,password);
+                    reject(()->NativeBackupSnapshot.requireRestoreReady(candidate));
+                    candidate.setTransactionSuccessful();
+                }finally{candidate.endTransaction();}
+                candidate.beginTransaction();
+                try{require(NativeBackupSnapshot.review(candidate,privateDirectory,reviewed,password).syncHistory==1,"reviewed archive rejected");candidate.setTransactionSuccessful();}finally{candidate.endTransaction();}
+            }
+        }finally{
+            if(decoded!=null)SQLiteDatabase.deleteDatabase(decoded);
+            for(byte[] bytes:new byte[][]{old,migrated,reviewed})if(bytes!=null)java.util.Arrays.fill(bytes,(byte)0);
+            java.util.Arrays.fill(password,'\0');
+        }
+    }
     static void verify()throws IOException{
         try(SQLiteDatabase db=SQLiteDatabase.create(null)){
             db.beginTransaction();

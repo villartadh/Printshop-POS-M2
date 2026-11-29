@@ -102,7 +102,23 @@ final class SyncOutboxSchema {
             return c.moveToFirst();
         }
     }
+    static boolean conflictJournalPresent(SQLiteDatabase db){
+        try(android.database.Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_sync_conflict_reviews'",null)){return c.moveToFirst();}
+    }
     static void validateBackup(SQLiteDatabase db){
+        if(db.getVersion()>=24&&!conflictJournalPresent(db))throw new IllegalStateException("Missing conflict review journal");
+        if(conflictJournalPresent(db)){
+            try(android.database.Cursor c=db.rawQuery("SELECT r.note,r.recorded_at FROM native_sync_conflict_reviews r LEFT JOIN native_sync_outbox o ON o.sequence=r.sequence WHERE o.sequence IS NULL OR o.state<>'conflict' OR o.version<>2",null)){
+                if(c.moveToFirst())throw new IllegalStateException("Invalid conflict review reference");
+            }
+            try(android.database.Cursor c=db.rawQuery("SELECT note,recorded_at FROM native_sync_conflict_reviews",null)){
+                while(c.moveToNext()){
+                    String note=c.getString(0);
+                    if(note==null||note.trim().isEmpty()||note.length()>500)throw new IllegalStateException("Invalid conflict review note");
+                    try{SyncRequestEncoder.quote(note);java.time.Instant.parse(c.getString(1));}catch(RuntimeException ex){throw new IllegalStateException("Invalid conflict review record",ex);}
+                }
+            }
+        }
         if(!present(db))return;
         try(android.database.Cursor c=db.rawQuery(BACKUP_INVALID,null)){
             if(c.moveToFirst())throw new IllegalStateException("Backup sync state is invalid");

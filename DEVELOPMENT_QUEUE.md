@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Native schema 24 conflict history migration — 2026-11-29
+Exact parent `1ff1e6520a4cb9b606850001654b3a2b03e1dd68`: software 46238478270 (Windows/Linux), Android 46238478281, bridge 46238478276 all four jobs passed. Enable additive v24 journal on fresh install and upgrade; preserve v23 outbox and prior data; authenticated isolated v21/v22/v23 backup conversion, exact schema validation, review parent/note/time integrity, existing restore fencing retained. Backup UI labels updated; installed smoke covers v23 conflict migration and reviewed encrypted snapshot. Local Java compile with Android stubs for schema/backup/sync smoke and four SQLite migration checks passed; full installed runtime and fresh hosted results pending. Next operator conflict review UI and combined Android-to-desktop gate. PR #19 remains draft.
+
 ## Immutable conflict review foundation — 2026-11-29
 Exact parent `280d12751e37acb0e3176759aca2befdb3906bbd` all four hosted jobs passed: software 46236913224, Android 46236913249, bridge 46236913277. Actual desktop HTTPS/protocol gate passed. Add isolated append-only conflict review journal, exact active session and original conflict identity checks, identical-note idempotency, immutable original adjustment and no resend. Java sources compiled with local Android stubs; 11 SQLite journal checks and 24 existing adjustment checks passed. Installed journal smoke pending hosted CI. App database remains v23: journal is not enabled in production preview, backup or UI. Next additive v24 migration, backup contract, operator review interface, then combined installed Android/desktop acceptance. PR #19 remains draft.
 

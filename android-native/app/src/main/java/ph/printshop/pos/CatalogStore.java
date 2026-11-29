@@ -87,11 +87,12 @@ public final class CatalogStore extends SQLiteOpenHelper {
         super.onConfigure(db);
         db.setForeignKeyConstraintsEnabled(true);
     }
-    static final int SCHEMA_VERSION=23;
+    static final int SCHEMA_VERSION=24;
     @Override public void onCreate(SQLiteDatabase db) {
         createSchemaThrough21(db);
         QuoteProductionJournal.upgrade(db);
         SyncOutboxSchema.install(db);
+        SyncOutboxSchema.installConflictJournal(db);
     }
     static void createSchemaThrough21(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE catalog (id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('SERVICE','MATERIAL')), name TEXT NOT NULL, unit TEXT NOT NULL, centavos INTEGER NOT NULL CHECK(centavos BETWEEN 0 AND 99999999999), revision INTEGER NOT NULL CHECK(revision >= 1), archived INTEGER NOT NULL CHECK(archived IN (0,1)))");
@@ -161,7 +162,9 @@ public final class CatalogStore extends SQLiteOpenHelper {
             if(oldVersion<20)ProductionJournal.upgrade(db);
             if(oldVersion<21)ProductionPolicy.upgrade(db);
             if(oldVersion<22)QuoteProductionJournal.upgrade(db);
-            SyncOutboxSchema.install(db); return;
+            if(oldVersion<23)SyncOutboxSchema.install(db);
+            if(oldVersion<24)SyncOutboxSchema.installConflictJournal(db);
+            return;
         }
         throw new IllegalStateException("No migration path; existing catalog preserved");
     }
