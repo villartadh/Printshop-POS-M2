@@ -53,10 +53,40 @@ final class SyncSessionExchange {
         private InventoryRead(ActiveSession active,Session session,long epoch,SyncInventorySnapshot snapshot){
             this.active=active;this.session=session;this.epoch=epoch;this.snapshot=snapshot;
         }
+        /** Bind an explicit review to this exact session and selected server item. */
+        InventoryAdjustment review(int index,String delta,String note,Instant now){
+            synchronized(active){
+                var current=current(now);
+                if(index<0||index>=current.items.size())throw invalid();
+                var item=current.items.get(index);
+                if(delta==null||delta.length()>16||!delta.matches("-?(?:0|[1-9][0-9]{0,9})(?:\\.[0-9]{1,2})?"))throw invalid();
+                final long amount;
+                try{amount=new java.math.BigDecimal(delta).movePointRight(2).longValueExact();}
+                catch(ArithmeticException ex){throw invalid();}
+                if(amount==0||amount< -item.availableHundredths()||amount>100000000000L||
+                    item.onHandHundredths+amount>100000000000L)throw invalid();
+                if(note==null||note.trim().isEmpty())throw invalid();
+                var id=new SyncBatchPolicy.Mutation(current.server,current.owner,java.util.UUID.randomUUID().toString(),
+                    SyncBatchPolicy.Kind.ADJUST_INVENTORY);
+                return new InventoryAdjustment(this,new SyncRequestEncoder.Adjustment(id,item.id,amount,note,now.toString()));
+            }
+        }
         SyncInventorySnapshot current(Instant now){
             synchronized(active){
                 requireInventory(active.match(session,epoch),now);
                 return snapshot;
+            }
+        }
+    }
+    static final class InventoryAdjustment {
+        private final InventoryRead read;
+        final SyncRequestEncoder.Adjustment row;
+        private InventoryAdjustment(InventoryRead read,SyncRequestEncoder.Adjustment row){this.read=read;this.row=row;}
+        Session requireCurrent(ActiveSession expected,Instant now){
+            if(expected!=read.active)throw invalid();
+            synchronized(expected){
+                read.current(now);
+                return read.session;
             }
         }
     }

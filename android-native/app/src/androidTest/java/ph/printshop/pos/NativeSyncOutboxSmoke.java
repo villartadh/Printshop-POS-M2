@@ -149,6 +149,15 @@ final class NativeSyncOutboxSmoke {
             state(db,"b","acknowledged",2);
             require(store.synchronize(active,()->NOW,(o,b,p)->{throw new AssertionError("empty batch sent");})==0,"empty queue");
             state(db,"isolated","pending",1);
+            String payload="{\"ownerId\":\""+OWNER+"\",\"serverTime\":\""+NOW+"\",\"items\":[{\"id\":\"server-paper\",\"name\":\"Paper\",\"unit\":\"sheet\",\"onHandHundredths\":500,\"reservedHundredths\":100}]}";
+            var read=SyncSessionExchange.inventory(active,()->NOW,(o,b)->payload.getBytes(StandardCharsets.UTF_8));
+            var draft=read.review(0,"-4.00","counted stock",NOW);
+            long sequence=store.enqueueReviewed(active,draft,()->NOW);
+            require(store.enqueueReviewed(active,draft,()->NOW)==sequence,"duplicate reviewed draft inserted");
+            require(store.pending(original,NOW).size()==1&&store.pending(original,NOW).get(0).adjustment.itemId.equals("server-paper"),"review row identity incorrect");
+            active.replace(null);active.replace(original);
+            reject(()->store.enqueueReviewed(active,draft,()->NOW));
+            require(store.pending(original,NOW).size()==1,"stale review changed durable queue");
         }
     }
 }

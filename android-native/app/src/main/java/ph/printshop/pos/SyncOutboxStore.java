@@ -45,6 +45,31 @@ final class SyncOutboxStore {
         values.put("hundredths",row.hundredths);values.put("note",row.note);values.put("occurred_at",row.occurredAt);
         return db.insertOrThrow("native_sync_outbox",null,values);
     }
+    /** Stage only the reviewed exact server item and preserve its immutable request identity.
+     * Caller holds the CatalogStore lifecycle lease. Repeated confirmation of
+     * the same draft returns the existing row; a conflicting identity fails closed. */
+    long enqueueReviewed(ActiveSession active,SyncSessionExchange.InventoryAdjustment draft,Supplier<Instant> clock){
+        if(active==null||draft==null||clock==null||db.inTransaction())throw new IllegalArgumentException("Invalid reviewed adjustment");
+        synchronized(active){
+            var session=draft.requireCurrent(active,clock.get());
+            var row=draft.row;
+            db.beginTransaction();
+            try{
+                long sequence;
+                try(Cursor c=db.rawQuery("SELECT sequence,item_id,hundredths,note,occurred_at FROM native_sync_outbox WHERE server=? AND owner=? AND mutation_id=?",
+                    new String[]{row.identity.server,row.identity.owner,row.identity.id})){
+                    if(c.moveToFirst()){
+                        sequence=c.getLong(0);
+                        if(!row.itemId.equals(c.getString(1))||row.hundredths!=c.getLong(2)||!row.note.equals(c.getString(3))||
+                            !row.occurredAt.equals(c.getString(4))||c.moveToNext())throw stale();
+                    }else sequence=enqueue(session,clock.get(),row);
+                }
+                draft.requireCurrent(active,clock.get());
+                db.setTransactionSuccessful();
+                return sequence;
+            }finally{db.endTransaction();}
+        }
+    }
     List<Entry> pending(SyncSessionExchange.Session session,Instant now){
         requireScope(session,now);
         List<Entry> result=new ArrayList<>();
