@@ -1,5 +1,9 @@
 # M2 autonomous development queue
 
+## Explicit reviewed pending-stock transmission — 2026-11-29
+Exact parent `f14a37f6990213a6f54751e2676d486a29f4b773`: software 46233673248 (Windows/Linux), Android 46233673245, bridge 46233673272 all four jobs passed. Add explicit foreground send of exact reviewed pending stock rows over existing authenticated HTTPS transport; recheck full bounded recovery projection, row sequence/version/payload and session generation before sending, exclude conflicts, no automatic send, clear review on outcome and require original-reference re-review for uncertainty. Local Activity/store stub compilation, 24 existing adjustment checks and 255 unique resource IDs passed; extended installed tests cover stale batch/session, timeout retention, exact retry, acknowledgment/conflict and no conflict replay; fresh hosted acceptance pending. Next actual synthetic desktop HTTPS integration including interrupted/replayed acknowledgement and conflict disposition policy/UI. No physical/production claims; PR #19 remains draft.
+
+
 ## Native unfinished stock recovery — 2026-11-29
 Exact parent `3c9fb03c8b786ef8f1b5df6365e12837069006da` hosted software 46231834370, Android 46231834390, bridge 46231834367: all four passed. Develop `c15616fc5f033e05e672f9edc36452c3737e6e74` documentation-only cleanup passed software 46232148511 and Android 46232148500, all three jobs. Merge both parents without changing app baseline; add session-fenced read-only pending/conflict recovery projection and foreground screen, original item/amount/reason/reference, 50-row bound and account/server separation. Local Activity/store stub compile, 24 adjustment checks, six SQLite recovery assertions and 254 unique IDs passed; installed recovery tests await fresh CI. No desktop transmission, editing or discarding originals. Next exact hosted gates then explicit safe pending transmission and conflict reconciliation; keep PR #19 draft.
 

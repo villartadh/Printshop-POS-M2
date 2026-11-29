@@ -20,7 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Explicit native pairing. A connection is scoped to this foreground screen;
- * no saved credentials, discovery, background reconnect or desktop inventory mutation. */
+ * no saved credentials, discovery or background reconnect; stock send requires explicit review. */
 public final class SyncPairingActivity extends Activity {
     private final SyncOutboxStore.ActiveSession active=new SyncOutboxStore.ActiveSession();
     private final SyncPairingController pairing=new SyncPairingController(active,Instant::now);
@@ -28,7 +28,8 @@ public final class SyncPairingActivity extends Activity {
     private EditText origin,username,password,deviceName;
     private Button review,confirm,cancel,loadInventory,previousItem,nextItem;
     private TextView inventoryDetails,adjustmentDetails,recoveryDetails;
-    private Button loadRecovery;
+    private Button loadRecovery,sendRecovery;
+    private SyncOutboxStore.RecoveryRead recoveryReview;
     private boolean recoveryLoading;
     private LinearLayout adjustmentPanel;
     private EditText adjustmentDelta,adjustmentReason;
@@ -56,7 +57,7 @@ public final class SyncPairingActivity extends Activity {
         root.setPadding(dp(20),dp(16),dp(20),dp(16));root.setBackgroundColor(Color.rgb(247,249,252));
         scroll.addView(root);setContentView(scroll);
         label(root,"Connect to desktop POS",26);
-        label(root,"Enter the HTTPS address supplied by your desktop administrator. Verify the address before sending credentials. Review stock adjustments and save them on this device. Nothing is sent to desktop inventory yet.",15);
+        label(root,"Enter the HTTPS address supplied by your desktop administrator. Verify the address before sending credentials. Review stock adjustments and save them on this device. Only send reviewed changes when you are ready.",15);
         origin=field(root,"Desktop HTTPS address",R.id.sync_origin,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI,300);
         username=field(root,"Desktop username",R.id.sync_username,InputType.TYPE_CLASS_TEXT,254);
         password=field(root,"Desktop password",R.id.sync_password,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD,128);
@@ -69,6 +70,8 @@ public final class SyncPairingActivity extends Activity {
         loadInventory=button(root,"Load desktop inventory",R.id.sync_inventory_load);loadInventory.setVisibility(View.GONE);
         loadRecovery=button(root,"Review unfinished stock changes",R.id.sync_recovery_load);loadRecovery.setVisibility(View.GONE);
         recoveryDetails=label(root,"",16);recoveryDetails.setId(R.id.sync_recovery_details);recoveryDetails.setVisibility(View.GONE);
+        sendRecovery=button(root,"Send reviewed waiting changes",R.id.sync_recovery_send);sendRecovery.setVisibility(View.GONE);
+        sendRecovery.setOnClickListener(w->sendRecovery());
         loadRecovery.setOnClickListener(w->loadRecovery());
         inventoryDetails=label(root,"",16);inventoryDetails.setId(R.id.sync_inventory_details);inventoryDetails.setVisibility(View.GONE);
         previousItem=button(root,"Previous item",R.id.sync_inventory_previous);previousItem.setVisibility(View.GONE);
@@ -178,7 +181,8 @@ public final class SyncPairingActivity extends Activity {
         });
     }
     private void clearRecovery(){
-        recoveryLoading=false;
+        recoveryLoading=false;recoveryReview=null;
+        if(sendRecovery!=null){sendRecovery.setVisibility(View.GONE);sendRecovery.setEnabled(true);}
         if(recoveryDetails!=null){recoveryDetails.setText("");recoveryDetails.setVisibility(View.GONE);loadRecovery.setEnabled(true);}
     }
     private void loadRecovery(){
@@ -212,8 +216,37 @@ public final class SyncPairingActivity extends Activity {
                     }
                     if(read.more)details.append("\n\nMore unfinished changes exist; contact your desktop administrator.");
                     recoveryDetails.setText(details.toString());recoveryDetails.setVisibility(View.VISIBLE);
-                    status.setText("Unfinished changes — review only. Nothing sent or deleted.");
+                    long pending=rows.stream().filter(entry->"pending".equals(entry.state)).count();
+                    if(!read.more&&pending>0){
+                        recoveryReview=read;
+                        sendRecovery.setText("Send "+pending+" reviewed waiting change(s) to desktop");
+                        sendRecovery.setVisibility(View.VISIBLE);
+                    }
+                    status.setText("Review the waiting changes. Changes needing attention will not be sent.");
                 }catch(IllegalArgumentException|IllegalStateException e){cancelConnection();}
+            });
+        });
+    }
+    private void sendRecovery(){
+        if(!foreground||saving||draft!=null||recoveryLoading||recoveryReview==null)return;
+        if(!pairing.connected()){cancelConnection();return;}
+        final var reviewed=recoveryReview;
+        try{reviewed.current(Instant.now());}catch(RuntimeException e){cancelConnection();return;}
+        final long epoch=++uiEpoch;recoveryLoading=true;recoveryReview=null;
+        sendRecovery.setVisibility(View.GONE);loadRecovery.setEnabled(false);loadInventory.setEnabled(false);
+        status.setText("Sending reviewed changes…");
+        worker.execute(()->{
+            boolean completed=false;
+            try(CatalogStore catalog=new CatalogStore(this)){
+                new SyncOutboxStore(catalog.getWritableDatabase()).synchronizeReviewed(active,reviewed,Instant::now,SyncHttpsTransport::post);
+                completed=true;
+            }catch(java.io.IOException|RuntimeException ignored){/* No server, bearer or exception details. */}
+            final boolean result=completed;
+            runOnUiThread(()->{
+                if(!foreground||epoch!=uiEpoch||isFinishing()||isDestroyed())return;
+                if(!pairing.connected()){cancelConnection();return;}
+                clearRecovery();loadInventory.setEnabled(true);
+                status.setText(result?"Desktop response recorded. Review unfinished changes again.":"Send not confirmed. Review unfinished changes again and retry only the original changes.");
             });
         });
     }

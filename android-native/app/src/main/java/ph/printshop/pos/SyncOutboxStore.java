@@ -96,10 +96,11 @@ final class SyncOutboxStore {
     static final class RecoveryRow {
         final SyncRequestEncoder.Adjustment adjustment;
         final String state;
-        RecoveryRow(SyncRequestEncoder.Adjustment adjustment,String state,long version){
-            if(!("pending".equals(state)&&version==1||"conflict".equals(state)&&version==2))
+        final long sequence,version;
+        RecoveryRow(SyncRequestEncoder.Adjustment adjustment,String state,long sequence,long version){
+            if(sequence<=0||!("pending".equals(state)&&version==1||"conflict".equals(state)&&version==2))
                 throw stale();
-            this.adjustment=adjustment;this.state=state;
+            this.adjustment=adjustment;this.state=state;this.sequence=sequence;this.version=version;
         }
     }
     static final class RecoveryRead {
@@ -108,7 +109,7 @@ final class SyncOutboxStore {
         private final long epoch;
         private final List<RecoveryRow> rows;
         final boolean more;
-        RecoveryRead(ActiveSession active,SyncSessionExchange.Session session,long epoch,List<RecoveryRow> rows,boolean more){
+        private RecoveryRead(ActiveSession active,SyncSessionExchange.Session session,long epoch,List<RecoveryRow> rows,boolean more){
             this.active=active;this.session=session;this.epoch=epoch;
             this.rows=Collections.unmodifiableList(new ArrayList<>(rows));this.more=more;
         }
@@ -122,13 +123,13 @@ final class SyncOutboxStore {
             var session=active.get();long epoch=active.epoch();requireCurrent(active,session,epoch,clock.get());
             String origin=session.origin.identity();
             List<RecoveryRow> rows=new ArrayList<>();boolean more=false;
-            try(Cursor c=db.rawQuery("SELECT mutation_id,item_id,hundredths,note,occurred_at,state,version FROM native_sync_outbox WHERE server=? AND owner=? AND state IN ('pending','conflict') ORDER BY sequence LIMIT 51",
+            try(Cursor c=db.rawQuery("SELECT mutation_id,item_id,hundredths,note,occurred_at,state,version,sequence FROM native_sync_outbox WHERE server=? AND owner=? AND state IN ('pending','conflict') ORDER BY sequence LIMIT 51",
                 new String[]{origin,session.owner})){
                 while(c.moveToNext()){
                     if(rows.size()==50){more=true;break;}
                     var id=new SyncBatchPolicy.Mutation(origin,session.owner,c.getString(0),SyncBatchPolicy.Kind.ADJUST_INVENTORY);
                     var row=new SyncRequestEncoder.Adjustment(id,c.getString(1),c.getLong(2),c.getString(3),c.getString(4));
-                    rows.add(new RecoveryRow(row,c.getString(5),c.getLong(6)));
+                    rows.add(new RecoveryRow(row,c.getString(5),c.getLong(7),c.getLong(6)));
                 }
             }
             requireCurrent(active,session,epoch,clock.get());
@@ -139,6 +140,15 @@ final class SyncOutboxStore {
      * No response is applied after session replacement, expiry or stale rows.
      * Caller must also hold the application database lifecycle lease. */
     int synchronize(ActiveSession active,Supplier<Instant> clock,SyncSessionExchange.Transport transport)throws IOException{
+        return synchronizeInternal(active,null,clock,transport);
+    }
+    /** Explicit confirmation is tied to the exact original pending rows shown to the operator.
+     * Reject incomplete review, replacement session, or changed batch before any network call. */
+    int synchronizeReviewed(ActiveSession active,RecoveryRead reviewed,Supplier<Instant> clock,SyncSessionExchange.Transport transport)throws IOException{
+        if(reviewed==null||reviewed.active!=active||reviewed.more)throw stale();
+        return synchronizeInternal(active,reviewed,clock,transport);
+    }
+    private int synchronizeInternal(ActiveSession active,RecoveryRead reviewed,Supplier<Instant> clock,SyncSessionExchange.Transport transport)throws IOException{
         if(active==null||clock==null||transport==null||db.inTransaction())
             throw new IllegalArgumentException("Invalid synchronization context");
         final SyncSessionExchange.Session session;
@@ -148,6 +158,22 @@ final class SyncOutboxStore {
             session=active.get();
             epoch=active.epoch();
             rows=pending(session,clock.get());
+            if(reviewed!=null){
+                List<RecoveryRow> expected=reviewed.current(clock.get());
+                RecoveryRead latest=recovery(active,clock);
+                if(latest.more||expected.size()!=latest.rows.size())throw stale();
+                int pendingIndex=0;
+                for(int i=0;i<expected.size();i++){
+                    RecoveryRow a=expected.get(i),b=latest.rows.get(i);
+                    if(a.sequence!=b.sequence||a.version!=b.version||!a.state.equals(b.state)||!sameAdjustment(a.adjustment,b.adjustment))throw stale();
+                    if("pending".equals(a.state)){
+                        if(pendingIndex>=rows.size())throw stale();
+                        Entry pending=rows.get(pendingIndex++);
+                        if(pending.sequence!=a.sequence||pending.version!=a.version||!sameAdjustment(pending.adjustment,a.adjustment))throw stale();
+                    }
+                }
+                if(pendingIndex!=rows.size()||pendingIndex==0)throw stale();
+            }
         }
         if(rows.isEmpty())return 0;
         List<SyncRequestEncoder.Adjustment> payload=new ArrayList<>();
@@ -186,6 +212,10 @@ final class SyncOutboxStore {
     private static void requireCurrent(ActiveSession active,SyncSessionExchange.Session session,long epoch,Instant now){
         requireScope(session,now);
         if(active.match(session,epoch)!=session)throw stale();
+    }
+    private static boolean sameAdjustment(SyncRequestEncoder.Adjustment a,SyncRequestEncoder.Adjustment b){
+        return a.identity.server.equals(b.identity.server)&&a.identity.owner.equals(b.identity.owner)&&a.identity.id.equals(b.identity.id)&&
+            a.itemId.equals(b.itemId)&&a.hundredths==b.hundredths&&a.note.equals(b.note)&&a.occurredAt.equals(b.occurredAt);
     }
     private static String[] exactArgs(Entry entry){
         var r=entry.adjustment;

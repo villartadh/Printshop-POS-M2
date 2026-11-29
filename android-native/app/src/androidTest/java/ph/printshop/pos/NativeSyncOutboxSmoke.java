@@ -178,6 +178,24 @@ final class NativeSyncOutboxSmoke {
             var fresh=SyncSessionExchange.inventory(active,()->NOW,(o,b)->payload.getBytes(StandardCharsets.UTF_8));
             reject(()->store.enqueueReviewed(active,fresh.review(0,"1.00","new change",NOW),()->NOW));
             state(db,draft.row.identity.id,"conflict",2);
+            var sending=session("send-owner");active.replace(sending);
+            store.enqueue(sending,NOW,row(sending.owner,"first"));
+            var originalReview=store.recovery(active,()->NOW);
+            store.enqueue(sending,NOW,row(sending.owner,"second"));
+            reject(()->store.synchronizeReviewed(active,originalReview,()->NOW,(o,b,p)->{throw new AssertionError("unreviewed batch sent");}));
+            var reviewed=store.recovery(active,()->NOW);
+            active.replace(sending);
+            reject(()->store.synchronizeReviewed(active,reviewed,()->NOW,(o,b,p)->{throw new AssertionError("stale session sent");}));
+            var current=store.recovery(active,()->NOW);
+            try{
+                store.synchronizeReviewed(active,current,()->NOW,(o,b,p)->{throw new IOException("synthetic timeout");});
+                throw new AssertionError("timeout accepted");
+            }catch(IOException expected){state(db,"first","pending",1);state(db,"second","pending",1);}
+            require(store.synchronizeReviewed(active,current,()->NOW,(o,b,p)->ack(ok("first")+","+error("second",false)))==2,"reviewed exchange failed");
+            state(db,"first","acknowledged",2);state(db,"second","conflict",2);
+            reject(()->store.synchronizeReviewed(active,current,()->NOW,(o,b,p)->{throw new AssertionError("stale review replayed");}));
+            var conflictOnly=store.recovery(active,()->NOW);
+            reject(()->store.synchronizeReviewed(active,conflictOnly,()->NOW,(o,b,p)->{throw new AssertionError("conflict transmitted");}));
         }
     }
 }
