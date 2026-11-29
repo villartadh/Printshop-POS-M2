@@ -49,6 +49,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 require(hasText(root, "Total: PHP 0.01"), "centavo total mismatch");
                 require(hasText(root, "Change: PHP 0.00"), "exact tender mismatch");
             });
+            phase = "native pairing screen"; verifyPairingScreen(screen);
             phase = "catalog store"; verifyCatalog();
             phase = "catalog screen"; verifyCatalogScreen(screen);
             phase = "stock ledger"; verifyStockLedger();
@@ -100,7 +101,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase = "native SQLite fixture restoration"; verifyNativeRestoreCoordinator();
             phase = "native synchronization outbox"; NativeSyncOutboxSmoke.verify();
             phase = "native synchronization archive migration"; NativeSyncOutboxSmoke.verifyMigration(getTargetContext().getCacheDir());
-            evidence.putString("stream", "NATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
+            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
             result = Activity.RESULT_OK;
         } catch (Throwable error) {
             evidence.putString("stream", failureDetails(phase, error));
@@ -3108,6 +3109,38 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 }
             }
         } finally { context.deleteDatabase(filename); }
+    }
+    private void verifyPairingScreen(Activity screen){
+        Activity pairing=null;
+        ActivityMonitor monitor=addMonitor(SyncPairingActivity.class.getName(),null,false);
+        try{
+            trainingClick(screen,R.id.open_sync_pairing);
+            pairing=waitForMonitorWithTimeout(monitor,10000);
+            require(pairing!=null,"pairing activity unavailable");
+            final Activity opened=pairing;
+            waitForIdleSync();
+            runOnMainChecked(()->{
+                require((opened.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"pairing screen capture protection missing");
+                require(!opened.findViewById(R.id.sync_password).isSaveEnabled(),"password state saving enabled");
+            });
+            trainingField(opened,R.id.sync_origin,"http://pos.example");
+            trainingField(opened,R.id.sync_username,"synthetic");
+            trainingField(opened,R.id.sync_password,"synthetic-password");
+            trainingClick(opened,R.id.sync_review);
+            awaitText(opened,"Enter a valid HTTPS address, username, password and device name.","cleartext pairing accepted");
+            runOnMainChecked(()->require(((EditText)opened.findViewById(R.id.sync_password)).length()==0,"password not cleared"));
+            trainingField(opened,R.id.sync_origin,"https://POS.example:443/");
+            trainingField(opened,R.id.sync_password,"synthetic-password");
+            trainingClick(opened,R.id.sync_review);
+            awaitText(opened,"Verify desktop address: https://pos.example","canonical origin not shown");
+            runOnMainChecked(()->require(opened.findViewById(R.id.sync_confirm).getVisibility()==View.VISIBLE,"confirmation unavailable"));
+            trainingClick(opened,R.id.sync_cancel);
+            awaitText(opened,"Not connected","cancel did not disconnect");
+            runOnMainChecked(()->require(((EditText)opened.findViewById(R.id.sync_password)).length()==0&&opened.findViewById(R.id.sync_confirm).getVisibility()==View.GONE,"cancel retained secret or confirmation"));
+        }finally{
+            removeMonitor(monitor);
+            if(pairing!=null){final Activity closing=pairing;runOnMainChecked(closing::finish);waitForIdleSync();}
+        }
     }
     private void verifyCatalogScreen(Activity screen) {
         android.content.Context context = getTargetContext();
