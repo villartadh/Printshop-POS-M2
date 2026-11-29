@@ -1,3 +1,4 @@
+import {MAX_SYNC_INVENTORY,projectSyncInventory} from '../shared/syncInventoryProjection.ts';
 import {transactionRequestDigest} from './transactionIdentity.ts';
 import {isLedgerMoney,cents,sumCents,fromCents} from '../shared/money.ts';
 import { attemptGate, validPassword, validPin, removesLastAdmin } from '../shared/securityPolicy.ts';
@@ -2191,6 +2192,19 @@ apiRouter.post('/shifts/:id/close', requireAuth, (req: AuthenticatedRequest, res
     `Closed shift. Expected ${expected}, Actual ${actualCash}, Discrepancy ${discrepancy}`,
   );
   res.json({ id, status: 'closed', actualCash, discrepancy, endedAt: now });
+});
+
+// ---------- SYNC INVENTORY (READ ONLY) ----------
+apiRouter.get('/sync/inventory',requireAuth,(req:AuthenticatedRequest,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const rows=db.prepare('SELECT id,name,unit,quantity_on_hand,reserved_quantity FROM inventory_items WHERE archived_at IS NULL ORDER BY id LIMIT ?').all(MAX_SYNC_INVENTORY+1) as Array<Record<string,unknown>>;
+    const snapshot=projectSyncInventory(rows,req.authUser!.id,new Date().toISOString());
+    if(Buffer.byteLength(JSON.stringify(snapshot),'utf8')>1024*1024)throw new Error('Inventory synchronization snapshot too large');
+    return res.json(snapshot);
+  }catch{
+    return res.status(409).json({error:'Inventory synchronization snapshot unavailable'});
+  }
 });
 
 // ---------- SYNC BATCH (OFFLINE QUEUE) ----------

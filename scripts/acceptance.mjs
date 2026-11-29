@@ -141,6 +141,16 @@ async function main(){
       consumables:[{inventoryItemId:stock.id,quantityPerUnit:1}]});
     customer = await write('/customers',{name:'Acceptance Customer'});
   });
+  await check('authenticated minimal sync inventory identity',async()=>{
+    assert.equal((await request('/api/sync/inventory')).status,401);
+    const result=await request('/api/sync/inventory',{auth:true});
+    const snap=verifyResponse(result,200);
+    assert.equal(result.headers.get('cache-control'),'no-store');
+    assert.ok(typeof snap.ownerId==='string'&&snap.ownerId.length>0);
+    assert.ok(Number.isFinite(Date.parse(snap.serverTime)));
+    const item=snap.items.find(i=>i.id===stock.id);
+    assert.deepEqual(item,{id:stock.id,name:'Acceptance Paper',unit:'sheet',onHandHundredths:2000,reservedHundredths:0});
+  });
   await check('inventory numeric validation, reservations, rollback and movement preservation',async()=>{
     for(const patch of [{quantityOnHand:-1},{quantityOnHand:'Infinity'},{unitCost:true},{reservedQuantity:-1},{reservedQuantity:21},{name:42}]) {
       await write('/inventory',{name:'Invalid fixture',unit:'sheet',quantityOnHand:20,...patch},400);
