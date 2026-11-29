@@ -112,10 +112,13 @@ try {
       assert.equal(actual.status,200);
       assert.equal(actual.payload.items.find(i=>i.id===androidItem.payload.id).quantityOnHand,22);
       const movements=actual.payload.stockMovements.filter(m=>m.inventoryItemId===androidItem.payload.id&&m.movementType==='adjustment');
-      assert.equal(movements.length,2);
+      assert.equal(movements.length,4);
       assert.equal(movements.filter(m=>m.quantityDelta===1.25&&m.note==='Synthetic installed Android stock adjustment').length,1);
       assert.equal(movements.filter(m=>m.quantityDelta===0.75&&m.note==='Synthetic operator UI adjustment').length,1);
-      console.log('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS: actual pairing, cancel, local save, explicit send and durable acknowledgment');
+      assert.equal(movements.filter(m=>m.quantityDelta===-1&&m.note==='Synthetic competing desktop adjustment').length,1);
+      assert.equal(movements.filter(m=>m.quantityDelta===1&&m.note==='Synthetic fresh replacement adjustment').length,1);
+      assert.equal(movements.filter(m=>m.note==='Synthetic operator rejected stock change').length,0);
+      console.log('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS: actual pairing, cancel, local save, explicit send, durable acknowledgment, rejection, review, closure and fresh replacement');
       console.log('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS: real desktop stock and installed SQLite acknowledgment verified');
     }finally{execFileSync('adb',['reverse','--remove',port],{stdio:'ignore'});}
   }
