@@ -608,3 +608,16 @@ Exact next: implement owner-only definition CRUD/archival (new revision, explici
 
 ## 2026-11-28 — migration UI verified; export readback hardening prepared
 - #18 f7b60f416ec04fd20439730f2c3ed57e5b982f9f passed exact software 46108267686 and installed Android 46108267672. Attached actual MediaStore provider acceptance 2f3f4dcf57e08ae7cc820bae3e2e761b641988d1; fresh software 46110231590 and native 46110231524 running. Prepared production-path bounded streaming export readback: close provider output before reopening, exact ciphertext comparison, reject truncation/extra/corrupt/stalled/read failures, report verified success only after both streams close. Keep original, never delete provider output automatically; write-only/unverifiable providers report failure. Expanded host transfer suite to 19 checks, all 23 local JVM classes passed. Mandatory existing installed MediaStore/file-provider/restore tests and full software gates. Attach only after exact parent passes; then integrate into develop once exact final gates pass. Physical external picker/device UAT separate; main protected.
+
+
+## Branch cleanup recovery register — 2026-11-29
+Owner explicitly requested deletion of integrated feature branches. At integrated develop `bb709cfc2c3383108c9b5aaee35d26ad8331e2ff` (software 46115158697 and Android 46115158805 passed), each listed branch is an ancestor with zero unique commits, all three exact-tip Windows/Linux/Android jobs passed, and no open PR uses its head or base. Verify refs and automation again immediately before cleanup; these are recovery SHAs, not a claim of completed deletion until independently verified.
+- `feature/native-android-backup`: `356bdf58d18bda04e0c890b6403e197241f1b6f7`; runs 46113353879, 46113353871.
+- `feature/native-android-checkout`: `d41b46819fb5e214a8bbe39200df56dc34cb06f4`; runs 45960367011, 45960367060.
+- `feature/native-android-pricing-math`: `4a550e3d2fe9d7955dc8c02626095d70aa7efd86`; runs 45925292623, 45925292617.
+- `feature/native-android-pricing-settings`: `743c5b637ca1f8148d3fc90bc85cc433562fe235`; runs 45958245581, 45958245568.
+- `feature/native-android-production`: `31fa60e9fa0aafd4ace68b5802b93a2e42ccb88d`; runs 46009240032, 46009240327.
+- `feature/native-android-quotations`: `bab39791e497c6a5ac4c961c32dec63f135b6192`; runs 45987221521, 45987221538.
+- `feature/native-android-receipts`: `69496a4de0cc5a14726355bbf5e92fdd5509d6bd`; runs 46011649274, 46011649212.
+- `feature/native-android-stock-recovery`: `8a20f4f82cebd6ea2ee10ced3bdc46e339fa8e0f`; runs 45959148931, 45959148892.
+Preserve main, develop, baseline/v0.9.5, pilot/v0.9.6, automation/bridge-cas-pilot and active feature/native-android-sync (PR #19, incomplete). This documentation-only update does not alter app source. Reconcile PR #19 against updated develop and rerun exact current-base gates before integration. Hourly automation unchanged.
