@@ -195,7 +195,21 @@ final class NativeSyncOutboxSmoke {
             state(db,"first","acknowledged",2);state(db,"second","conflict",2);
             reject(()->store.synchronizeReviewed(active,current,()->NOW,(o,b,p)->{throw new AssertionError("stale review replayed");}));
             var conflictOnly=store.recovery(active,()->NOW);
-            reject(()->store.synchronizeReviewed(active,conflictOnly,()->NOW,(o,b,p)->{throw new AssertionError("conflict transmitted");}));
+            db.beginTransaction();
+            try{SyncOutboxSchema.installConflictJournal(db);db.setTransactionSuccessful();}finally{db.endTransaction();}
+            reject(()->store.recordConflictReview(active,conflictOnly,0," ",()->NOW));
+            active.replace(sending);
+            reject(()->store.recordConflictReview(active,conflictOnly,0,"Checked desktop",()->NOW));
+            var conflictReview=store.recovery(active,()->NOW);
+            store.recordConflictReview(active,conflictReview,0,"Checked desktop inventory",()->NOW);
+            store.recordConflictReview(active,conflictReview,0,"Checked desktop inventory",()->NOW);
+            reject(()->store.recordConflictReview(active,conflictReview,0,"Changed note",()->NOW));
+            try(Cursor c=db.rawQuery("SELECT note,recorded_at FROM native_sync_conflict_reviews",null)){
+                require(c.moveToFirst()&&c.getString(0).equals("Checked desktop inventory")&&c.getString(1).equals(NOW.toString())&&!c.moveToNext(),"conflict review was not immutable and idempotent");
+            }
+            state(db,"second","conflict",2);
+            var conflictAfter=store.recovery(active,()->NOW);
+            reject(()->store.synchronizeReviewed(active,conflictAfter,()->NOW,(o,b,p)->{throw new AssertionError("conflict transmitted");}));
         }
     }
 }

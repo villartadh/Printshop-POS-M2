@@ -70,6 +70,33 @@ final class SyncOutboxSchema {
     static final String BACKUP_HISTORY = """
         SELECT 1 FROM native_sync_outbox LIMIT 1
         """;
+    // Future v24 additive journal: the original conflict remains immutable.
+    static final String CONFLICT_REVIEW_TABLE = """
+        CREATE TABLE native_sync_conflict_reviews (
+          sequence INTEGER PRIMARY KEY REFERENCES native_sync_outbox(sequence),
+          note TEXT NOT NULL CHECK(length(trim(note)) BETWEEN 1 AND 500),
+          recorded_at TEXT NOT NULL CHECK(length(recorded_at) BETWEEN 1 AND 40)
+        )
+        """;
+    static final String CONFLICT_REVIEW_INSERT = """
+        CREATE TRIGGER native_sync_conflict_review_insert BEFORE INSERT ON native_sync_conflict_reviews
+        WHEN NOT EXISTS(SELECT 1 FROM native_sync_outbox WHERE sequence=NEW.sequence AND state='conflict' AND version=2)
+          OR EXISTS(SELECT 1 FROM native_sync_conflict_reviews WHERE sequence=NEW.sequence)
+        BEGIN SELECT RAISE(ABORT,'Invalid conflict review'); END
+        """;
+    static final String CONFLICT_REVIEW_UPDATE = """
+        CREATE TRIGGER native_sync_conflict_review_update BEFORE UPDATE ON native_sync_conflict_reviews
+        BEGIN SELECT RAISE(ABORT,'Conflict review is immutable'); END
+        """;
+    static final String CONFLICT_REVIEW_DELETE = """
+        CREATE TRIGGER native_sync_conflict_review_delete BEFORE DELETE ON native_sync_conflict_reviews
+        BEGIN SELECT RAISE(ABORT,'Conflict review cannot be deleted'); END
+        """;
+    static void installConflictJournal(SQLiteDatabase db){
+        if(!db.inTransaction())throw new IllegalStateException("Conflict journal migration requires transaction");
+        db.execSQL(CONFLICT_REVIEW_TABLE);db.execSQL(CONFLICT_REVIEW_INSERT);
+        db.execSQL(CONFLICT_REVIEW_UPDATE);db.execSQL(CONFLICT_REVIEW_DELETE);
+    }
     static boolean present(SQLiteDatabase db){
         try(android.database.Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_sync_outbox'",null)){
             return c.moveToFirst();
