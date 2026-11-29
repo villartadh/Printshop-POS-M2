@@ -33,6 +33,7 @@ public final class SyncPairingActivity extends Activity {
     private TextView conflictSelection;
     private LinearLayout conflictPanel;
     private int conflictIndex=-1;
+    private boolean closingConflict;
     private SyncOutboxStore.RecoveryRead recoveryReview;
     private boolean recoveryLoading;
     private LinearLayout adjustmentPanel;
@@ -76,9 +77,9 @@ public final class SyncPairingActivity extends Activity {
         recoveryDetails=label(root,"",16);recoveryDetails.setId(R.id.sync_recovery_details);recoveryDetails.setVisibility(View.GONE);
         sendRecovery=button(root,"Send reviewed waiting changes",R.id.sync_recovery_send);sendRecovery.setVisibility(View.GONE);
         conflictPanel=new LinearLayout(this);conflictPanel.setOrientation(LinearLayout.VERTICAL);root.addView(conflictPanel);
-        label(conflictPanel,"Rejected stock change — review on desktop first. Recording a note does not correct stock or resend the original change.",16);
+        label(conflictPanel,"Rejected stock change — review on desktop first. Review or closure does not correct stock or resend the original change.",16);
         conflictSelection=label(conflictPanel,"",16);
-        conflictNote=field(conflictPanel,"Review note",R.id.sync_conflict_note,InputType.TYPE_CLASS_TEXT,500);
+        conflictNote=field(conflictPanel,"Review note or closure reason",R.id.sync_conflict_note,InputType.TYPE_CLASS_TEXT,500);
         recordConflict=button(conflictPanel,"Record review on this device",R.id.sync_conflict_record);
         recordConflict.setOnClickListener(v->recordConflictReview());conflictPanel.setVisibility(View.GONE);
         sendRecovery.setOnClickListener(w->sendRecovery());
@@ -191,7 +192,7 @@ public final class SyncPairingActivity extends Activity {
         });
     }
     private void clearRecovery(){
-        recoveryLoading=false;recoveryReview=null;conflictIndex=-1;
+        recoveryLoading=false;recoveryReview=null;conflictIndex=-1;closingConflict=false;
         if(conflictPanel!=null){conflictPanel.setVisibility(View.GONE);conflictNote.setText("");conflictSelection.setText("");conflictNote.setEnabled(true);recordConflict.setEnabled(true);}
         if(sendRecovery!=null){sendRecovery.setVisibility(View.GONE);sendRecovery.setEnabled(true);}
         if(recoveryDetails!=null){recoveryDetails.setText("");recoveryDetails.setVisibility(View.GONE);loadRecovery.setEnabled(true);}
@@ -230,10 +231,11 @@ public final class SyncPairingActivity extends Activity {
                     recoveryDetails.setText(details.toString());recoveryDetails.setVisibility(View.VISIBLE);
                     long pending=rows.stream().filter(entry->"pending".equals(entry.state)).count();
                     recoveryReview=read;
-                    for(int i=0;i<rows.size();i++)if("conflict".equals(rows.get(i).state)&&rows.get(i).reviewNote==null){conflictIndex=i;break;}
+                    for(int i=0;i<rows.size();i++)if("conflict".equals(rows.get(i).state)){conflictIndex=i;closingConflict=rows.get(i).reviewNote!=null;break;}
                     if(conflictIndex>=0){
                         var selected=rows.get(conflictIndex).adjustment;
-                        conflictSelection.setText("Reviewing item "+selected.itemId+" — change "+quantity(selected.hundredths)+"\nReference: "+selected.identity.id);
+                        conflictSelection.setText((closingConflict?"Close rejected request for item ":"Reviewing item ")+selected.itemId+" — change "+quantity(selected.hundredths)+"\nReference: "+selected.identity.id+(closingConflict?"\nOnly discard after checking desktop stock. Any new change requires fresh inventory.":""));
+                        recordConflict.setText(closingConflict?"Confirm closure — keep history":"Record review on this device");
                         conflictPanel.setVisibility(View.VISIBLE);
                     }
                     if(!read.more&&pending>0){
@@ -248,18 +250,20 @@ public final class SyncPairingActivity extends Activity {
     private void recordConflictReview(){
         if(!foreground||saving||draft!=null||recoveryLoading||recoveryReview==null||conflictIndex<0)return;
         if(!pairing.connected()){cancelConnection();return;}
-        final var reviewed=recoveryReview;final int index=conflictIndex;
+        final var reviewed=recoveryReview;final int index=conflictIndex;final boolean close=closingConflict;
         final String note=conflictNote.getText().toString().trim();
-        if(note.isEmpty()){status.setText("Enter a review note first.");return;}
+        if(note.isEmpty()){status.setText(close?"Enter a reason for discarding the rejected request.":"Enter a review note first.");return;}
         try{reviewed.current(Instant.now());}catch(RuntimeException e){cancelConnection();return;}
         final long epoch=++uiEpoch;recoveryLoading=true;
         conflictNote.setEnabled(false);recordConflict.setEnabled(false);sendRecovery.setEnabled(false);
         loadRecovery.setEnabled(false);loadInventory.setEnabled(false);
-        status.setText("Recording review on this device…");
+        status.setText(close?"Discarding rejected request…":"Recording review on this device…");
         worker.execute(()->{
             boolean saved=false;
             try(CatalogStore catalog=new CatalogStore(this)){
-                new SyncOutboxStore(catalog.getWritableDatabase()).recordConflictReview(active,reviewed,index,note,Instant::now);
+                var store=new SyncOutboxStore(catalog.getWritableDatabase());
+                if(close)store.abandonConflict(active,reviewed,index,note,Instant::now);
+                else store.recordConflictReview(active,reviewed,index,note,Instant::now);
                 saved=true;
             }catch(RuntimeException ignored){/* Preserve original conflict; do not expose account details. */}
             final boolean result=saved;
@@ -267,7 +271,7 @@ public final class SyncPairingActivity extends Activity {
                 if(!foreground||epoch!=uiEpoch||isFinishing()||isDestroyed())return;
                 if(!pairing.connected()){cancelConnection();return;}
                 clearRecovery();loadInventory.setEnabled(true);
-                status.setText(result?"Review recorded. Original change remains rejected. Reload unfinished changes to see the note.":"Review not confirmed. Reload unfinished changes before trying again.");
+                status.setText(result?(close?"Rejected request closed without sending; history retained. Reload desktop inventory before making a new change.":"Review recorded. Reload unfinished changes to review or discard the original request."):"Action not confirmed. Reload unfinished changes before trying again.");
             });
         });
     }

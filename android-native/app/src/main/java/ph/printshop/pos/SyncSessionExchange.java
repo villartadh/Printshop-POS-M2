@@ -50,8 +50,9 @@ final class SyncSessionExchange {
         private final Session session;
         private final long epoch;
         private final SyncInventorySnapshot snapshot;
-        private InventoryRead(ActiveSession active,Session session,long epoch,SyncInventorySnapshot snapshot){
-            this.active=active;this.session=session;this.epoch=epoch;this.snapshot=snapshot;
+        private final Instant requestedAt;
+        private InventoryRead(ActiveSession active,Session session,long epoch,SyncInventorySnapshot snapshot,Instant requestedAt){
+            this.active=active;this.session=session;this.epoch=epoch;this.snapshot=snapshot;this.requestedAt=requestedAt;
         }
         /** Bind an explicit review to this exact session and selected server item. */
         InventoryAdjustment review(int index,String delta,String note,Instant now){
@@ -82,6 +83,7 @@ final class SyncSessionExchange {
         private final InventoryRead read;
         final SyncRequestEncoder.Adjustment row;
         private InventoryAdjustment(InventoryRead read,SyncRequestEncoder.Adjustment row){this.read=read;this.row=row;}
+        Instant requestedAt(){return read.requestedAt;}
         Session requireCurrent(ActiveSession expected,Instant now){
             if(expected!=read.active)throw invalid();
             synchronized(expected){
@@ -92,10 +94,10 @@ final class SyncSessionExchange {
     }
     static InventoryRead inventory(ActiveSession active,Supplier<Instant> clock,InventoryTransport transport)throws IOException{
         if(active==null||clock==null||transport==null)throw invalid();
-        Session session;long epoch;
+        Session session;long epoch;Instant requestedAt;
         synchronized(active){
             session=active.get();epoch=active.epoch();
-            requireInventory(session,clock.get());
+            requestedAt=clock.get();requireInventory(session,requestedAt);
         }
         byte[] bytes;
         try{bytes=transport.get(session.origin,session.bearer);}
@@ -104,7 +106,7 @@ final class SyncSessionExchange {
             requireInventory(active.match(session,epoch),clock.get());
             SyncInventorySnapshot snapshot=SyncInventorySnapshot.decode(bytes,session,clock.get());
             requireInventory(active.match(session,epoch),clock.get());
-            return new InventoryRead(active,session,epoch,snapshot);
+            return new InventoryRead(active,session,epoch,snapshot,requestedAt);
         }
     }
     private static void requireInventory(Session session,Instant now){

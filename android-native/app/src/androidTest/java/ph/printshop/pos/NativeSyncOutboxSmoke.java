@@ -168,7 +168,7 @@ final class NativeSyncOutboxSmoke {
     static void verify()throws IOException{
         try(SQLiteDatabase db=SQLiteDatabase.create(null)){
             db.beginTransaction();
-            try{SyncOutboxSchema.install(db);SyncOutboxSchema.installConflictJournal(db);db.setTransactionSuccessful();}finally{db.endTransaction();}
+            try{SyncOutboxSchema.install(db);SyncOutboxSchema.installConflictJournal(db);SyncOutboxSchema.installConflictClosures(db);db.setTransactionSuccessful();}finally{db.endTransaction();}
             var store=new SyncOutboxStore(db);
             var original=session(OWNER);
             var other=session("other-owner");
@@ -243,6 +243,17 @@ final class NativeSyncOutboxSmoke {
             var fresh=SyncSessionExchange.inventory(active,()->NOW,(o,b)->payload.getBytes(StandardCharsets.UTF_8));
             reject(()->store.enqueueReviewed(active,fresh.review(0,"1.00","new change",NOW),()->NOW));
             state(db,draft.row.identity.id,"conflict",2);
+            var reviewRow=store.recovery(active,()->NOW);
+            store.recordConflictReview(active,reviewRow,0,"Verified desktop",()->NOW);
+            var closureRow=store.recovery(active,()->NOW);
+            store.abandonConflict(active,closureRow,0,"Discard original",()->NOW);
+            require(store.recovery(active,()->NOW).current(NOW).isEmpty(),"closed conflict still in unfinished queue");
+            reject(()->store.enqueueReviewed(active,fresh.review(0,"1.00","old inventory",NOW.plusSeconds(1)),()->NOW.plusSeconds(1)));
+            var reread=SyncSessionExchange.inventory(active,()->NOW.plusSeconds(1),(o,b)->payload.getBytes(StandardCharsets.UTF_8));
+            var replacement=reread.review(0,"1.00","new independently reviewed change",NOW.plusSeconds(1));
+            store.enqueueReviewed(active,replacement,()->NOW.plusSeconds(1));
+            require(store.pending(reviewOwner,NOW.plusSeconds(1)).size()==1&&store.pending(reviewOwner,NOW.plusSeconds(1)).get(0).adjustment.identity.id.equals(replacement.row.identity.id),"fresh replacement not isolated");
+            state(db,draft.row.identity.id,"conflict",2);
             var sending=session("send-owner");active.replace(sending);
             store.enqueue(sending,NOW,row(sending.owner,"first"));
             var originalReview=store.recovery(active,()->NOW);
@@ -267,19 +278,17 @@ final class NativeSyncOutboxSmoke {
             store.recordConflictReview(active,conflictReview,0,"Checked desktop inventory",()->NOW);
             store.recordConflictReview(active,conflictReview,0,"Checked desktop inventory",()->NOW);
             reject(()->store.recordConflictReview(active,conflictReview,0,"Changed note",()->NOW));
-            try(Cursor c=db.rawQuery("SELECT note,recorded_at FROM native_sync_conflict_reviews",null)){
+            try(Cursor c=db.rawQuery("SELECT note,recorded_at FROM native_sync_conflict_reviews WHERE sequence=(SELECT sequence FROM native_sync_outbox WHERE mutation_id='second')",null)){
                 require(c.moveToFirst()&&c.getString(0).equals("Checked desktop inventory")&&c.getString(1).equals(NOW.toString())&&!c.moveToNext(),"conflict review was not immutable and idempotent");
             }
             state(db,"second","conflict",2);
             var conflictAfter=store.recovery(active,()->NOW);
-            db.beginTransaction();
-            try{SyncOutboxSchema.installConflictClosures(db);db.setTransactionSuccessful();}finally{db.endTransaction();}
             reject(()->store.abandonConflict(active,conflictReview,0,"Not reviewed in this projection",()->NOW));
             reject(()->store.abandonConflict(active,conflictAfter,0," ",()->NOW));
             store.abandonConflict(active,conflictAfter,0,"Discard rejected request",()->NOW);
             store.abandonConflict(active,conflictAfter,0,"Discard rejected request",()->NOW);
             reject(()->store.abandonConflict(active,conflictAfter,0,"Different reason",()->NOW));
-            try(Cursor c=db.rawQuery("SELECT reason,recorded_at FROM native_sync_conflict_closures",null)){
+            try(Cursor c=db.rawQuery("SELECT reason,recorded_at FROM native_sync_conflict_closures WHERE sequence=(SELECT sequence FROM native_sync_outbox WHERE mutation_id='second')",null)){
                 require(c.moveToFirst()&&"Discard rejected request".equals(c.getString(0))&&NOW.toString().equals(c.getString(1))&&!c.moveToNext(),"closure history missing");
             }
             state(db,"second","conflict",2);

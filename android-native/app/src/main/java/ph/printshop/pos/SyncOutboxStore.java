@@ -64,9 +64,13 @@ final class SyncOutboxStore {
                             !row.occurredAt.equals(c.getString(4))||c.moveToNext())throw stale();
                     }else{
                         // A new intent cannot conceal an unresolved earlier adjustment.
-                        try(Cursor unresolved=db.rawQuery("SELECT 1 FROM native_sync_outbox WHERE server=? AND owner=? AND state IN ('pending','conflict') LIMIT 1",
+                        try(Cursor unresolved=db.rawQuery("SELECT 1 FROM native_sync_outbox o LEFT JOIN native_sync_conflict_closures c ON c.sequence=o.sequence WHERE o.server=? AND o.owner=? AND (o.state='pending' OR (o.state='conflict' AND c.sequence IS NULL)) LIMIT 1",
                             new String[]{row.identity.server,row.identity.owner})){
                             if(unresolved.moveToFirst())throw new IllegalStateException("Earlier adjustment requires reconciliation");
+                        }
+                        // A new request must use inventory fetched after every closure in this account.
+                        try(Cursor closures=db.rawQuery("SELECT c.recorded_at FROM native_sync_conflict_closures c JOIN native_sync_outbox o ON o.sequence=c.sequence WHERE o.server=? AND o.owner=?",new String[]{row.identity.server,row.identity.owner})){
+                            while(closures.moveToNext())if(!draft.requestedAt().isAfter(Instant.parse(closures.getString(0))))throw new IllegalStateException("Reload desktop inventory after conflict closure");
                         }
                         sequence=enqueue(session,clock.get(),row);
                     }
@@ -124,7 +128,7 @@ final class SyncOutboxStore {
             var session=active.get();long epoch=active.epoch();requireCurrent(active,session,epoch,clock.get());
             String origin=session.origin.identity();
             List<RecoveryRow> rows=new ArrayList<>();boolean more=false;
-            try(Cursor c=db.rawQuery("SELECT o.mutation_id,o.item_id,o.hundredths,o.note,o.occurred_at,o.state,o.version,o.sequence,r.note,r.recorded_at FROM native_sync_outbox o LEFT JOIN native_sync_conflict_reviews r ON r.sequence=o.sequence WHERE o.server=? AND o.owner=? AND o.state IN ('pending','conflict') ORDER BY o.sequence LIMIT 51",
+            try(Cursor c=db.rawQuery("SELECT o.mutation_id,o.item_id,o.hundredths,o.note,o.occurred_at,o.state,o.version,o.sequence,r.note,r.recorded_at FROM native_sync_outbox o LEFT JOIN native_sync_conflict_reviews r ON r.sequence=o.sequence LEFT JOIN native_sync_conflict_closures c ON c.sequence=o.sequence WHERE o.server=? AND o.owner=? AND (o.state='pending' OR (o.state='conflict' AND c.sequence IS NULL)) ORDER BY o.sequence LIMIT 51",
                 new String[]{origin,session.owner})){
                 while(c.moveToNext()){
                     if(rows.size()==50){more=true;break;}
