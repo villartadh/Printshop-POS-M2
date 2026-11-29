@@ -25,9 +25,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $payload = (Resolve-Path 'verified-package/Printshop-POS-v0.9.7-Windows-x64.zip').Path
           $expected = (Get-Content verified-package/SHA256SUMS.txt).Split(' ')[0]
-          if ((Get-FileHash $payload -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Source package digest mismatch' }
+          if ($expected -ne '838df03cb93956964f6b71204251e0acb38d37a3a79abf1c75e1bb8f4230bead' -or (Get-FileHash $payload -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Source package digest mismatch' }
           $csc = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/resource:$payload,printshop-preview.zip" /out:Printshop-POS-v0.9.7-Preview-x64.exe tools/windows-preview/PreviewLauncher.cs
+          $source = (Resolve-Path 'tools/windows-preview/PreviewLauncher.cs').Path
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/resource:$payload,printshop-preview.zip" /out:Printshop-POS-v0.9.7-Preview-x64.exe $source
           if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
           & .\Printshop-POS-v0.9.7-Preview-x64.exe --verify-only
           if ($LASTEXITCODE -ne 0) { throw 'Executable verification failed' }
