@@ -561,6 +561,16 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 trainingClick(activity,R.id.cashier_backup_import);
                 awaitText(activity,"Review encrypted backup","converted import screen missing");
             }finally{java.util.Arrays.fill(old,(byte)0);}
+            // Add terminal history AFTER legacy migration so its converted archive is now stale.
+            try(CatalogStore store=CatalogStore.checkoutFixture(getTargetContext(),fixtureId)){
+                var db=store.getWritableDatabase();
+                db.execSQL("INSERT INTO native_sync_outbox(server,owner,mutation_id,item_id,hundredths,note,occurred_at) VALUES('https://pos.example','synthetic-owner','ui-restore-ack','synthetic-item',125,'fixture','2026-11-28T05:00:00Z')");
+                db.execSQL("UPDATE native_sync_outbox SET state='acknowledged',version=2 WHERE mutation_id='ui-restore-ack'");
+                db.execSQL("INSERT INTO native_sync_outbox(server,owner,mutation_id,item_id,hundredths,note,occurred_at) VALUES('https://pos.example','synthetic-owner','ui-restore-conflict','synthetic-item',125,'fixture','2026-11-28T05:00:00Z')");
+                db.execSQL("UPDATE native_sync_outbox SET state='conflict',version=2 WHERE mutation_id='ui-restore-conflict'");
+                db.execSQL("INSERT INTO native_sync_conflict_reviews SELECT sequence,'checked','2026-11-28T05:00:01Z' FROM native_sync_outbox WHERE mutation_id='ui-restore-conflict'");
+                db.execSQL("INSERT INTO native_sync_conflict_closures SELECT sequence,'closed','2026-11-28T05:00:02Z' FROM native_sync_outbox WHERE mutation_id='ui-restore-conflict'");
+            }
             android.content.IntentFilter filter=new android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
             filter.addCategory(Intent.CATEGORY_OPENABLE);filter.addDataType("application/octet-stream");
             Intent result=new Intent().setData(android.net.Uri.fromFile(archiveFile));
@@ -576,6 +586,30 @@ public final class NativeQuoteSmoke extends Instrumentation {
             trainingField(activity,R.id.cashier_backup_password,"Synthetic-import-archive-01");
             trainingClick(activity,R.id.cashier_backup_review);
             awaitText(activity,"Backup validated","read-only imported archive failed validation");
+            awaitText(activity,"Restore readiness blocked: synchronization history requires reconciliation.","stale archive was not blocked");
+            runOnMainChecked(()->require(activity.findViewById(R.id.cashier_restore_prepare)==null,"stale archive offered restore"));
+            trainingClick(activity,R.id.cashier_back);
+            awaitText(activity,"No open shift","stale archive return failed");
+            try(CatalogStore store=CatalogStore.checkoutFixture(getTargetContext(),fixtureId)){
+                String token=store.signInFixture(owner,ownerSecret);
+                byte[] matching=store.encryptedFixtureBackup(token,archiveSecret);
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(archiveFile)){BackupFileTransfer.write(out,matching);}
+                finally{java.util.Arrays.fill(matching,(byte)0);store.signOutFixture(token);}
+            }
+            trainingClick(activity,R.id.cashier_backup_import);
+            awaitText(activity,"Review encrypted backup","matching import screen missing");
+            ActivityMonitor matchingMonitor=addMonitor(filter,new ActivityResult(Activity.RESULT_OK,new Intent().setData(android.net.Uri.fromFile(archiveFile))),true);
+            try{
+                trainingClick(activity,R.id.cashier_backup_choose);
+                awaitText(activity,"Training sign in","matching import owner reauthentication missing");
+                require(matchingMonitor.getHits()==1,"matching archive picker omitted");
+            }finally{removeMonitor(matchingMonitor);}
+            trainingLogin(activity,owner,ownerPass);
+            awaitText(activity,"Validate selected backup","matching archive not selected");
+            trainingClick(activity,R.id.cashier_backup_validate);
+            trainingField(activity,R.id.cashier_backup_password,"Synthetic-import-archive-01");
+            trainingClick(activity,R.id.cashier_backup_review);
+            awaitText(activity,"Synchronization history matches; all recorded changes are complete. This will be checked again before restoration.","matching history not offered");
             trainingClick(activity,R.id.cashier_restore_prepare);
             awaitText(activity,"Confirm training database restoration","restore confirmation screen missing");
             trainingClick(activity,R.id.cashier_restore_execute);
@@ -589,6 +623,11 @@ public final class NativeQuoteSmoke extends Instrumentation {
             awaitText(activity,"Training restore completed. Encrypted recovery retained. Sign in again.","owner-confirmed restore did not complete",60000);
             trainingLogin(activity,owner,ownerPass);
             awaitText(activity,"No open shift","fresh login after restore failed");
+            try(CatalogStore store=CatalogStore.checkoutFixture(getTargetContext(),fixtureId)){
+                require(trainingCount(store,"SELECT COUNT(*) FROM native_sync_outbox WHERE state='acknowledged' AND mutation_id='ui-restore-ack'")==1,"UI restore lost acknowledgment");
+                require(trainingCount(store,"SELECT COUNT(*) FROM native_sync_conflict_closures WHERE reason='closed'")==1,"UI restore lost closure");
+                require(trainingCount(store,"SELECT COUNT(*) FROM native_sync_outbox WHERE state='pending'")==0,"UI restore introduced pending replay");
+            }
             runOnMainChecked(()->require(activity.findViewById(R.id.cashier_backup_validate)==null,"selected archive retained after review"));
             trainingClick(activity,R.id.cashier_recovery_list);
             awaitText(activity,"Retained encrypted recovery archives","recovery archive screen missing");

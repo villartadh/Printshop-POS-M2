@@ -553,18 +553,21 @@ public final class CashierPreviewActivity extends Activity {
         label("Current pending operations: "+review.currentPendingOperations);
         label("Archive synchronization history: "+review.syncHistory);
         label("Current synchronization history: "+review.currentSyncHistory);
-        if(review.syncHistory>0||review.currentSyncHistory>0){
+        if(!review.terminalSyncHistoryMatches){
             label("Restore readiness blocked: synchronization history requires reconciliation.");
             clearReviewedBackup();
         }else if(review.openShifts+review.pendingOperations+review.currentOpenShifts+review.currentPendingOperations>0){
             label("Restore readiness blocked: resolve shifts and pending operations.");
             clearReviewedBackup();
-        }else button("Prepare training restore",R.id.cashier_restore_prepare,this::showRestoreConfirmation);
+        }else{
+            label("Synchronization history matches; all recorded changes are complete. This will be checked again before restoration.");
+            button("Prepare training restore",R.id.cashier_restore_prepare,this::showRestoreConfirmation);
+        }
         back();
     }
     private void showRestoreConfirmation(){
         if(reviewedBackup==null){refreshDashboard();return;}
-        mode="restore-confirm";screen("Confirm training database restoration","Training only. The selected historical database will replace current training records. A separate encrypted recovery copy is kept on this device. All sessions will be invalidated. Keep the recovery passphrase safe.");
+        mode="restore-confirm";screen("Confirm training database restoration","Training only. The selected historical database will replace current training records. A separate encrypted recovery copy is kept on this device. All sessions will be invalidated. Synchronization history must still match exactly when restoring. Keep the recovery passphrase safe.");
         EditText owner=credentialField("Current owner synthetic passphrase",R.id.cashier_restore_owner_password);
         EditText source=credentialField("Selected archive passphrase",R.id.cashier_restore_source_password);
         EditText recovery=credentialField("Recovery archive passphrase (12+ characters)",R.id.cashier_restore_recovery_password);
