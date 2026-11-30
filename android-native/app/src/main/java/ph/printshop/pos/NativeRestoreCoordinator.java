@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.Arrays;
 
-/** Explicit scoped restore. Ordinary entry is not exposed by any operator screen.
+/** Explicit scoped restore. New ordinary restores are not exposed by any operator screen.
  * One exclusive lifecycle lease spans proof, recovery, validation, replacement and reopen. */
 final class NativeRestoreCoordinator {
     private NativeRestoreCoordinator(){}
@@ -91,11 +91,12 @@ final class NativeRestoreCoordinator {
     /** Explicit rollback-only crash recovery of a previously journaled ordinary restore.
      * Does not authorize a new restore, log in an operator, or promote a candidate.
      */
-    static void rollbackInterruptedOrdinary(Context context,String filename,boolean confirmed)throws IOException{
+    static RestoreJournal.OrdinaryRecovery rollbackInterruptedOrdinary(Context context,String filename,boolean confirmed)throws IOException{
         if(!confirmed)throw new IllegalArgumentException("Explicit rollback confirmation required");
         Path live=ordinaryPath(context,filename);
         try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
-            if(hasArtifacts(live))new RestoreJournal(live,lease).recoverVerifiedOrdinary();
+            if(hasArtifacts(live))return new RestoreJournal(live,lease).recoverVerifiedOrdinary();
+            return RestoreJournal.OrdinaryRecovery.NO_INTERRUPTION;
         }
     }
     /** Rollback-only recovery, not a way to bypass owner proof for a new restore. */

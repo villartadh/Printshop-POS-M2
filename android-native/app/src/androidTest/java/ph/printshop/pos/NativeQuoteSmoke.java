@@ -1871,7 +1871,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             }catch(java.io.IOException expected){}
             require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(marker),bad),"Unknown marker was changed");
             java.nio.file.Files.write(marker,proof);
-            NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true);
+            require(NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true)==RestoreJournal.OrdinaryRecovery.ROLLED_BACK,"Rollback disposition");
             require(!NativeRestoreCoordinator.hasArtifacts(live),"Ordinary rollback journal remained");
             try(CatalogStore rolledBack=new CatalogStore(context,filename)){
                 require(rolledBack.get(id).centavos==400&&rolledBack.get(id).revision==2,"Rollback promoted the interrupted archive");
@@ -1901,7 +1901,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     java.nio.file.Files.write(staged,new byte[]{1,2,3});
                 }
             }
-            NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true);
+            require(NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true)==RestoreJournal.OrdinaryRecovery.ORIGINAL_PRESERVED,"Intent recovery disposition");
             require(!NativeRestoreCoordinator.hasArtifacts(live),"Pre-replacement intent cleanup remained");
             try(CatalogStore retained=new CatalogStore(context,filename)){
                 require(retained.get(id).centavos==400,"Intent cleanup altered live catalog");
@@ -1919,7 +1919,8 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     java.nio.file.Files.delete(previous);
                 }
             }
-            NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true);
+            require(NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true)==RestoreJournal.OrdinaryRecovery.ACCEPTED_PRESERVED,"Accepted recovery disposition");
+            require(NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true)==RestoreJournal.OrdinaryRecovery.NO_INTERRUPTION,"Clean recovery disposition");
             require(!NativeRestoreCoordinator.hasArtifacts(live),"Accepted cleanup journal remained");
             try(CatalogStore retained=new CatalogStore(context,filename)){
                 require(retained.get(id).centavos==250,"Accepted image changed during cleanup");

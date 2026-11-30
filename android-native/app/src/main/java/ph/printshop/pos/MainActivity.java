@@ -32,6 +32,9 @@ public final class MainActivity extends Activity {
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        if(NativeRestoreCoordinator.hasArtifacts(NativeRestoreCoordinator.ordinaryPath(this,"preview-catalog.db"))){
+            showRecovery();return;
+        }
         store=new CatalogStore(this);
         selectedServiceId=state==null?null:state.getString("serviceId");
         selectedPricingRevision=state==null?-1:state.getLong("pricingRevision",-1);
@@ -82,6 +85,48 @@ public final class MainActivity extends Activity {
         };
         dimensionUnit.setOnItemSelectedListener(selection);materialBasis.setOnItemSelectedListener(selection);
         ready=true;calculate();
+    }
+    /** No database handle is opened while unresolved recovery artifacts are present. */
+    private void showRecovery(){
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20),dp(20),dp(20),dp(20));scroll.addView(root);setContentView(scroll);
+        label(root,"Database recovery required",26);
+        label(root,"A previous restore was interrupted. The catalog is locked until its recorded recovery state is verified. No new backup will be restored.",16);
+        TextView status=label(root,"No recovery action has been taken.",16);
+        Button recover=new Button(this);recover.setText("Verify and recover");root.addView(recover);
+        Button exit=new Button(this);exit.setText("Close app");root.addView(exit);exit.setOnClickListener(v->finish());
+        recover.setOnClickListener(v->new android.app.AlertDialog.Builder(this)
+            .setTitle("Confirm interrupted restore recovery")
+            .setMessage("Recover the original database, or retain a restore that was already durably accepted. Unknown or damaged recovery records will remain blocked. Continue?")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Recover",(dialog,which)->{
+                recover.setEnabled(false);exit.setEnabled(false);status.setText("Verifying recovery records…");
+                android.content.Context context=getApplicationContext();
+                new Thread(()->{
+                    String result;boolean cleared;
+                    try{
+                        RestoreJournal.OrdinaryRecovery disposition=NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,"preview-catalog.db",true);
+                        switch(disposition){
+                            case ORIGINAL_PRESERVED:result="Original catalog preserved. Interrupted staging cleared.";break;
+                            case ROLLED_BACK:result="Original catalog restored.";break;
+                            case ACCEPTED_PRESERVED:result="Previously accepted restore preserved.";break;
+                            default:result="No interrupted restore remains.";break;
+                        }
+                        cleared=true;
+                    }catch(java.io.IOException|RuntimeException ex){
+                        result="Recovery could not be verified. Catalog remains locked. Close the app and contact support before modifying recovery files.";cleared=false;
+                    }
+                    final String message=result;final boolean success=cleared;
+                    runOnUiThread(()->{
+                        if(isDestroyed()||isFinishing())return;
+                        status.setText(message);exit.setEnabled(true);
+                        if(success){
+                            recover.setText("Reopen catalog");recover.setEnabled(true);recover.setOnClickListener(button->recreate());
+                        }else recover.setEnabled(true);
+                    });
+                },"ordinary-restore-recovery").start();
+            }).show());
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);

@@ -13,6 +13,7 @@ import java.util.Arrays;
  * Not connected to the operator UI. A durable rollback copy is retained until
  * independent post-reopen acceptance is complete. */
 final class RestoreJournal {
+    enum OrdinaryRecovery { NO_INTERRUPTION, ORIGINAL_PRESERVED, ROLLED_BACK, ACCEPTED_PRESERVED }
     private final Path live, previous, staged, marker, markerStage, accepted, rolledBack;
     private final DatabaseLifecycleLease lease;
     RestoreJournal(Path live,DatabaseLifecycleLease lease) {
@@ -131,12 +132,12 @@ final class RestoreJournal {
     /** Recovery preserves the prior image unless a durable acceptance was already recorded.
      * Unknown or incomplete intent proofs remain blocked and untouched.
      */
-    void recoverVerifiedOrdinary()throws IOException{
+    OrdinaryRecovery recoverVerifiedOrdinary()throws IOException{
         requireStopped();
         if(exists(accepted)||exists(rolledBack)){
             if(exists(accepted)&&exists(rolledBack))throw new IOException("Conflicting recovery decisions");
-            if(exists(accepted))finishOrdinary(accepted,33);else finishOrdinary(rolledBack,1);
-            return;
+            if(exists(accepted)){finishOrdinary(accepted,33);return OrdinaryRecovery.ACCEPTED_PRESERVED;}
+            finishOrdinary(rolledBack,1);return OrdinaryRecovery.ROLLED_BACK;
         }
         if(!exists(marker)){
             byte[] proof=proofBytes(markerStage);verify(live,proof,1);
@@ -145,7 +146,7 @@ final class RestoreJournal {
             if(exists(previous)&&!Files.isRegularFile(previous,LinkOption.NOFOLLOW_LINKS)||
                exists(staged)&&!Files.isRegularFile(staged,LinkOption.NOFOLLOW_LINKS))throw new IOException("Unsafe recovery artifact");
             removeRegularIfPresent(staged);removeRegularIfPresent(previous);syncDirectory();
-            Files.delete(markerStage);syncDirectory();return;
+            Files.delete(markerStage);syncDirectory();return OrdinaryRecovery.ORIGINAL_PRESERVED;
         }
         if(exists(markerStage))throw new IOException("Conflicting recovery state");
         byte[] proof=markerBytes();verify(previous,proof,1);
@@ -155,7 +156,7 @@ final class RestoreJournal {
             throw new IOException("Unknown live database state; preserve recovery files");
         removeRegularIfPresent(staged);
         Files.copy(previous,staged);syncFile(staged);move(staged,live);
-        move(marker,rolledBack);finishOrdinary(rolledBack,1);
+        move(marker,rolledBack);finishOrdinary(rolledBack,1);return OrdinaryRecovery.ROLLED_BACK;
     }
     /** Default startup disposition is rollback, never automatic promotion. */
     void recover()throws IOException {
