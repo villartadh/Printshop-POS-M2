@@ -454,10 +454,14 @@ public final class NativeQuoteSmoke extends Instrumentation {
         awaitText(screen,"Encrypted local backups","Backup list unavailable after review");
         java.io.File exported=new java.io.File(getTargetContext().getCacheDir(),"ordinary-owner-ui-export.psbak");
         android.net.Uri target=android.net.Uri.fromFile(exported);
-        ActivityMonitor picker=addMonitor(new android.content.IntentFilter(Intent.ACTION_CREATE_DOCUMENT),new ActivityResult(Activity.RESULT_OK,new Intent().setData(target)),true);
+        android.content.IntentFilter exportFilter=new android.content.IntentFilter(Intent.ACTION_CREATE_DOCUMENT);
+        exportFilter.addCategory(Intent.CATEGORY_OPENABLE);
+        try{exportFilter.addDataType("application/octet-stream");}catch(android.content.IntentFilter.MalformedMimeTypeException ex){throw new AssertionError(ex);}
+        ActivityMonitor picker=addMonitor(exportFilter,new ActivityResult(Activity.RESULT_OK,new Intent().setData(target)),true);
         try{
             trainingSelect(screen,"Export encrypted backup");
             awaitText(screen,"Sign in as the local owner.","Export picker did not require sign-in",30000);
+            require(picker.getHits()==1,"Export picker filter did not match");
             awaitOrdinaryLogout();
             ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
             trainingSelect(screen,"Sign in");
@@ -468,10 +472,14 @@ public final class NativeQuoteSmoke extends Instrumentation {
             awaitText(screen,"Encrypted backup exported and verified.","Export did not verify",60000);
             require(exported.length()>0,"Export output empty");
         }finally{removeMonitor(picker);}
-        ActivityMonitor importPicker=addMonitor(new android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT),new ActivityResult(Activity.RESULT_OK,new Intent().setData(target)),true);
+        android.content.IntentFilter reviewFilter=new android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        reviewFilter.addCategory(Intent.CATEGORY_OPENABLE);
+        try{reviewFilter.addDataType("application/octet-stream");}catch(android.content.IntentFilter.MalformedMimeTypeException ex){throw new AssertionError(ex);}
+        ActivityMonitor importPicker=addMonitor(reviewFilter,new ActivityResult(Activity.RESULT_OK,new Intent().setData(target)),true);
         try{
             trainingSelect(screen,"Inspect external backup");
             awaitText(screen,"Sign in as the local owner.","Import picker did not require sign-in",30000);
+            require(importPicker.getHits()==1,"Import picker filter did not match");
             awaitOrdinaryLogout();
             ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
             trainingSelect(screen,"Sign in");

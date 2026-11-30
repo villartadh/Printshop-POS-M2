@@ -150,8 +150,11 @@ public final class OrdinaryOwnerActivity extends Activity {
         android.content.Intent picker=new android.content.Intent(export?android.content.Intent.ACTION_CREATE_DOCUMENT:android.content.Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("application/octet-stream");
         if(export)picker.putExtra(android.content.Intent.EXTRA_TITLE,"printshop-"+java.util.UUID.randomUUID()+".psbak");
+        // Revoke before handing control to an external provider, including
+        // launch failures or activities that do not emit a separate pause.
+        clearFields();worker.execute(this::revoke);loadState();
         try{startActivityForResult(picker,export?EXPORT_DOCUMENT:REVIEW_DOCUMENT);}
-        catch(RuntimeException ex){status.setText("Unable to open document picker.");}
+        catch(RuntimeException ex){selectedDocument=null;}
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
