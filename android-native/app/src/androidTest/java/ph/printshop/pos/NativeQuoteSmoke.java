@@ -483,6 +483,17 @@ public final class NativeQuoteSmoke extends Instrumentation {
             awaitText(screen,"Encrypted backup exported and verified.","Export did not verify",60000);
             require(exported.length()>0,"Export output empty");
         }finally{removeMonitor(picker);}
+        // Add a post-backup record through the authenticated owner API, so a
+        // successful replacement is distinguishable from a no-op.
+        String laterId=java.util.UUID.randomUUID().toString();
+        int recoveryCount;
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            String proof=store.signInOrdinaryOwner("synthetic-ui-owner","Synthetic-UI-Owner-01".toCharArray());
+            try{
+                store.createAuthorizedOrdinaryCatalog(proof,laterId,CatalogEntry.Kind.SERVICE,"Synthetic post-backup record","page","1.00");
+                recoveryCount=store.listOrdinaryBackups(proof).size();
+            }finally{store.signOutOrdinaryOwner(proof);}
+        }
         android.content.IntentFilter reviewFilter=new android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
         reviewFilter.addCategory(Intent.CATEGORY_OPENABLE);
         try{reviewFilter.addDataType("application/octet-stream");}catch(android.content.IntentFilter.MalformedMimeTypeException ex){throw new AssertionError(ex);}
@@ -511,6 +522,49 @@ public final class NativeQuoteSmoke extends Instrumentation {
             });
             trainingSelect(screen,"Cancel");
             awaitText(screen,"Encrypted local backups","Restore cancellation return failed");
+            // Reinspect after cancel; no retained implicit consent.
+            trainingSelect(screen,"Inspect external backup");
+            awaitText(screen,"Sign in as the local owner.","Second restore sign-in missing",30000);
+            awaitOrdinaryLogout();
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Inspect selected encrypted backup","Second review form missing",30000);
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            trainingSelect(screen,"Inspect selected backup");
+            awaitText(screen,"Restore readiness: preliminary checks passed.","Second restore readiness missing",60000);
+            trainingSelect(screen,"Prepare reviewed restore");
+            awaitText(screen,"Confirm reviewed database restoration","Second confirmation missing");
+            ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            ownerInput(screen,"Recovery passphrase","Synthetic-Restore-Recovery-03");
+            ownerInput(screen,"Confirm recovery passphrase","Synthetic-Restore-Recovery-03");
+            runOnMainChecked(()->{
+                View check=findText(screen.getWindow().getDecorView(),"I confirm replacement of the current local database.");
+                require(check instanceof android.widget.CheckBox&&!((android.widget.CheckBox)check).isChecked(),"Restore consent carried across review");
+                check.performClick();
+            });
+            trainingSelect(screen,"Restore reviewed database");
+            awaitText(screen,"Database restored. Encrypted recovery retained. Sign in again.","Operator restore failed",120000);
+            awaitOrdinaryLogout();
+            require(!NativeRestoreCoordinator.hasArtifacts(NativeRestoreCoordinator.ordinaryPath(getTargetContext(),"preview-catalog.db")),"Successful restore left unresolved artifacts");
+            trainingSelect(screen,"Return to sign-in");
+            awaitText(screen,"Sign in as the local owner.","Restore did not require fresh sign-in",30000);
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Owner signed in.","Fresh owner sign-in failed",30000);
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                boolean later=false,original=false;
+                for(CatalogEntry entry:store.list(true)){
+                    if(entry.id.equals(laterId))later=true;
+                    if(entry.name.equals("AAA Synthetic owner material"))original=store.stockBalance(entry.id).quantity==2125;
+                }
+                require(!later&&original,"Restored database did not match reviewed backup");
+                String proof=store.signInOrdinaryOwner("synthetic-ui-owner","Synthetic-UI-Owner-01".toCharArray());
+                try{require(store.listOrdinaryBackups(proof).size()==recoveryCount+1,"Pre-restore recovery not retained exactly once");}
+                finally{store.signOutOrdinaryOwner(proof);}
+            }
+            trainingSelect(screen,"Local backups");
+            awaitText(screen,"Encrypted local backups","Restored backup list unavailable");
         }finally{removeMonitor(importPicker);}
         if(!exported.delete())require(!exported.exists(),"Synthetic external backup cleanup failed");
         trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable after backup");

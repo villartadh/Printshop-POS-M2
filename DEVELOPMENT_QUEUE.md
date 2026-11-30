@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Installed ordinary restoration execution acceptance — 2026-12-01
+Exact parent b4232a07f890a673e9b6ab1f07f31b832038b1ec passed software 46524130497 and Android 46524130575. Expand disposable installed owner smoke: create post-backup record, withdraw and cancel consent, reimport and reauthenticate, execute explicit reviewed restoration, verify original stock and disappearance of post-backup record, exactly one retained recovery archive, no unresolved artifacts, revoked session and fresh owner login. No live data; fresh hosted gates required. Changed-file rejection and recovery archive contents still need direct operator assertions. USDM v1.2 hourly retained; no merge or production promotion.
+
 ## Confirmed ordinary external restore operator workflow — 2026-12-01
 Exact parent e1a25ce320c7fe039f4fe90c234a5aec107074a2 passed software 46520198988 and Android 46520199115. Add explicit external reviewed restore UI: bind exact ciphertext SHA-256, reread bounded source, reject changed bytes, require owner proof, matching independent recovery passphrase and withdrawable consent, use existing exclusive coordinator and revoke local session on outcome. No automatic retry. Installed smoke adds consent enable/withdraw/cancel assertions; actual coordinator replacement covered by existing isolated fixture tests, full operator replacement still needs installed acceptance. Fresh CI required. No actual shop data or release. USDM v1.2 hourly retained.
 
