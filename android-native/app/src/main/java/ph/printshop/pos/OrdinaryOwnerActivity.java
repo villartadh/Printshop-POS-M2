@@ -51,6 +51,7 @@ public final class OrdinaryOwnerActivity extends Activity {
     }
     private EditText field(String hint,boolean secret){
         EditText view=new EditText(this);view.setHint(hint);view.setSingleLine(true);view.setSaveEnabled(false);
+        view.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(secret?128:32)});
         view.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
         if(android.os.Build.VERSION.SDK_INT>=26)view.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
         root.addView(view);return view;

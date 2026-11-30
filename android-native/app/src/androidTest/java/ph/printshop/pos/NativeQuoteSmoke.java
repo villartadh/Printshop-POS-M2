@@ -118,7 +118,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase="installed ordinary recovery screen";
             runOnMainChecked(screen::finish);waitForIdleSync();activity=null;
             verifyOrdinaryRecoveryScreen();
-            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_ORDINARY_RECOVERY_SCREEN_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
+            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_ORDINARY_RECOVERY_SCREEN_PASS\nNATIVE_ORDINARY_OWNER_UI_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
             result = Activity.RESULT_OK;
         } catch (Throwable error) {
             evidence.putString("stream", failureDetails(phase, error));
@@ -212,26 +212,99 @@ public final class NativeQuoteSmoke extends Instrumentation {
         }
     }
 
+    private static EditText ownerField(View view,String hint){
+        if(view instanceof EditText&&hint.contentEquals(((EditText)view).getHint()))return (EditText)view;
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int n=0;n<group.getChildCount();n++){EditText found=ownerField(group.getChildAt(n),hint);if(found!=null)return found;}
+        }
+        return null;
+    }
+    private void ownerInput(Activity screen,String hint,String value){
+        runOnMainChecked(()->{
+            EditText field=ownerField(screen.getWindow().getDecorView(),hint);
+            require(field!=null&&field.isEnabled()&&!field.isSaveEnabled(),"Owner input unavailable or saved");
+            field.setText(value);
+        });
+    }
+    private void ownerMigrationInputs(Activity screen,String user,String password,String recovery,String confirmation){
+        ownerInput(screen,"Owner username",user);ownerInput(screen,"Owner password",password);
+        ownerInput(screen,"Confirm owner password",confirmation);
+        ownerInput(screen,"Recovery passphrase",recovery);ownerInput(screen,"Confirm recovery passphrase",recovery);
+    }
+    private int ordinaryActiveSessions(){
+        try(CatalogStore store=new CatalogStore(getTargetContext());
+            android.database.Cursor rows=store.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM cashier_sessions WHERE revoked_ms IS NULL",null)){
+            require(rows.moveToFirst(),"Owner sessions unavailable");return rows.getInt(0);
+        }
+    }
+    private void awaitOrdinaryLogout() {
+        long deadline=android.os.SystemClock.elapsedRealtime()+15000;
+        do{if(ordinaryActiveSessions()==0)return;android.os.SystemClock.sleep(50);}
+        while(android.os.SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError("Ordinary owner session not revoked");
+    }
+    /** Run last in disposable installed acceptance; no production database is used. */
     private void verifyOrdinaryOwnerEntry(Activity main){
         Activity owner=null;
         ActivityMonitor monitor=addMonitor(OrdinaryOwnerActivity.class.getName(),null,false);
+        String user="synthetic-ui-owner",pass="Synthetic-UI-Owner-01",archive="Synthetic-UI-Recovery-02";
+        String migration="Existing catalog detected. Setup requires an encrypted recovery copy. After setup, old unauthenticated editing is disabled.";
         try{
             trainingSelect(main,"Local owner account");
             owner=waitForMonitorWithTimeout(monitor,10000);
             require(owner!=null,"Owner account Activity missing");
             final Activity shown=owner;
-            awaitText(shown,"Existing catalog detected. Setup requires an encrypted recovery copy. After setup, old unauthenticated editing is disabled.","Owner setup state unavailable");
+            awaitText(shown,migration,"Owner setup state unavailable");
             runOnMainChecked(()->{
                 View root=shown.getWindow().getDecorView();
                 require((shown.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"Owner account capture protection missing");
                 require(!findText(root,"Protect existing catalog").isEnabled(),"Migration allowed without confirmation");
             });
+            int entries;
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                entries=store.list(true).size();
+                require(entries>0&&store.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.EXISTING_CATALOG,"Synthetic populated preview required");
+            }
+            ownerMigrationInputs(shown,user,pass,archive,"Mismatch-Secret-01");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                View checkbox=findText(root,"I confirm owner setup and encrypted pre-setup recovery.");
+                require(checkbox instanceof android.widget.CheckBox&&!((android.widget.CheckBox)checkbox).isChecked(),"Setup consent missing");
+                checkbox.performClick();
+                require(findText(root,"Protect existing catalog").isEnabled(),"Setup consent did not enable action");
+            });
+            trainingSelect(shown,"Protect existing catalog");
+            awaitText(shown,"Check username, password length and matching confirmations; recovery must use a different passphrase.","Mismatch not rejected");
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                require(store.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.EXISTING_CATALOG,"Invalid setup altered account state");
+            }
+            ownerMigrationInputs(shown,user,pass,archive,pass);
+            trainingSelect(shown,"Protect existing catalog");
+            awaitText(shown,"Owner setup completed. Sign in with your new password.","Owner migration did not complete",60000);
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                require(store.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.CONFIGURED&&store.list(true).size()==entries,"Migration changed catalog");
+                rejectStock(()->store.create(CatalogEntry.Kind.SERVICE,"Unauthorized service","page","1.00"));
+            }
+            ownerInput(shown,"Owner username",user);ownerInput(shown,"Owner password","Invalid-Synthetic-Password");
+            trainingSelect(shown,"Sign in");
+            awaitText(shown,"Sign in denied. Check credentials or wait before retrying.","Wrong password not refused",30000);
+            require(ordinaryActiveSessions()==0,"Denied sign-in created a session");
+            ownerInput(shown,"Owner username",user);ownerInput(shown,"Owner password",pass);
+            trainingSelect(shown,"Sign in");
+            awaitText(shown,"Owner signed in. Catalog management is not yet available on this screen.","Owner sign-in failed",30000);
+            require(ordinaryActiveSessions()==1,"Expected one active owner session");
+            trainingSelect(shown,"Sign out");
+            awaitText(shown,"Sign in as the local owner.","Sign-out did not return to account form",30000);
+            awaitOrdinaryLogout();
+            ownerInput(shown,"Owner username",user);ownerInput(shown,"Owner password",pass);
+            trainingSelect(shown,"Sign in");
+            awaitText(shown,"Owner signed in. Catalog management is not yet available on this screen.","Second owner sign-in failed",30000);
+            trainingSelect(shown,"Close");waitForIdleSync();owner=null;
+            awaitOrdinaryLogout();
         }finally{
             removeMonitor(monitor);
             if(owner!=null){final Activity closing=owner;runOnMainChecked(closing::finish);waitForIdleSync();}
-        }
-        try(CatalogStore store=new CatalogStore(getTargetContext())){
-            require(store.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.EXISTING_CATALOG,"Closing owner setup altered account state");
         }
     }
 
