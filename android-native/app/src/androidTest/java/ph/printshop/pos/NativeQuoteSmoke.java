@@ -204,10 +204,34 @@ public final class NativeQuoteSmoke extends Instrumentation {
             runOnMainChecked(recovering::finish);waitForIdleSync();current=null;
             current=launchRecoveryMain();final Activity reopened=current;
             runOnMainChecked(()->require(reopened.findViewById(R.id.quote_price)!=null,"Clean startup did not reopen quote"));
+            verifyOrdinaryOwnerEntry(reopened);
         }finally{
             if(current!=null){final Activity closing=current;runOnMainChecked(closing::finish);waitForIdleSync();}
             // Only artifacts created in this disposable installed acceptance test.
             for(java.nio.file.Path path:new java.nio.file.Path[]{orphan,marker,intent,previous})java.nio.file.Files.deleteIfExists(path);
+        }
+    }
+
+    private void verifyOrdinaryOwnerEntry(Activity main){
+        Activity owner=null;
+        ActivityMonitor monitor=addMonitor(OrdinaryOwnerActivity.class.getName(),null,false);
+        try{
+            trainingSelect(main,"Local owner account");
+            owner=waitForMonitorWithTimeout(monitor,10000);
+            require(owner!=null,"Owner account Activity missing");
+            final Activity shown=owner;
+            awaitText(shown,"Existing catalog detected. Setup requires an encrypted recovery copy. After setup, old unauthenticated editing is disabled.","Owner setup state unavailable");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                require((shown.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"Owner account capture protection missing");
+                require(!findText(root,"Protect existing catalog").isEnabled(),"Migration allowed without confirmation");
+            });
+        }finally{
+            removeMonitor(monitor);
+            if(owner!=null){final Activity closing=owner;runOnMainChecked(closing::finish);waitForIdleSync();}
+        }
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            require(store.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.EXISTING_CATALOG,"Closing owner setup altered account state");
         }
     }
 
@@ -1799,7 +1823,9 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 rejectStock(()->reopened.bootstrapDemoFixtureOwner("ordinary-owner","Synthetic-Ordinary-Owner-01".toCharArray()));
                 char[] password="Synthetic-Ordinary-Owner-01".toCharArray();
                 char[] archivePassword="Synthetic-Ordinary-Archive-02".toCharArray();
+                require(reopened.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.EMPTY,"Empty owner state");
                 reopened.bootstrapOrdinaryOwner("ordinary-owner",password);
+                require(reopened.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.CONFIGURED,"Configured owner state");
                 rejectStock(()->reopened.bootstrapOrdinaryOwner("another-owner",password));
                 rejectStock(()->reopened.create(CatalogEntry.Kind.SERVICE,"Unauthenticated service","page","1.00"));
                 rejectStock(()->reopened.signInOrdinaryOwner("ordinary-owner","wrong-password".toCharArray()));
@@ -1828,6 +1854,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
         try(CatalogStore store=new CatalogStore(context,filename)){
             CatalogEntry paper=store.create(CatalogEntry.Kind.MATERIAL,"Synthetic migration paper","sheet","1.25");
             store.moveStock(stockId(),paper.id,1,0,1500,"Synthetic receipt");
+            require(store.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.EXISTING_CATALOG,"Populated owner state");
             rejectStock(()->store.bootstrapOrdinaryOwner("migration-owner",password));
             rejectStock(()->store.migrateOrdinaryOwner("migration-owner",password,recoveryPassword,false));
             rejectStock(()->store.migrateOrdinaryOwner("migration-owner",password,password,true));

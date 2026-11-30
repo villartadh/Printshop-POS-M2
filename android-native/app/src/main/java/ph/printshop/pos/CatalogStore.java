@@ -492,6 +492,16 @@ public final class CatalogStore extends SQLiteOpenHelper {
         CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
         CashierSecurity.requireOwner(actor.role);return actor;
     }
+    enum OrdinaryOwnerState { EMPTY, EXISTING_CATALOG, CONFIGURED }
+    OrdinaryOwnerState ordinaryOwnerState(){
+        return ordinaryOwnerTransaction(db->{
+            if(CashierJournal.initialized(db))return OrdinaryOwnerState.CONFIGURED;
+            try(Cursor rows=db.rawQuery("SELECT COUNT(*) FROM catalog",null)){
+                if(!rows.moveToFirst())throw new IllegalStateException("Catalog state unavailable");
+                return rows.getLong(0)==0?OrdinaryOwnerState.EMPTY:OrdinaryOwnerState.EXISTING_CATALOG;
+            }
+        });
+    }
     CashierJournal.Principal bootstrapOrdinaryOwner(String username,char[] password){
         return ordinaryOwnerTransaction(db->{
             try(Cursor c=db.rawQuery("SELECT COUNT(*) FROM catalog",null)){
@@ -503,7 +513,7 @@ public final class CatalogStore extends SQLiteOpenHelper {
     }
     /** Explicit local setup for a populated, previously unauthenticated catalog.
      * Retain encrypted pre-setup recovery before committing the owner account.
-     * This is not a live restore or a UI entry point.
+     * This is not a live restore.
      */
     java.nio.file.Path migrateOrdinaryOwner(String username,char[] password,char[] recoveryPassword,boolean confirmed){
         if(!confirmed)throw new IllegalArgumentException("Explicit catalog migration confirmation required");
