@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Authenticated private backup creation and review — 2026-11-30
+Exact parent `8c7c796c8922a68a65b56fa9596a09dafc5b5414` against `b3924ceeffd55d6217b205013abc8d9a78a83177` passed software 46394685709 Windows/Linux and Android 46394685753. Add foreground owner-only private encrypted backup listing, creation and read-only inspection using authenticated transactional snapshot and durable verified recovery archive. Explicit matching passphrase, worker lifecycle fence, no automatic retry, no live restore or off-device export claimed. Installed synthetic smoke covers mismatch, create and inspect. Fresh CI required; next safe off-device encrypted export and restore review, then cashier scope. Draft/hourly retained; no production changes.
+
 ## Authenticated ordinary material recipes — 2026-11-30
 Exact PR #22 parent `649a665bccdba7b439b8ddf5c2f0bd57228e3b8b` against `b3924ceeffd55d6217b205013abc8d9a78a83177` passed software 46385332994 Windows/Linux and Android 46385333049 (all three jobs including installed advanced pricing). Add owner-only transactional recipe snapshot with paginated active materials, current bindings, exact rounded unit cost and stock sufficiency; explicit revision-fenced usage edit/removal, no automatic retry or inventory deduction. Installed synthetic scenario links 0.5 sheet at 75 centavos, asserts 38-centavo estimate, stock sufficiency, recipe revision and unchanged 2.125 stock. Fresh exact CI required; next ordinary backup operator workflow and cashier scope review. No ordinary checkout, production data, promotion or protected ref changes; draft/hourly retained.
 

@@ -138,8 +138,74 @@ public final class OrdinaryOwnerActivity extends Activity {
         surface();status.setText("Owner signed in.");
         button("Manage services",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,0,""));
         button("Manage materials",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,0,""));
+        button("Local backups",()->loadBackups(0,""));
         button("Sign out",()->{surface();status.setText("Signing out…");worker.execute(this::revoke);loadState();});
         button("Close",this::finish);
+    }
+    private void loadBackups(int offset,String notice){
+        int ticket=++generation;surface();status.setText("Loading local backups…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                java.util.List<RecoveryArchive.Entry> entries=store.listOrdinaryBackups(token);
+                post(ticket,()->{
+                    surface();status.setText(notice.isEmpty()?"Encrypted local backups":notice);
+                    text("Private device copies only. Keep the independent passphrase safe. No live restore is enabled here.",16);
+                    button("Create encrypted backup",()->backupForm(null,offset));
+                    int end=Math.min(entries.size(),offset+TrainingForms.PAGE_SIZE);
+                    for(int i=offset;i<end;i++){
+                        RecoveryArchive.Entry entry=entries.get(i);
+                        text(new java.util.Date(entry.modified).toString(),14);
+                        button("Review "+entry.name,()->backupForm(entry.name,offset));
+                    }
+                    if(offset>0)button("Previous page",()->loadBackups(Math.max(0,offset-TrainingForms.PAGE_SIZE),""));
+                    if(end<entries.size())button("Next page",()->loadBackups(end,""));
+                    button("Owner menu",this::showSignedIn);
+                });
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void backupForm(String name,int offset){
+        surface();status.setText(name==null?"Create encrypted local backup":"Review encrypted local backup");
+        text(name==null?"Use a separate passphrase of 12–128 characters. This creates a private copy, not an off-device backup.":"Review is read-only and does not replace the live database.",16);
+        recovery=field("Backup passphrase",true);
+        if(name==null)recoveryRepeat=field("Confirm backup passphrase",true);
+        button(name==null?"Save encrypted backup":"Inspect encrypted backup",()->{
+            char[] pass=secret(recovery),confirmation=secret(recoveryRepeat);
+            boolean valid=true;
+            try{CashierSecurity.validatePassword(pass);if(name==null&&!Arrays.equals(pass,confirmation))valid=false;}
+            catch(IllegalArgumentException ex){valid=false;}
+            finally{Arrays.fill(confirmation,'\\0');}
+            if(!valid){Arrays.fill(pass,'\\0');status.setText("Check passphrase length and confirmation.");return;}
+            int ticket=++generation;surface();status.setText("Verifying encrypted backup…");
+            worker.execute(()->{
+                try{
+                    if(!foreground||ticket!=generation)return;
+                    try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                        if(name==null){
+                            String saved=store.retainOrdinaryBackup(token,pass);
+                            post(ticket,()->{
+                                surface();status.setText("Encrypted backup saved and verified.");
+                                button("Review saved backup",()->backupForm(saved,0));
+                                button("Back to backups",()->loadBackups(0,""));
+                            });
+                        }else{
+                            NativeBackupSnapshot.Review review=store.reviewRetainedOrdinaryBackup(token,name,pass);
+                            post(ticket,()->{
+                                surface();status.setText("Encrypted backup verified. Live data unchanged.");
+                                text("Schema: "+review.schema+" · Sales: "+review.sales+" · Open shifts: "+review.openShifts,16);
+                                text("Pending operations: "+review.pendingOperations+" · Sync history: "+review.syncHistory,16);
+                                button("Back to backups",()->loadBackups(offset,""));
+                            });
+                        }
+                    }
+                }catch(RuntimeException ex){post(ticket,()->{
+                    surface();status.setText("Backup could not be confirmed. Check passphrase or reload the list before retrying.");
+                    button("Back to backups",()->loadBackups(offset,""));
+                });}
+                finally{Arrays.fill(pass,'\\0');}
+            });
+        });
+        button("Cancel",()->loadBackups(offset,""));
     }
     private void loadCatalog(CatalogEntry.Kind kind,boolean archived,int offset,String notice){
         int ticket=++generation;surface();status.setText("Loading protected catalog…");

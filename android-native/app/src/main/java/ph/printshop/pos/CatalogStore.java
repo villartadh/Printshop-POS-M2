@@ -589,6 +589,35 @@ public final class CatalogStore extends SQLiteOpenHelper {
     void signOutOrdinaryOwner(String token){
         ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);CashierJournal.signOut(db,token,System.currentTimeMillis());return null;});
     }
+    java.util.List<RecoveryArchive.Entry> listOrdinaryBackups(String token){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);
+            try{return RecoveryArchive.list(RecoveryArchive.ordinaryDirectory(backupContext.getFilesDir().toPath(),databasePath));}
+            catch(java.io.IOException ex){throw new IllegalStateException("Backup list unavailable",ex);}
+        });
+    }
+    String retainOrdinaryBackup(String token,char[] password){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);
+            byte[] archive=NativeBackupSnapshot.create(db,backupContext.getCacheDir(),password);
+            try{
+                NativeBackupSnapshot.review(db,backupContext.getCacheDir(),archive,password);
+                return RecoveryArchive.persist(RecoveryArchive.ordinaryDirectory(backupContext.getFilesDir().toPath(),databasePath),archive,SCHEMA_VERSION,password).getFileName().toString();
+            }catch(java.io.IOException ex){throw new IllegalStateException("Backup retention unavailable",ex);}
+            finally{java.util.Arrays.fill(archive,(byte)0);}
+        });
+    }
+    NativeBackupSnapshot.Review reviewRetainedOrdinaryBackup(String token,String name,char[] password){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);
+            byte[] archive=null;
+            try{
+                archive=RecoveryArchive.read(RecoveryArchive.ordinaryDirectory(backupContext.getFilesDir().toPath(),databasePath),name);
+                return NativeBackupSnapshot.review(db,backupContext.getCacheDir(),archive,password);
+            }catch(java.io.IOException ex){throw new IllegalStateException("Backup unavailable",ex);}
+            finally{if(archive!=null)java.util.Arrays.fill(archive,(byte)0);}
+        });
+    }
     byte[] encryptedOrdinaryBackup(String token,char[] password){
         return ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);return NativeBackupSnapshot.create(db,backupContext.getCacheDir(),password);});
     }

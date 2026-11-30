@@ -435,6 +435,25 @@ public final class NativeQuoteSmoke extends Instrumentation {
         trainingSelect(screen,"Back to services");
         awaitText(screen,"Service catalog · Active","Back from recipe failed");
         trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable after recipe");
+        trainingSelect(screen,"Local backups");
+        awaitText(screen,"Encrypted local backups","Backup list unavailable");
+        trainingSelect(screen,"Create encrypted backup");
+        ownerInput(screen,"Backup passphrase","Synthetic-Backup-UI-01");
+        ownerInput(screen,"Confirm backup passphrase","Synthetic-Backup-UI-02");
+        trainingSelect(screen,"Save encrypted backup");
+        awaitText(screen,"Check passphrase length and confirmation.","Backup confirmation not enforced");
+        ownerInput(screen,"Backup passphrase","Synthetic-Backup-UI-01");
+        ownerInput(screen,"Confirm backup passphrase","Synthetic-Backup-UI-01");
+        trainingSelect(screen,"Save encrypted backup");
+        awaitText(screen,"Encrypted backup saved and verified.","Backup retention failed");
+        trainingSelect(screen,"Review saved backup");
+        ownerInput(screen,"Backup passphrase","Synthetic-Backup-UI-01");
+        trainingSelect(screen,"Inspect encrypted backup");
+        awaitText(screen,"Encrypted backup verified. Live data unchanged.","Backup review failed");
+        trainingSelect(screen,"Back to backups");
+        awaitText(screen,"Encrypted local backups","Backup list unavailable after review");
+        trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable after backup");
+
     }
 
     private void trainingClick(Activity activity,int id){
