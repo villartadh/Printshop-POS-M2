@@ -481,6 +481,33 @@ public final class CatalogStore extends SQLiteOpenHelper {
     CatalogEntry archiveAuthorizedOrdinaryCatalog(String token,String id,long expectedRevision,boolean archived){
         return mutate(ordinaryOwnerToken(token),id,expectedRevision,current->current.archive(archived),archived?"ARCHIVE":"RESTORE");
     }
+    static final class OrdinaryRecipeView {
+        final CatalogEntry service;final long revision;final CatalogPage materials;
+        final List<RecipeBinding> bindings;final MaterialCost.Estimate estimate;
+        OrdinaryRecipeView(CatalogEntry service,long revision,CatalogPage materials,List<RecipeBinding> bindings,MaterialCost.Estimate estimate){
+            this.service=service;this.revision=revision;this.materials=materials;
+            this.bindings=java.util.Collections.unmodifiableList(new ArrayList<>(bindings));this.estimate=estimate;
+        }
+        long usage(String id){for(RecipeBinding binding:bindings)if(binding.materialId.equals(id))return binding.quantityMilli;return 0;}
+    }
+    OrdinaryRecipeView authorizedOrdinaryRecipe(String token,String id,int offset){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);CatalogEntry service=read(db,id);
+            if(service.kind!=CatalogEntry.Kind.SERVICE||service.archived)throw new IllegalStateException("Active service required");
+            List<RecipeBinding> bindings=readRecipeBindings(db,id);
+            List<MaterialCost.Component> components=new ArrayList<>();MaterialCost.Estimate estimate=null;
+            try{
+                for(RecipeBinding binding:bindings){
+                    CatalogEntry material=read(db,binding.materialId);
+                    if(material.archived||material.kind!=CatalogEntry.Kind.MATERIAL||!material.unit.equals(binding.unit))
+                        throw new IllegalStateException("Material unavailable");
+                    components.add(new MaterialCost.Component(material.centavos,binding.quantityMilli,stockBalance(db,material.id).quantity));
+                }
+                estimate=MaterialCost.estimate(components,1);
+            }catch(IllegalArgumentException|IllegalStateException unavailable){/* Expose unavailable estimate, not a false cost. */}
+            return new OrdinaryRecipeView(service,recipeRevision(db,id),catalogPage(db,CatalogEntry.Kind.MATERIAL,false,offset),bindings,estimate);
+        });
+    }
     long setAuthorizedOrdinaryMaterialUsage(String token,String serviceId,long serviceRevision,String materialId,long materialRevision,long expectedRecipeRevision,long quantityMilli) {
         return setMaterialUsage(ordinaryOwnerToken(token),serviceId,serviceRevision,materialId,materialRevision,expectedRecipeRevision,quantityMilli);
     }

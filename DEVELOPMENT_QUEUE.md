@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Authenticated ordinary material recipes — 2026-11-30
+Exact PR #22 parent `649a665bccdba7b439b8ddf5c2f0bd57228e3b8b` against `b3924ceeffd55d6217b205013abc8d9a78a83177` passed software 46385332994 Windows/Linux and Android 46385333049 (all three jobs including installed advanced pricing). Add owner-only transactional recipe snapshot with paginated active materials, current bindings, exact rounded unit cost and stock sufficiency; explicit revision-fenced usage edit/removal, no automatic retry or inventory deduction. Installed synthetic scenario links 0.5 sheet at 75 centavos, asserts 38-centavo estimate, stock sufficiency, recipe revision and unchanged 2.125 stock. Fresh exact CI required; next ordinary backup operator workflow and cashier scope review. No ordinary checkout, production data, promotion or protected ref changes; draft/hourly retained.
+
 ## Authenticated ordinary advanced pricing — 2026-11-30
 Exact PR #22 parent `c772838200e45bda36e7ef6d0700f6b3c4c4dbce` against `b3924ceeffd55d6217b205013abc8d9a78a83177` passed software 46381725819 Windows/Linux and Android 46381725795 (all three jobs including installed stock workflow). Add owner-only transactional pricing snapshot, native billing-method selector for nine supported methods, document pages/copies toggle, exact bulk tier add/remove, validation and explicit revision-checked save/cancel within foreground owner session. Installed synthetic scenario asserts per-page + pages/copies and 10-unit 275-centavo tier persisted at pricing revision one. Fresh exact CI required; next material recipe UI. No ordinary checkout, production data, promotion or protected ref changes; draft/hourly retained.
 

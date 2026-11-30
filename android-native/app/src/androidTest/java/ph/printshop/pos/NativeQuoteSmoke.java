@@ -412,6 +412,29 @@ public final class NativeQuoteSmoke extends Instrumentation {
         awaitText(screen,"Material catalog · Active","Back after stock failed");
         trainingSelect(screen,"Owner menu");
         awaitText(screen,"Owner signed in.","Owner menu unavailable after material create");
+        trainingSelect(screen,"Manage services");
+        awaitText(screen,"Service catalog · Active","Service list unavailable for recipe");
+        trainingSelect(screen,"Materials AAA Synthetic owner service");
+        awaitText(screen,"Service materials","Recipe form missing");
+        trainingSelect(screen,"Set usage AAA Synthetic owner material");
+        ownerInput(screen,"Material quantity","0.5");
+        trainingSelect(screen,"Save material usage");
+        awaitText(screen,"Material usage saved.","Recipe save failed");
+        awaitText(screen,"Estimated material cost: "+QuoteMath.display(38),"Recipe cost mismatch");
+        awaitText(screen,"Stock sufficient for one recipe unit.","Recipe stock indication mismatch");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry service=null,material=null;
+            for(CatalogEntry item:store.list(true)){
+                if(item.name.equals("AAA Synthetic owner service"))service=item;
+                if(item.name.equals("AAA Synthetic owner material"))material=item;
+            }
+            require(service!=null&&material!=null&&store.recipeRevision(service.id)==1,"Recipe revision missing");
+            require(store.recipeBindings(service.id).size()==1&&store.recipeBindings(service.id).get(0).quantityMilli==500,"Recipe quantity mismatch");
+            require(store.stockBalance(material.id).quantity==2125,"Recipe editing consumed inventory");
+        }
+        trainingSelect(screen,"Back to services");
+        awaitText(screen,"Service catalog · Active","Back from recipe failed");
+        trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable after recipe");
     }
 
     private void trainingClick(Activity activity,int id){

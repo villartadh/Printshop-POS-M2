@@ -167,7 +167,10 @@ public final class OrdinaryOwnerActivity extends Activity {
             text(item.name+" · "+item.unit+" · "+QuoteMath.display(item.centavos),16);
             if(!archived)button("Edit "+item.name,()->showCatalogEditor(kind,item,offset));
             if(!archived&&kind==CatalogEntry.Kind.MATERIAL)button("Stock "+item.name,()->loadStock(item.id,offset,""));
-            if(!archived&&kind==CatalogEntry.Kind.SERVICE)button("Pricing "+item.name,()->loadPricing(item.id,offset));
+            if(!archived&&kind==CatalogEntry.Kind.SERVICE){
+                button("Pricing "+item.name,()->loadPricing(item.id,offset));
+                button("Materials "+item.name,()->loadRecipe(item.id,offset,0,""));
+            }
             button((archived?"Restore ":"Archive ")+item.name,()->confirmArchive(kind,item,offset));
         }
         if(offset>0)button("Previous page",()->loadCatalog(kind,archived,offset-TrainingForms.PAGE_SIZE,""));
@@ -268,6 +271,57 @@ public final class OrdinaryOwnerActivity extends Activity {
             }catch(IllegalArgumentException ex){status.setText("Pages and copies require a document billing method.");}
         });
         button("Cancel",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,offset,""));
+    }
+    private void loadRecipe(String id,int serviceOffset,int materialOffset,String notice){
+        int ticket=++generation;surface();status.setText("Loading material recipe…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.OrdinaryRecipeView view=store.authorizedOrdinaryRecipe(token,id,materialOffset);
+                post(ticket,()->showRecipe(view,serviceOffset,materialOffset,notice));
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void showRecipe(CatalogStore.OrdinaryRecipeView view,int serviceOffset,int materialOffset,String notice){
+        surface();status.setText(notice.isEmpty()?"Service materials":notice);text(view.service.name,20);
+        text("Set material usage per recipe unit. This is an estimate, not a stock deduction.",16);
+        if(view.estimate==null)text("Material estimate unavailable. Review linked materials.",16);
+        else{
+            text("Estimated material cost: "+QuoteMath.display(view.estimate.costCentavos),18);
+            text(view.estimate.stockSufficient?"Stock sufficient for one recipe unit.":"Insufficient stock for one recipe unit.",16);
+        }
+        text("Linked materials: "+view.bindings.size(),16);
+        for(CatalogEntry material:view.materials.entries){
+            long usage=view.usage(material.id);
+            text(material.name+" · "+StockMath.display(usage)+" "+material.unit+" per recipe unit",16);
+            button("Set usage "+material.name,()->showRecipeUsage(view,material,serviceOffset,materialOffset));
+        }
+        if(view.materials.entries.isEmpty())text("No active materials on this page.",16);
+        if(materialOffset>0)button("Previous materials",()->loadRecipe(view.service.id,serviceOffset,materialOffset-TrainingForms.PAGE_SIZE,""));
+        if(view.materials.more)button("Next materials",()->loadRecipe(view.service.id,serviceOffset,materialOffset+TrainingForms.PAGE_SIZE,""));
+        button("Back to services",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,serviceOffset,""));
+    }
+    private void showRecipeUsage(CatalogStore.OrdinaryRecipeView view,CatalogEntry material,int serviceOffset,int materialOffset){
+        surface();status.setText("Material usage");
+        text(view.service.name+" · "+material.name+" ("+material.unit+")",16);
+        text("Enter the amount used per recipe unit. Enter zero to remove the link.",16);
+        EditText amount=catalogField("Material quantity",StockMath.display(view.usage(material.id)),13,true);
+        button("Save material usage",()->{
+            final long quantity;
+            try{quantity=StockMath.parse(amount.getText().toString());}
+            catch(IllegalArgumentException ex){status.setText("Enter a quantity with up to three decimal places.");return;}
+            if(quantity==view.usage(material.id)){status.setText("No material usage change.");return;}
+            int ticket=++generation;surface();status.setText("Saving material recipe…");
+            worker.execute(()->{
+                if(!foreground||ticket!=generation)return;
+                try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                    store.setAuthorizedOrdinaryMaterialUsage(token,view.service.id,view.service.revision,material.id,material.revision,view.revision,quantity);
+                    CatalogStore.OrdinaryRecipeView updated=store.authorizedOrdinaryRecipe(token,view.service.id,materialOffset);
+                    post(ticket,()->showRecipe(updated,serviceOffset,materialOffset,"Material usage saved."));
+                }catch(RuntimeException ex){post(ticket,()->{surface();status.setText("Recipe change could not be confirmed. Reload before retrying.");
+                    button("Reload recipe",()->loadRecipe(view.service.id,serviceOffset,materialOffset,""));button("Owner menu",this::showSignedIn);});}
+            });
+        });
+        button("Cancel",()->loadRecipe(view.service.id,serviceOffset,materialOffset,""));
     }
     private void loadStock(String id,int offset,String notice){
         int ticket=++generation;surface();status.setText("Loading protected inventory…");
