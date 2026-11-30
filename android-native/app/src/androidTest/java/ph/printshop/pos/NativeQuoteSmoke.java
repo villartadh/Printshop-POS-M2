@@ -452,6 +452,37 @@ public final class NativeQuoteSmoke extends Instrumentation {
         awaitText(screen,"Encrypted backup verified. Live data unchanged.","Backup review failed");
         trainingSelect(screen,"Back to backups");
         awaitText(screen,"Encrypted local backups","Backup list unavailable after review");
+        java.io.File exported=new java.io.File(getTargetContext().getCacheDir(),"ordinary-owner-ui-export.psbak");
+        android.net.Uri target=android.net.Uri.fromFile(exported);
+        ActivityMonitor picker=addMonitor(new android.content.IntentFilter(Intent.ACTION_CREATE_DOCUMENT),new ActivityResult(Activity.RESULT_OK,new Intent().setData(target)),true);
+        try{
+            trainingSelect(screen,"Export encrypted backup");
+            awaitText(screen,"Sign in as the local owner.","Export picker did not require sign-in",30000);
+            awaitOrdinaryLogout();
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Export encrypted backup","Export form missing after reauthentication",30000);
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            ownerInput(screen,"Confirm backup passphrase","Synthetic-External-Backup-01");
+            trainingSelect(screen,"Export and verify");
+            awaitText(screen,"Encrypted backup exported and verified.","Export did not verify",60000);
+            require(exported.length()>0,"Export output empty");
+        }finally{removeMonitor(picker);}
+        ActivityMonitor importPicker=addMonitor(new android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT),new ActivityResult(Activity.RESULT_OK,new Intent().setData(target)),true);
+        try{
+            trainingSelect(screen,"Inspect external backup");
+            awaitText(screen,"Sign in as the local owner.","Import picker did not require sign-in",30000);
+            awaitOrdinaryLogout();
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Inspect selected encrypted backup","Import form missing after reauthentication",30000);
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            trainingSelect(screen,"Inspect selected backup");
+            awaitText(screen,"Selected backup verified. Live data unchanged.","External review failed",60000);
+            trainingSelect(screen,"Back to backups");
+            awaitText(screen,"Encrypted local backups","External review return failed");
+        }finally{removeMonitor(importPicker);}
+        if(!exported.delete())require(!exported.exists(),"Synthetic external backup cleanup failed");
         trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable after backup");
 
     }

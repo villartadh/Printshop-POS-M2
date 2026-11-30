@@ -125,7 +125,7 @@ public final class OrdinaryOwnerActivity extends Activity {
             try(CatalogStore store=new CatalogStore(getApplicationContext())){
                 if(configured){
                     token=store.signInOrdinaryOwner(user,pass);
-                    post(ticket,this::showSignedIn);
+                    post(ticket,()->{if(selectedDocument!=null)showDocumentForm();else showSignedIn();});
                 }else{
                     if(migration)store.migrateOrdinaryOwner(user,pass,archive,true);else store.bootstrapOrdinaryOwner(user,pass);
                     post(ticket,()->{showForm(CatalogStore.OrdinaryOwnerState.CONFIGURED);status.setText("Owner setup completed. Sign in with your new password.");});
@@ -142,6 +142,72 @@ public final class OrdinaryOwnerActivity extends Activity {
         button("Sign out",()->{surface();status.setText("Signing out…");worker.execute(this::revoke);loadState();});
         button("Close",this::finish);
     }
+    private static final int EXPORT_DOCUMENT=8121, REVIEW_DOCUMENT=8122;
+    private android.net.Uri selectedDocument;
+    private boolean exportDocument;
+    private void chooseDocument(boolean export){
+        selectedDocument=null;
+        android.content.Intent picker=new android.content.Intent(export?android.content.Intent.ACTION_CREATE_DOCUMENT:android.content.Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("application/octet-stream");
+        if(export)picker.putExtra(android.content.Intent.EXTRA_TITLE,"printshop-"+java.util.UUID.randomUUID()+".psbak");
+        try{startActivityForResult(picker,export?EXPORT_DOCUMENT:REVIEW_DOCUMENT);}
+        catch(RuntimeException ex){status.setText("Unable to open document picker.");}
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=EXPORT_DOCUMENT&&request!=REVIEW_DOCUMENT)return;
+        selectedDocument=result==RESULT_OK&&data!=null?data.getData():null;
+        exportDocument=request==EXPORT_DOCUMENT;
+        // Also revoke for a picker which returns without a separate pause callback.
+        worker.execute(this::revoke);
+        if(foreground)loadState();
+    }
+    private void showDocumentForm(){
+        android.net.Uri target=selectedDocument;boolean export=exportDocument;
+        surface();status.setText(export?"Export encrypted backup":"Inspect selected encrypted backup");
+        text(export?"Create a fresh encrypted snapshot at the selected destination. Only ciphertext leaves this app.":"Read-only inspection. The active database will not be replaced.",16);
+        recovery=field("Backup passphrase",true);
+        if(export)recoveryRepeat=field("Confirm backup passphrase",true);
+        button(export?"Export and verify":"Inspect selected backup",()->{
+            char[] pass=secret(recovery),repeat=secret(recoveryRepeat);
+            boolean valid=true;
+            try{CashierSecurity.validatePassword(pass);if(export&&!Arrays.equals(pass,repeat))valid=false;}
+            catch(IllegalArgumentException ex){valid=false;}
+            finally{Arrays.fill(repeat,(char)0);}
+            if(!valid){Arrays.fill(pass,(char)0);status.setText("Check passphrase length and confirmation.");return;}
+            selectedDocument=null;
+            int ticket=++generation;surface();status.setText("Verifying encrypted document…");
+            worker.execute(()->{
+                byte[] archive=null;
+                try{
+                    if(!foreground||ticket!=generation)return;
+                    try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                        if(export){
+                            archive=store.encryptedOrdinaryBackup(token,pass);
+                            store.reviewEncryptedOrdinaryBackup(token,archive,pass);
+                            if(!foreground||ticket!=generation)return;
+                            try(java.io.OutputStream out=getContentResolver().openOutputStream(target,"wt")){BackupFileTransfer.write(out,archive);}
+                            try(java.io.InputStream in=getContentResolver().openInputStream(target)){BackupFileTransfer.verify(in,archive);}
+                            post(ticket,()->loadBackups(0,"Encrypted backup exported and verified."));
+                        }else{
+                            try(java.io.InputStream in=getContentResolver().openInputStream(target)){archive=BackupFileTransfer.read(in);}
+                            NativeBackupSnapshot.Review review=store.reviewEncryptedOrdinaryBackup(token,archive,pass);
+                            post(ticket,()->{
+                                surface();status.setText("Selected backup verified. Live data unchanged.");
+                                text("Schema: "+review.schema+" · Sales: "+review.sales+" · Pending operations: "+review.pendingOperations,16);
+                                button("Back to backups",()->loadBackups(0,""));
+                            });
+                        }
+                    }
+                }catch(java.io.IOException|RuntimeException ex){post(ticket,()->{
+                    surface();status.setText("Document could not be verified. Keep original data and discard any incomplete export.");
+                    button("Back to backups",()->loadBackups(0,""));
+                });}
+                finally{if(archive!=null)Arrays.fill(archive,(byte)0);Arrays.fill(pass,(char)0);}
+            });
+        });
+        button("Cancel",()->{selectedDocument=null;loadBackups(0,"");});
+    }
     private void loadBackups(int offset,String notice){
         int ticket=++generation;surface();status.setText("Loading local backups…");
         worker.execute(()->{
@@ -149,8 +215,10 @@ public final class OrdinaryOwnerActivity extends Activity {
                 java.util.List<RecoveryArchive.Entry> entries=store.listOrdinaryBackups(token);
                 post(ticket,()->{
                     surface();status.setText(notice.isEmpty()?"Encrypted local backups":notice);
-                    text("Private device copies only. Keep the independent passphrase safe. No live restore is enabled here.",16);
+                    text("Keep the independent passphrase safe. Export a separate encrypted copy for device loss. No live restore is enabled here.",16);
                     button("Create encrypted backup",()->backupForm(null,offset));
+                    button("Export encrypted backup",()->chooseDocument(true));
+                    button("Inspect external backup",()->chooseDocument(false));
                     int end=Math.min(entries.size(),offset+TrainingForms.PAGE_SIZE);
                     for(int i=offset;i<end;i++){
                         RecoveryArchive.Entry entry=entries.get(i);

@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Authenticated external encrypted backup transfer — 2026-11-30
+Exact parent `fc1ea16a6a711a35b843aa90ba4eb6c922c2e0ee` against `b3924ceeffd55d6217b205013abc8d9a78a83177` passed software 46414415191 Windows/Linux and Android 46414415216 including installed local backup creation/review. Add native document picker export and read-only inspection, require fresh owner authentication after picker, retain only transient URI, no persisted token or secrets; bounded transfer and byte-exact reopen verification, worker lifecycle fences and clearing. Installed synthetic test exercises picker result, session revocation, reauthentication, export and review. Fresh exact CI required; next secure restore operator review. No live restore, checkout activation or production changes. Draft/hourly retained.
+
 ## Backup passphrase compile repair — 2026-11-30
 Exact PR #22 head `7c04b02bdd0355cd832e204ed366aca6830562d2` against `b3924ceeffd55d6217b205013abc8d9a78a83177`: software 46408762706 Windows/Linux success; Android 46408762673 job 141813850648 failed Build and lint native preview, javac unclosed character literals at lines 177, 178, 205. Correct exactly three overescaped NUL character literals; retain all passphrase erasure, tests, and gates. Fresh exact CI required, then external encrypted export and restore review. No production, merge, checkout activation; draft and hourly retained.
 
