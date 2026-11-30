@@ -256,6 +256,17 @@ public final class NativeQuoteSmoke extends Instrumentation {
             require(owner!=null,"Owner account Activity missing");
             final Activity shown=owner;
             awaitText(shown,migration,"Owner setup state unavailable");
+            // Once the foreground owner read completes, the paused quote Activity
+            // must not retain a shared database lease. Retry only the short-lived
+            // owner startup read, not restoration or a database mutation.
+            long leaseDeadline=android.os.SystemClock.elapsedRealtime()+5000;
+            boolean exclusive=false;
+            do{
+                try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(NativeRestoreCoordinator.ordinaryPath(getTargetContext(),"preview-catalog.db"),true)){
+                    lease.requireExclusive(NativeRestoreCoordinator.ordinaryPath(getTargetContext(),"preview-catalog.db"));exclusive=true;
+                }catch(java.io.IOException|IllegalStateException busy){android.os.SystemClock.sleep(50);}
+            }while(!exclusive&&android.os.SystemClock.elapsedRealtime()<leaseDeadline);
+            require(exclusive,"Paused quote Activity retained ordinary database lease");
             runOnMainChecked(()->{
                 View root=shown.getWindow().getDecorView();
                 require((shown.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"Owner account capture protection missing");

@@ -184,7 +184,7 @@ public final class MainActivity extends Activity {
         }
     }
     private void calculate(){
-        if(!ready||updating)return;
+        if(!ready||updating||store==null)return;
         change.setText("Change —");pricingSummary.setText("Billable —");
         PricingProfile profile=PricingProfile.defaults();
         if(selectedServiceId!=null){
@@ -257,9 +257,20 @@ public final class MainActivity extends Activity {
                 "Material cost: "+QuoteMath.display(estimate.costCentavos)+(estimate.stockSufficient?" · Stock sufficient":" · Insufficient stock"));
         }catch(RuntimeException ex){materialCost.setText("Material cost — estimate unavailable");}
     }
-    @Override protected void onResume(){super.onResume();calculate();}
+    @Override protected void onResume(){
+        super.onResume();
+        if(!ready)return;
+        if(NativeRestoreCoordinator.hasArtifacts(NativeRestoreCoordinator.ordinaryPath(this,"preview-catalog.db"))){
+            closeCatalog();ready=false;showRecovery();return;
+        }
+        try{if(store==null)store=new CatalogStore(this);}
+        catch(RuntimeException unavailable){ready=false;closeCatalog();showRecovery();return;}
+        calculate();
+    }
+    private void closeCatalog(){if(store!=null){CatalogStore previous=store;store=null;previous.close();}}
+    @Override protected void onPause(){closeCatalog();super.onPause();}
     @Override protected void onSaveInstanceState(Bundle state){
         state.putString("serviceId",selectedServiceId);state.putLong("pricingRevision",selectedPricingRevision);super.onSaveInstanceState(state);
     }
-    @Override protected void onDestroy(){if(store!=null)store.close();super.onDestroy();}
+    @Override protected void onDestroy(){closeCatalog();super.onDestroy();}
 }
