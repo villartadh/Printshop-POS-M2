@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Confirmed ordinary external restore operator workflow — 2026-12-01
+Exact parent e1a25ce320c7fe039f4fe90c234a5aec107074a2 passed software 46520198988 and Android 46520199115. Add explicit external reviewed restore UI: bind exact ciphertext SHA-256, reread bounded source, reject changed bytes, require owner proof, matching independent recovery passphrase and withdrawable consent, use existing exclusive coordinator and revoke local session on outcome. No automatic retry. Installed smoke adds consent enable/withdraw/cancel assertions; actual coordinator replacement covered by existing isolated fixture tests, full operator replacement still needs installed acceptance. Fresh CI required. No actual shop data or release. USDM v1.2 hourly retained.
+
 ## Ordinary quote lifecycle prerequisite — 2026-12-01
 Exact PR #22 parent 5becf3f4511f58a6d699f6d3e7c26b0b43e7edf5 against b3924ceeffd55d6217b205013abc8d9a78a83177 passed software 46440594182 (both OS jobs) and Android 46440594189. MainActivity retained a shared helper during owner management, blocking exclusive restoration. Release on pause, reopen on resume, guard calculations without helper and route unresolved restore artifacts to existing recovery. Installed synthetic owner startup asserts exclusive lease availability while quote is paused. Fresh hosted gates required. No restoration action exposed, no production data, no merge. Next confirmed restore UI with exact reviewed ciphertext, owner proof and independent recovery passphrase after lifecycle verification. USDM v1.2, hourly sole writer retained.
 

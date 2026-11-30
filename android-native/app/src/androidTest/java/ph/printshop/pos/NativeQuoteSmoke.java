@@ -499,8 +499,18 @@ public final class NativeQuoteSmoke extends Instrumentation {
             trainingSelect(screen,"Inspect selected backup");
             awaitText(screen,"Selected backup verified. Live data unchanged.","External review failed",60000);
             awaitText(screen,"Restore readiness: preliminary checks passed.","Restore readiness check missing",60000);
-            trainingSelect(screen,"Back to backups");
-            awaitText(screen,"Encrypted local backups","External review return failed");
+            trainingSelect(screen,"Prepare reviewed restore");
+            awaitText(screen,"Confirm reviewed database restoration","Restore confirmation missing");
+            runOnMainChecked(()->{
+                View root=screen.getWindow().getDecorView();
+                View execute=findText(root,"Restore reviewed database");
+                View check=findText(root,"I confirm replacement of the current local database.");
+                require(execute!=null&&!execute.isEnabled()&&check instanceof android.widget.CheckBox,"Restore enabled without consent");
+                check.performClick();require(execute.isEnabled(),"Restore consent not recognized");
+                check.performClick();require(!execute.isEnabled(),"Withdrawn consent did not disable restore");
+            });
+            trainingSelect(screen,"Cancel");
+            awaitText(screen,"Encrypted local backups","Restore cancellation return failed");
         }finally{removeMonitor(importPicker);}
         if(!exported.delete())require(!exported.exists(),"Synthetic external backup cleanup failed");
         trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable after backup");

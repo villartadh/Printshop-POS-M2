@@ -199,12 +199,14 @@ public final class OrdinaryOwnerActivity extends Activity {
                             try{store.checkOrdinaryRestoreReadiness(token,archive,pass);ready=true;}
                             catch(IllegalArgumentException|IllegalStateException blocked){ready=false;}
                             final boolean advisoryReady=ready;
+                            final byte[] reviewedDigest=sha256(archive);
                             post(ticket,()->{
                                 surface();status.setText("Selected backup verified. Live data unchanged.");
                                 text("Schema: "+review.schema+" · Sales: "+review.sales+" · Pending operations: "+review.pendingOperations,16);
                                 text("Current open shifts: "+review.currentOpenShifts+" · Pending operations: "+review.currentPendingOperations,16);
                                 text(advisoryReady?"Restore readiness: preliminary checks passed.":"Restore readiness: blocked by unresolved operations, account security or synchronization history.",16);
                                 text("Read-only advisory result. Exclusive stopped-database checks and explicit consent are still required. No data was replaced.",14);
+                                if(advisoryReady)button("Prepare reviewed restore",()->showRestoreForm(target,reviewedDigest));
                                 button("Back to backups",()->loadBackups(0,""));
                             });
                         }
@@ -218,6 +220,59 @@ public final class OrdinaryOwnerActivity extends Activity {
         });
         button("Cancel",()->{selectedDocument=null;loadBackups(0,"");});
     }
+    private static byte[] sha256(byte[] bytes){
+        try{return java.security.MessageDigest.getInstance("SHA-256").digest(bytes);}
+        catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
+    }
+    private void showRestoreForm(android.net.Uri source,byte[] digest){
+        surface();status.setText("Confirm reviewed database restoration");
+        text("This replaces the current local database with the reviewed backup. A verified encrypted recovery copy is retained first. Keep both passphrases safe. Sign in again after restoration.",16);
+        password=field("Owner password",true);
+        repeat=field("Backup passphrase",true);
+        recovery=field("Recovery passphrase",true);
+        recoveryRepeat=field("Confirm recovery passphrase",true);
+        consent=new CheckBox(this);consent.setSaveEnabled(false);
+        consent.setText("I confirm replacement of the current local database.");root.addView(consent);
+        action=button("Restore reviewed database",()->{
+            if(!foreground||!consent.isChecked()||!action.isEnabled())return;
+            char[] owner=secret(password),sourcePass=secret(repeat),recoveryPass=secret(recovery),again=secret(recoveryRepeat);
+            boolean valid=true;
+            try{
+                CashierSecurity.validatePassword(owner);CashierSecurity.validatePassword(sourcePass);CashierSecurity.validatePassword(recoveryPass);
+                if(!Arrays.equals(recoveryPass,again)||Arrays.equals(owner,recoveryPass)||Arrays.equals(sourcePass,recoveryPass))valid=false;
+            }catch(IllegalArgumentException ex){valid=false;}
+            finally{Arrays.fill(again,(char)0);}
+            if(!valid){
+                Arrays.fill(owner,(char)0);Arrays.fill(sourcePass,(char)0);Arrays.fill(recoveryPass,(char)0);
+                status.setText("Use matching recovery passphrases distinct from owner and backup passphrases.");return;
+            }
+            int ticket=++generation;surface();status.setText("Restoring reviewed database…");
+            worker.execute(()->{
+                byte[] archive=null;boolean success=false;
+                try{
+                    if(!foreground||ticket!=generation)return;
+                    try(java.io.InputStream in=getContentResolver().openInputStream(source)){archive=BackupFileTransfer.read(in);}
+                    if(!java.security.MessageDigest.isEqual(digest,sha256(archive)))throw new IllegalArgumentException("Reviewed file changed");
+                    if(!foreground||ticket!=generation)return;
+                    NativeRestoreCoordinator.restoreOrdinary(getApplicationContext(),"preview-catalog.db",token,owner,archive,sourcePass,recoveryPass,true);
+                    success=true;
+                }catch(java.io.IOException|RuntimeException refused){/* Fail closed; never retry replacement automatically. */}
+                finally{
+                    if(archive!=null)Arrays.fill(archive,(byte)0);
+                    Arrays.fill(owner,(char)0);Arrays.fill(sourcePass,(char)0);Arrays.fill(recoveryPass,(char)0);
+                    revoke();
+                }
+                final boolean restored=success;
+                post(ticket,()->{
+                    surface();status.setText(restored?"Database restored. Encrypted recovery retained. Sign in again.":"Restore not confirmed. Reopen the app to verify current database state.");
+                    button("Return to sign-in",this::loadState);
+                    button("Close",this::finish);
+                });
+            });
+        });
+        action.setEnabled(false);consent.setOnCheckedChangeListener((v,checked)->action.setEnabled(checked));
+        button("Cancel",()->loadBackups(0,""));
+    }
     private void loadBackups(int offset,String notice){
         int ticket=++generation;surface();status.setText("Loading local backups…");
         worker.execute(()->{
@@ -225,7 +280,7 @@ public final class OrdinaryOwnerActivity extends Activity {
                 java.util.List<RecoveryArchive.Entry> entries=store.listOrdinaryBackups(token);
                 post(ticket,()->{
                     surface();status.setText(notice.isEmpty()?"Encrypted local backups":notice);
-                    text("Keep the independent passphrase safe. Export a separate encrypted copy for device loss. No live restore is enabled here.",16);
+                    text("Keep the independent passphrase safe. Export a separate encrypted copy for device loss. Restore requires inspection of an external backup and explicit owner confirmation.",16);
                     button("Create encrypted backup",()->backupForm(null,offset));
                     button("Export encrypted backup",()->chooseDocument(true));
                     button("Inspect external backup",()->chooseDocument(false));
