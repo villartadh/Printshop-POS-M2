@@ -446,6 +446,51 @@ public final class CatalogStore extends SQLiteOpenHelper {
         try{T result=action.run(db);db.setTransactionSuccessful();return result;}
         finally{db.endTransaction();}
     }
+    /** Isolated ordinary owner foundation; not exposed by the preview UI.
+     * Existing populated preview catalogs require an explicit migration, never silent account setup.
+     * Ordinary checkout, restore replacement and automatic recovery remain disabled.
+     */
+    private <T> T ordinaryOwnerTransaction(FixtureAction<T> action){
+        if(fixtureCheckoutWrites)throw new IllegalStateException("Ordinary database required");
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{T result=action.run(db);db.setTransactionSuccessful();return result;}
+        finally{db.endTransaction();}
+    }
+    private static CashierJournal.Principal requireOrdinaryOwner(SQLiteDatabase db,String token){
+        CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+        CashierSecurity.requireOwner(actor.role);return actor;
+    }
+    CashierJournal.Principal bootstrapOrdinaryOwner(String username,char[] password){
+        return ordinaryOwnerTransaction(db->{
+            try(Cursor c=db.rawQuery("SELECT COUNT(*) FROM catalog",null)){
+                if(!c.moveToFirst()||c.getLong(0)!=0)throw new IllegalStateException("Existing catalog requires explicit migration");
+            }
+            NativeBackupSnapshot.requireRestoreReady(db);
+            return CashierJournal.bootstrap(db,username,password,System.currentTimeMillis());
+        });
+    }
+    String signInOrdinaryOwner(String username,char[] password){
+        String token=ordinaryOwnerTransaction(db->{
+            long now=System.currentTimeMillis();
+            String result=CashierJournal.signIn(db,username,password,now);
+            if(result!=null){
+                CashierJournal.Principal principal=CashierJournal.requireSession(db,result,now);
+                if(principal.role!=CashierSecurity.Role.OWNER){CashierJournal.signOut(db,result,now);return null;}
+            }
+            return result;
+        });
+        if(token==null)throw new IllegalStateException("Sign in denied");
+        return token;
+    }
+    void signOutOrdinaryOwner(String token){
+        ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);CashierJournal.signOut(db,token,System.currentTimeMillis());return null;});
+    }
+    byte[] encryptedOrdinaryBackup(String token,char[] password){
+        return ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);return NativeBackupSnapshot.create(db,backupContext.getCacheDir(),password);});
+    }
+    NativeBackupSnapshot.Review reviewEncryptedOrdinaryBackup(String token,byte[] archive,char[] password){
+        return ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);return NativeBackupSnapshot.review(db,backupContext.getCacheDir(),archive,password);});
+    }
     byte[] encryptedFixtureBackup(String token,char[] password){
         return fixtureTransaction(db->{requireFixtureOwner(db,token);return NativeBackupSnapshot.create(db,backupContext.getCacheDir(),password);});
     }

@@ -1718,6 +1718,21 @@ public final class NativeQuoteSmoke extends Instrumentation {
             try(CatalogStore reopened=new CatalogStore(context,filename)){
                 require(reopened.getReadableDatabase().getVersion()==25,"Ordinary database reopen after lifecycle exclusion");
                 rejectStock(()->reopened.bootstrapDemoFixtureOwner("ordinary-owner","Synthetic-Ordinary-Owner-01".toCharArray()));
+                char[] password="Synthetic-Ordinary-Owner-01".toCharArray();
+                char[] archivePassword="Synthetic-Ordinary-Archive-02".toCharArray();
+                reopened.bootstrapOrdinaryOwner("ordinary-owner",password);
+                rejectStock(()->reopened.bootstrapOrdinaryOwner("another-owner",password));
+                rejectStock(()->reopened.create(CatalogEntry.Kind.SERVICE,"Unauthenticated service","page","1.00"));
+                rejectStock(()->reopened.signInOrdinaryOwner("ordinary-owner","wrong-password".toCharArray()));
+                String token=reopened.signInOrdinaryOwner("ordinary-owner",password);
+                rejectStock(()->reopened.encryptedFixtureBackup(token,archivePassword));
+                byte[] archive=reopened.encryptedOrdinaryBackup(token,archivePassword);
+                require(reopened.reviewEncryptedOrdinaryBackup(token,archive,archivePassword).schema==25,"Ordinary authenticated backup review");
+                reopened.signOutOrdinaryOwner(token);
+                rejectStock(()->reopened.reviewEncryptedOrdinaryBackup(token,archive,archivePassword));
+                java.util.Arrays.fill(archive,(byte)0);
+                java.util.Arrays.fill(password,'\0');
+                java.util.Arrays.fill(archivePassword,'\0');
             }
         }finally{
             for(String suffix:suffixes)java.nio.file.Files.deleteIfExists(path.resolveSibling(path.getFileName()+suffix));
