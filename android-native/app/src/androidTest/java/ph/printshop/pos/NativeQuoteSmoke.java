@@ -141,6 +141,21 @@ public final class NativeQuoteSmoke extends Instrumentation {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return startActivitySync(intent);
     }
+    /** CompoundButton toggles its checked state even when View.performClick reports
+     * no OnClickListener. Assert the actual checkbox and dependent action state. */
+    private void toggleRecoveryConsent(Activity activity,String label,boolean expected){
+        runOnMainChecked(()->{
+            View root=activity.getWindow().getDecorView();
+            View view=findText(root,label);
+            require(view instanceof android.widget.CheckBox&&view.isEnabled(),"Recovery consent checkbox missing or disabled");
+            android.widget.CheckBox checkbox=(android.widget.CheckBox)view;
+            require(checkbox.isChecked()!=expected,"Unexpected initial recovery consent state");
+            checkbox.performClick();
+            require(checkbox.isChecked()==expected,"Recovery consent did not toggle");
+            View action=findText(root,"Verify and recover");
+            require(action!=null&&action.isEnabled()==expected,"Recovery action did not reflect consent");
+        });
+    }
     /** The hosted installed app is disposable; use its actual synthetic preview catalog. */
     private void verifyOrdinaryRecoveryScreen()throws java.io.IOException{
         android.content.Context context=getTargetContext();
@@ -161,10 +176,10 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 require(!findText(root,"Verify and recover").isEnabled(),"Recovery enabled without consent");
             });
             try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){lease.requireExclusive(live);}
-            trainingSelect(blocked,consent);trainingSelect(blocked,consent);
+            toggleRecoveryConsent(blocked,consent,true);toggleRecoveryConsent(blocked,consent,false);
             runOnMainChecked(()->require(!findText(blocked.getWindow().getDecorView(),"Verify and recover").isEnabled(),"Withdrawn consent enabled recovery"));
             require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(orphan),new byte[]{1,2,3}),"Unconfirmed recovery changed artifacts");
-            trainingSelect(blocked,consent);trainingSelect(blocked,"Verify and recover");
+            toggleRecoveryConsent(blocked,consent,true);trainingSelect(blocked,"Verify and recover");
             awaitText(blocked,"Recovery could not be verified. Catalog remains locked. Close the app and contact support before modifying recovery files.","Damaged recovery not refused");
             require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(orphan),new byte[]{1,2,3}),"Damaged artifacts were changed");
             runOnMainChecked(()->{
@@ -182,7 +197,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 java.nio.file.Files.move(marker,intent,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             }
             current=launchRecoveryMain();final Activity recovering=current;
-            trainingSelect(recovering,consent);trainingSelect(recovering,"Verify and recover");
+            toggleRecoveryConsent(recovering,consent,true);trainingSelect(recovering,"Verify and recover");
             awaitText(recovering,"Original catalog preserved. Interrupted staging cleared.","Verified recovery did not complete");
             require(!RestoreJournal.hasArtifacts(live)&&java.util.Arrays.equals(original,java.nio.file.Files.readAllBytes(live)),"Recovery altered original preview bytes");
             runOnMainChecked(()->require(findText(recovering.getWindow().getDecorView(),"Reopen catalog").isEnabled(),"Reopen not offered"));

@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Installed recovery checkbox regression repair — 2026-11-30
+Exact PR #22 head `25bc1f50249882a634a3113b3c4e2925a1310a24` against `b3924ceeffd55d6217b205013abc8d9a78a83177`: software 46360856123 Windows/Linux passed; Android 46360856163 job 141655450689 build/lint passed, installed smoke failed at NativeQuoteSmoke:164 on generic trainingSelect assertion for the recovery confirmation checkbox. CompoundButton toggles checked state even when performClick returns false without an OnClickListener; use checkbox-specific actual click and assert both checked state and dependent recovery button enablement for grant/withdraw/regrant. No app behavior or required acceptance gate changed. Fresh exact hosted CI required; next ordinary owner setup/sign-in after recovery screen passes. Draft/hourly sole writer and protected refs unchanged.
+
 ## Installed ordinary recovery screen acceptance — 2026-11-30
 Exact PR #22 parent `3f8a318034f031bb9cd593bcd276ec6016134952` against `b3924ceeffd55d6217b205013abc8d9a78a83177` passed software 46356088091 Windows/Linux and Android 46356088080 (all three jobs). Replace modal consent with explicit non-saved checkbox; withdrawal disables recovery and failure requires fresh consent. Extend installed smoke at end of suite on disposable preview database: startup block and exclusive lease, consent withdrawal, malformed artifact refusal/preservation, verified intent cleanup preserving exact original bytes, reopen offered and clean launch. New evidence marker; fresh hosted gates required, no local SDK or physical-device claim. Next verify exact CI then ordinary owner setup/sign-in UI. Draft/hourly sole writer/protected refs unchanged.
 
