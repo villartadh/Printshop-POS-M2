@@ -7,13 +7,23 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.Arrays;
 
-/** Synthetic fixture restore only. No operator screen calls this coordinator.
+/** Explicit scoped restore. Ordinary entry is not exposed by any operator screen.
  * One exclusive lifecycle lease spans proof, recovery, validation, replacement and reopen. */
 final class NativeRestoreCoordinator {
     private NativeRestoreCoordinator(){}
     private static Path path(Context context,String fixture){
         StockMath.validateRequestId(fixture);
         return context.getDatabasePath("checkout-fixture-"+fixture+".db").toPath();
+    }
+    /** Only the ordinary preview database and explicitly named isolated acceptance databases. */
+    static Path ordinaryPath(Context context,String filename){
+        if(!"preview-catalog.db".equals(filename)){
+            if(filename==null||!filename.startsWith("ordinary-restore-")||!filename.endsWith(".db"))
+                throw new IllegalArgumentException("Ordinary database required");
+            String id=filename.substring("ordinary-restore-".length(),filename.length()-3);
+            StockMath.validateRequestId(id);
+        }
+        return context.getDatabasePath(filename).toPath();
     }
     static boolean hasArtifacts(Path live){
         return RestoreJournal.hasArtifacts(live);
@@ -29,13 +39,22 @@ final class NativeRestoreCoordinator {
     }
     static Path restoreFixture(Context context,String fixture,String ownerToken,char[] ownerPassword,
                                byte[] archive,char[] archivePassword,char[] recoveryPassword)throws IOException{
-        Path live=path(context,fixture);
+        return restoreScoped(context,path(context,fixture),fixture,null,ownerToken,ownerPassword,archive,archivePassword,recoveryPassword);
+    }
+    static Path restoreOrdinary(Context context,String filename,String ownerToken,char[] ownerPassword,
+                               byte[] archive,char[] archivePassword,char[] recoveryPassword,boolean confirmed)throws IOException{
+        if(!confirmed)throw new IllegalArgumentException("Explicit restore confirmation required");
+        return restoreScoped(context,ordinaryPath(context,filename),null,filename,ownerToken,ownerPassword,archive,archivePassword,recoveryPassword);
+    }
+    private static Path restoreScoped(Context context,Path live,String fixture,String ordinary,String ownerToken,char[] ownerPassword,
+                               byte[] archive,char[] archivePassword,char[] recoveryPassword)throws IOException{
         // Freeze input against concurrent caller mutation, bounded before copying.
         if(archive==null||archive.length==0||archive.length>BackupFileTransfer.MAX_ARCHIVE)
             throw new IllegalArgumentException("Invalid restore archive");
         byte[] frozen=archive.clone();
         try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
-            Path recovery=NativePreRestoreRecovery.create(context,fixture,lease,ownerToken,ownerPassword,recoveryPassword);
+            Path recovery=ordinary==null?NativePreRestoreRecovery.create(context,fixture,lease,ownerToken,ownerPassword,recoveryPassword):
+                NativePreRestoreRecovery.createOrdinary(context,ordinary,lease,ownerToken,ownerPassword,recoveryPassword);
             try(SQLiteDatabase db=SQLiteDatabase.openDatabase(live.toString(),null,SQLiteDatabase.OPEN_READWRITE)){
                 db.beginTransaction();
                 try{

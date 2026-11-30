@@ -109,7 +109,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase = "native cashier training UI"; verifyCashierTrainingScreen(screen);
             phase = "native receipt PDF"; verifyReceiptPdf();
             phase = "native encrypted backup snapshot"; verifyNativeBackupSnapshot();
-            phase = "native database lifecycle fence"; verifyDatabaseLifecycleFence(); verifyOrdinaryDatabaseLifecycleFence(); verifyOrdinaryOwnerMigration();
+            phase = "native database lifecycle fence"; verifyDatabaseLifecycleFence(); verifyOrdinaryDatabaseLifecycleFence(); verifyOrdinaryOwnerMigration(); verifyOrdinaryRestoration();
             phase = "native pre-restore recovery"; verifyPreRestoreRecovery();
             phase = "native SQLite fixture restoration"; verifyNativeRestoreCoordinator();
             phase = "native synchronization outbox"; NativeSyncOutboxSmoke.verify();
@@ -1802,6 +1802,52 @@ public final class NativeQuoteSmoke extends Instrumentation {
             rejectStock(()->store.editAuthorizedOrdinaryCatalog(token,serviceId,edited.revision,"Revoked","page","3.00"));
         }finally{
             java.util.Arrays.fill(password,'\0');java.util.Arrays.fill(recoveryPassword,'\0');
+            if(recovery!=null){java.nio.file.Files.deleteIfExists(recovery);java.nio.file.Files.deleteIfExists(recovery.getParent());}
+            context.deleteDatabase(filename);
+        }
+    }
+
+    private void verifyOrdinaryRestoration() throws java.io.IOException{
+        android.content.Context context=getTargetContext();
+        String filename="ordinary-restore-"+stockId()+".db";
+        java.nio.file.Path live=context.getDatabasePath(filename).toPath(),recovery=null;
+        char[] owner="Synthetic-Restore-Owner-01".toCharArray(),archivePassword="Synthetic-Restore-Archive-02".toCharArray(),
+            recoveryPassword="Synthetic-Restore-Recovery-03".toCharArray();
+        byte[] archive=null;
+        try{
+            String token,id;
+            try(CatalogStore store=new CatalogStore(context,filename)){
+                store.bootstrapOrdinaryOwner("restore-owner",owner);
+                token=store.signInOrdinaryOwner("restore-owner",owner);
+                CatalogEntry service=store.createAuthorizedOrdinaryCatalog(token,CatalogEntry.Kind.SERVICE,"Original service","page","2.50");
+                id=service.id;
+                archive=store.encryptedOrdinaryBackup(token,archivePassword);
+                store.editAuthorizedOrdinaryCatalog(token,id,1,"Changed service","page","3.00");
+                try{
+                    NativeRestoreCoordinator.restoreOrdinary(context,filename,token,owner,archive,archivePassword,recoveryPassword,true);
+                    throw new AssertionError("Restore allowed while catalog open");
+                }catch(java.io.IOException expected){}
+                require(store.get(id).centavos==300,"Refused restore changed catalog");
+            }
+            try{
+                NativeRestoreCoordinator.restoreOrdinary(context,filename,token,owner,archive,archivePassword,recoveryPassword,false);
+                throw new AssertionError("Restore accepted without consent");
+            }catch(IllegalArgumentException expected){}
+            recovery=NativeRestoreCoordinator.restoreOrdinary(context,filename,token,owner,archive,archivePassword,recoveryPassword,true);
+            require(java.nio.file.Files.isRegularFile(recovery)&&!NativeRestoreCoordinator.hasArtifacts(live),"Ordinary restore recovery missing or journal remained");
+            try(CatalogStore reopened=new CatalogStore(context,filename)){
+                require(reopened.get(id).centavos==250&&reopened.get(id).revision==1,"Ordinary restoration did not restore original");
+                rejectStock(()->reopened.editAuthorizedOrdinaryCatalog(token,id,1,"Stale session","page","2.50"));
+                String fresh=reopened.signInOrdinaryOwner("restore-owner",owner);
+                byte[] saved=RecoveryArchive.read(recovery.getParent(),recovery.getFileName().toString());
+                try{
+                    require(reopened.reviewEncryptedOrdinaryBackup(fresh,saved,recoveryPassword).schema==25,"Ordinary recovery verification");
+                }finally{java.util.Arrays.fill(saved,(byte)0);}
+                reopened.signOutOrdinaryOwner(fresh);
+            }
+        }finally{
+            if(archive!=null)java.util.Arrays.fill(archive,(byte)0);
+            java.util.Arrays.fill(owner,'\0');java.util.Arrays.fill(archivePassword,'\0');java.util.Arrays.fill(recoveryPassword,'\0');
             if(recovery!=null){java.nio.file.Files.deleteIfExists(recovery);java.nio.file.Files.deleteIfExists(recovery.getParent());}
             context.deleteDatabase(filename);
         }
