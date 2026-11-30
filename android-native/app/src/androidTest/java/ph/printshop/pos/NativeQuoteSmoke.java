@@ -445,11 +445,11 @@ public final class NativeQuoteSmoke extends Instrumentation {
         ownerInput(screen,"Backup passphrase","Synthetic-Backup-UI-01");
         ownerInput(screen,"Confirm backup passphrase","Synthetic-Backup-UI-01");
         trainingSelect(screen,"Save encrypted backup");
-        awaitText(screen,"Encrypted backup saved and verified.","Backup retention failed");
+        awaitBackupOutcome(screen,"Encrypted backup saved and verified.","Backup retention failed");
         trainingSelect(screen,"Review saved backup");
         ownerInput(screen,"Backup passphrase","Synthetic-Backup-UI-01");
         trainingSelect(screen,"Inspect encrypted backup");
-        awaitText(screen,"Encrypted backup verified. Live data unchanged.","Backup review failed");
+        awaitBackupOutcome(screen,"Encrypted backup verified. Live data unchanged.","Backup review failed");
         trainingSelect(screen,"Back to backups");
         awaitText(screen,"Encrypted local backups","Backup list unavailable after review");
         java.io.File exported=new java.io.File(getTargetContext().getCacheDir(),"ordinary-owner-ui-export.psbak");
@@ -3967,6 +3967,26 @@ public final class NativeQuoteSmoke extends Instrumentation {
     }
     private static void require(boolean ok, String description) {
         if (!ok) throw new AssertionError(description);
+    }
+    // Crypto, SQLite snapshot/review and durable fsync run on a background worker.
+    // Match the existing bounded 60-second encrypted workflow budget; distinguish
+    // a reported operation failure from an emulator scheduling timeout.
+    private void awaitBackupOutcome(Activity activity,String expected,String failure){
+        long deadline=android.os.SystemClock.elapsedRealtime()+60000;
+        java.util.concurrent.atomic.AtomicBoolean success=new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean refused=new java.util.concurrent.atomic.AtomicBoolean();
+        do{
+            waitForIdleSync();
+            runOnMainChecked(()->{
+                View root=activity.getWindow().getDecorView();
+                success.set(hasText(root,expected));
+                refused.set(hasText(root,"Backup could not be confirmed. Check passphrase or reload the list before retrying."));
+            });
+            require(!refused.get(),failure+": operation reported failure");
+            if(success.get())return;
+            android.os.SystemClock.sleep(50);
+        }while(android.os.SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError(failure+": timed out waiting for "+expected);
     }
     private void awaitText(Activity activity,String expected,String failure){
         awaitText(activity,expected,failure,10000);
