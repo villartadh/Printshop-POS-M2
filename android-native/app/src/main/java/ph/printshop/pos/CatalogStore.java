@@ -469,6 +469,30 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return CashierJournal.bootstrap(db,username,password,System.currentTimeMillis());
         });
     }
+    /** Explicit local setup for a populated, previously unauthenticated catalog.
+     * Retain encrypted pre-setup recovery before committing the owner account.
+     * This is not a live restore or a UI entry point.
+     */
+    java.nio.file.Path migrateOrdinaryOwner(String username,char[] password,char[] recoveryPassword,boolean confirmed){
+        if(!confirmed)throw new IllegalArgumentException("Explicit catalog migration confirmation required");
+        CashierSecurity.username(username);
+        CashierSecurity.validatePassword(password);
+        CashierSecurity.validatePassword(recoveryPassword);
+        if(java.util.Arrays.equals(password,recoveryPassword))throw new IllegalArgumentException("Use an independent recovery passphrase");
+        return ordinaryOwnerTransaction(db->{
+            if(CashierJournal.initialized(db))throw new IllegalStateException("Owner setup already completed");
+            NativeBackupSnapshot.requireRestoreReady(db);
+            byte[] archive=NativeBackupSnapshot.create(db,backupContext.getCacheDir(),recoveryPassword);
+            try{
+                NativeBackupSnapshot.review(db,backupContext.getCacheDir(),archive,recoveryPassword);
+                java.nio.file.Path directory=RecoveryArchive.ordinaryDirectory(backupContext.getFilesDir().toPath(),databasePath);
+                java.nio.file.Path recovery=RecoveryArchive.persist(directory,archive,SCHEMA_VERSION,recoveryPassword);
+                CashierJournal.bootstrap(db,username,password,System.currentTimeMillis());
+                return recovery;
+            }catch(java.io.IOException ex){throw new IllegalStateException("Unable to retain pre-setup recovery",ex);}
+            finally{java.util.Arrays.fill(archive,(byte)0);}
+        });
+    }
     String signInOrdinaryOwner(String username,char[] password){
         String token=ordinaryOwnerTransaction(db->{
             long now=System.currentTimeMillis();

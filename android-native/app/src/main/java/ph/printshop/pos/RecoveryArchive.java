@@ -32,6 +32,17 @@ final class RecoveryArchive {
             throw new IOException("Unsafe recovery directory");
         return scoped;
     }
+    static Path ordinaryDirectory(Path files,Path database)throws IOException{
+        Path root=files.resolve("native-ordinary-recovery");
+        Files.createDirectories(root);
+        if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS))throw new IOException("Unsafe ordinary recovery root");
+        try(FileChannel parent=FileChannel.open(files,StandardOpenOption.READ)){parent.force(true);}
+        String identity=UUID.nameUUIDFromBytes(database.toAbsolutePath().normalize().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        Path scoped=root.resolve(identity);
+        if(Files.exists(scoped,LinkOption.NOFOLLOW_LINKS)&&!Files.isDirectory(scoped,LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Unsafe ordinary recovery directory");
+        return scoped;
+    }
     static final class Entry{
         final String name;final long modified;
         Entry(String name,long modified){this.name=name;this.modified=modified;}

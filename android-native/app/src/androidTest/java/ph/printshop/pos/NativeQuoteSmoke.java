@@ -109,7 +109,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase = "native cashier training UI"; verifyCashierTrainingScreen(screen);
             phase = "native receipt PDF"; verifyReceiptPdf();
             phase = "native encrypted backup snapshot"; verifyNativeBackupSnapshot();
-            phase = "native database lifecycle fence"; verifyDatabaseLifecycleFence(); verifyOrdinaryDatabaseLifecycleFence();
+            phase = "native database lifecycle fence"; verifyDatabaseLifecycleFence(); verifyOrdinaryDatabaseLifecycleFence(); verifyOrdinaryOwnerMigration();
             phase = "native pre-restore recovery"; verifyPreRestoreRecovery();
             phase = "native SQLite fixture restoration"; verifyNativeRestoreCoordinator();
             phase = "native synchronization outbox"; NativeSyncOutboxSmoke.verify();
@@ -1736,6 +1736,48 @@ public final class NativeQuoteSmoke extends Instrumentation {
             }
         }finally{
             for(String suffix:suffixes)java.nio.file.Files.deleteIfExists(path.resolveSibling(path.getFileName()+suffix));
+            context.deleteDatabase(filename);
+        }
+    }
+
+    private void verifyOrdinaryOwnerMigration() throws java.io.IOException{
+        android.content.Context context=getTargetContext();
+        String filename="ordinary-migration-"+stockId()+".db";
+        java.nio.file.Path live=context.getDatabasePath(filename).toPath(),recovery=null;
+        char[] password="Synthetic-Migration-Owner-01".toCharArray();
+        char[] recoveryPassword="Synthetic-Migration-Recovery-02".toCharArray();
+        try(CatalogStore store=new CatalogStore(context,filename)){
+            CatalogEntry paper=store.create(CatalogEntry.Kind.MATERIAL,"Synthetic migration paper","sheet","1.25");
+            store.moveStock(stockId(),paper.id,1,0,1500,"Synthetic receipt");
+            rejectStock(()->store.bootstrapOrdinaryOwner("migration-owner",password));
+            rejectStock(()->store.migrateOrdinaryOwner("migration-owner",password,recoveryPassword,false));
+            rejectStock(()->store.migrateOrdinaryOwner("migration-owner",password,password,true));
+            require(!CashierJournal.initialized(store.getReadableDatabase()),"Refused migration initialized owner");
+            recovery=store.migrateOrdinaryOwner("migration-owner",password,recoveryPassword,true);
+            require(java.nio.file.Files.isRegularFile(recovery),"Missing pre-setup encrypted recovery");
+            require(store.get(paper.id).centavos==125&&store.stockBalance(paper.id).quantity==1500,"Migration changed catalog or stock");
+            rejectStock(()->store.migrateOrdinaryOwner("another-owner",password,recoveryPassword,true));
+            String token=store.signInOrdinaryOwner("migration-owner",password);
+            byte[] archived=RecoveryArchive.read(recovery.getParent(),recovery.getFileName().toString());
+            try{
+                require(store.reviewEncryptedOrdinaryBackup(token,archived,recoveryPassword).schema==25,"Recovery archive review refused");
+                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archived,25,recoveryPassword)){
+                    java.io.File copy=java.io.File.createTempFile("migration-proof-",".db",context.getCacheDir());
+                    try{
+                        java.nio.file.Files.write(copy.toPath(),decoded.snapshot);
+                        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(copy.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)){
+                            require(!CashierJournal.initialized(db),"Pre-setup archive contains owner");
+                            try(android.database.Cursor row=db.rawQuery("SELECT after_quantity FROM stock_movements WHERE material_id=?",new String[]{paper.id})){
+                                require(row.moveToFirst()&&row.getLong(0)==1500&&!row.moveToNext(),"Pre-setup stock proof differs");
+                            }
+                        }
+                    }finally{android.database.sqlite.SQLiteDatabase.deleteDatabase(copy);}
+                }
+            }finally{java.util.Arrays.fill(archived,(byte)0);}
+            store.signOutOrdinaryOwner(token);
+        }finally{
+            java.util.Arrays.fill(password,'\0');java.util.Arrays.fill(recoveryPassword,'\0');
+            if(recovery!=null){java.nio.file.Files.deleteIfExists(recovery);java.nio.file.Files.deleteIfExists(recovery.getParent());}
             context.deleteDatabase(filename);
         }
     }
