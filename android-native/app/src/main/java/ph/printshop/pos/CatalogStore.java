@@ -1408,6 +1408,13 @@ public final class CatalogStore extends SQLiteOpenHelper {
         final StockRequest pending;
         InventoryItem(CatalogEntry m,StockMath.Balance b,StockRequest p){material=m;balance=b;pending=p;}
     }
+    InventoryItem authorizedOrdinaryInventoryItem(String token,String id){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);CatalogEntry item=read(db,id);
+            if(item.kind!=CatalogEntry.Kind.MATERIAL||item.archived)throw new IllegalStateException("Active material required");
+            return new InventoryItem(item,stockBalance(db,id),pendingStock(db,id));
+        });
+    }
     List<InventoryItem> authorizedFixtureInventory(String token){
         return fixtureTransaction(db->{
             requireFixtureOwner(db,token);

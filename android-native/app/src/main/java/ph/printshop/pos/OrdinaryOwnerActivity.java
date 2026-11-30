@@ -166,6 +166,7 @@ public final class OrdinaryOwnerActivity extends Activity {
         for(CatalogEntry item:page.entries){
             text(item.name+" · "+item.unit+" · "+QuoteMath.display(item.centavos),16);
             if(!archived)button("Edit "+item.name,()->showCatalogEditor(kind,item,offset));
+            if(!archived&&kind==CatalogEntry.Kind.MATERIAL)button("Stock "+item.name,()->loadStock(item.id,offset,""));
             button((archived?"Restore ":"Archive ")+item.name,()->confirmArchive(kind,item,offset));
         }
         if(offset>0)button("Previous page",()->loadCatalog(kind,archived,offset-TrainingForms.PAGE_SIZE,""));
@@ -214,6 +215,68 @@ public final class OrdinaryOwnerActivity extends Activity {
                 // No automatic replay on an ambiguous write; reload the authenticated catalog.
                 post(ticket,()->{surface();status.setText("Change could not be confirmed. Reload the catalog before retrying.");
                     button("Reload catalog",()->loadCatalog(kind,archived,0,""));
+                    button("Owner menu",this::showSignedIn);});
+            }
+        });
+    }
+    private void loadStock(String id,int offset,String notice){
+        int ticket=++generation;surface();status.setText("Loading protected inventory…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.InventoryItem item=store.authorizedOrdinaryInventoryItem(token,id);
+                post(ticket,()->showStock(item,offset,notice));
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void showStock(CatalogStore.InventoryItem item,int offset,String notice){
+        surface();status.setText(notice.isEmpty()?"Material stock":notice);
+        text(item.material.name,20);
+        text("On hand: "+StockMath.display(item.balance.quantity)+" "+item.material.unit,18);
+        if(item.pending!=null){
+            CatalogStore.StockRequest request=item.pending;
+            text("Pending movement: "+StockMath.display(request.delta)+" "+item.material.unit,16);
+            text("Reason: "+request.reason,16);
+            text("Review the pending adjustment. Stock is unchanged until confirmed.",16);
+            button("Apply stock adjustment",()->stockAction(item.material.id,offset,
+                store->store.applyAuthorizedOrdinaryStock(token,request.id),"Stock adjustment applied."));
+            button("Cancel pending adjustment",()->stockAction(item.material.id,offset,
+                store->store.cancelAuthorizedOrdinaryStock(token,request.id),"Stock adjustment cancelled."));
+        }else{
+            button("Receive stock",()->showStockInput(item,offset,true));
+            button("Remove stock",()->showStockInput(item,offset,false));
+        }
+        button("Back to materials",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,offset,""));
+    }
+    private void showStockInput(CatalogStore.InventoryItem item,int offset,boolean receive){
+        surface();status.setText(receive?"Receive stock":"Remove stock");
+        text(item.material.name+" · "+item.material.unit,16);
+        text("Current stock: "+StockMath.display(item.balance.quantity),16);
+        EditText amount=catalogField("Stock quantity","",13,true);
+        EditText reason=catalogField("Movement reason","",160,false);
+        String request=java.util.UUID.randomUUID().toString();
+        button("Review stock adjustment",()->{
+            final long delta;final String note;
+            try{
+                long qty=StockMath.parse(amount.getText().toString());
+                delta=receive?qty:-qty;StockMath.apply(item.balance.quantity,delta);
+                note=StockMath.reason(reason.getText().toString());
+            }catch(IllegalArgumentException ex){status.setText("Enter a valid quantity and reason. Stock cannot become negative.");return;}
+            stockAction(item.material.id,offset,store->store.stageAuthorizedOrdinaryStock(token,request,item.material.id,
+                item.material.revision,item.balance.revision,delta,note),"Stock adjustment awaiting confirmation.");
+        });
+        button("Cancel",()->loadStock(item.material.id,offset,""));
+    }
+    private void stockAction(String id,int offset,CatalogMutation mutation,String notice){
+        int ticket=++generation;surface();status.setText("Saving protected inventory…");
+        worker.execute(()->{
+            if(!foreground||ticket!=generation)return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                mutation.run(store);
+                CatalogStore.InventoryItem item=store.authorizedOrdinaryInventoryItem(token,id);
+                post(ticket,()->showStock(item,offset,notice));
+            }catch(RuntimeException ex){
+                post(ticket,()->{surface();status.setText("Stock change could not be confirmed. Reload and review before retrying.");
+                    button("Reload stock",()->loadStock(id,offset,""));
                     button("Owner menu",this::showSignedIn);});
             }
         });

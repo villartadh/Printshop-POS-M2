@@ -350,6 +350,37 @@ public final class NativeQuoteSmoke extends Instrumentation {
             for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner material"))found=item;
             require(found!=null&&found.kind==CatalogEntry.Kind.MATERIAL&&found.centavos==75,"Owner material data mismatch");
         }
+        trainingSelect(screen,"Stock AAA Synthetic owner material");
+        awaitText(screen,"On hand: 0 sheet","Initial stock missing");
+        trainingSelect(screen,"Receive stock");
+        ownerInput(screen,"Stock quantity","2.125");ownerInput(screen,"Movement reason","Synthetic owner receipt");
+        trainingSelect(screen,"Review stock adjustment");
+        awaitText(screen,"Stock adjustment awaiting confirmation.","Stage failed");
+        awaitText(screen,"On hand: 0 sheet","Stage changed stock before consent");
+        trainingSelect(screen,"Back to materials");
+        awaitText(screen,"Material catalog · Active","Return to materials failed");
+        trainingSelect(screen,"Stock AAA Synthetic owner material");
+        awaitText(screen,"Pending movement: 2.125 sheet","Pending movement not recovered");
+        trainingSelect(screen,"Apply stock adjustment");
+        awaitText(screen,"Stock adjustment applied.","Stock application failed");
+        awaitText(screen,"On hand: 2.125 sheet","Applied stock mismatch");
+        trainingSelect(screen,"Remove stock");
+        ownerInput(screen,"Stock quantity","3");ownerInput(screen,"Movement reason","Synthetic excessive removal");
+        trainingSelect(screen,"Review stock adjustment");
+        awaitText(screen,"Enter a valid quantity and reason. Stock cannot become negative.","Excessive removal accepted");
+        ownerInput(screen,"Stock quantity","0.125");
+        trainingSelect(screen,"Review stock adjustment");
+        awaitText(screen,"Stock adjustment awaiting confirmation.","Removal stage failed");
+        trainingSelect(screen,"Cancel pending adjustment");
+        awaitText(screen,"Stock adjustment cancelled.","Stock cancellation failed");
+        awaitText(screen,"On hand: 2.125 sheet","Cancelled movement changed stock");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry found=null;
+            for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner material"))found=item;
+            require(found!=null&&store.stockBalance(found.id).quantity==2125&&store.stockBalance(found.id).revision==1&&store.pendingStock(found.id)==null,"Durable owner stock mismatch");
+        }
+        trainingSelect(screen,"Back to materials");
+        awaitText(screen,"Material catalog · Active","Back after stock failed");
         trainingSelect(screen,"Owner menu");
         awaitText(screen,"Owner signed in.","Owner menu unavailable after material create");
     }
