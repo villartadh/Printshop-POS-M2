@@ -174,8 +174,8 @@ public final class OrdinaryOwnerActivity extends Activity {
             boolean valid=true;
             try{CashierSecurity.validatePassword(pass);if(name==null&&!Arrays.equals(pass,confirmation))valid=false;}
             catch(IllegalArgumentException ex){valid=false;}
-            finally{Arrays.fill(confirmation,'\\0');}
-            if(!valid){Arrays.fill(pass,'\\0');status.setText("Check passphrase length and confirmation.");return;}
+            finally{Arrays.fill(confirmation,'\0');}
+            if(!valid){Arrays.fill(pass,'\0');status.setText("Check passphrase length and confirmation.");return;}
             int ticket=++generation;surface();status.setText("Verifying encrypted backup…");
             worker.execute(()->{
                 try{
@@ -202,7 +202,7 @@ public final class OrdinaryOwnerActivity extends Activity {
                     surface();status.setText("Backup could not be confirmed. Check passphrase or reload the list before retrying.");
                     button("Back to backups",()->loadBackups(offset,""));
                 });}
-                finally{Arrays.fill(pass,'\\0');}
+                finally{Arrays.fill(pass,'\0');}
             });
         });
         button("Cancel",()->loadBackups(offset,""));

@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Backup passphrase compile repair — 2026-11-30
+Exact PR #22 head `7c04b02bdd0355cd832e204ed366aca6830562d2` against `b3924ceeffd55d6217b205013abc8d9a78a83177`: software 46408762706 Windows/Linux success; Android 46408762673 job 141813850648 failed Build and lint native preview, javac unclosed character literals at lines 177, 178, 205. Correct exactly three overescaped NUL character literals; retain all passphrase erasure, tests, and gates. Fresh exact CI required, then external encrypted export and restore review. No production, merge, checkout activation; draft and hourly retained.
+
 ## Authenticated private backup creation and review — 2026-11-30
 Exact parent `8c7c796c8922a68a65b56fa9596a09dafc5b5414` against `b3924ceeffd55d6217b205013abc8d9a78a83177` passed software 46394685709 Windows/Linux and Android 46394685753. Add foreground owner-only private encrypted backup listing, creation and read-only inspection using authenticated transactional snapshot and durable verified recovery archive. Explicit matching passphrase, worker lifecycle fence, no automatic retry, no live restore or off-device export claimed. Installed synthetic smoke covers mismatch, create and inspect. Fresh CI required; next safe off-device encrypted export and restore review, then cashier scope. Draft/hourly retained; no production changes.
 
