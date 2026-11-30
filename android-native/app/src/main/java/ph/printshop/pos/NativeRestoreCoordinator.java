@@ -88,6 +88,16 @@ final class NativeRestoreCoordinator {
             }
         }finally{Arrays.fill(frozen,(byte)0);}
     }
+    /** Explicit rollback-only crash recovery of a previously journaled ordinary restore.
+     * Does not authorize a new restore, log in an operator, or promote a candidate.
+     */
+    static void rollbackInterruptedOrdinary(Context context,String filename,boolean confirmed)throws IOException{
+        if(!confirmed)throw new IllegalArgumentException("Explicit rollback confirmation required");
+        Path live=ordinaryPath(context,filename);
+        try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
+            if(hasArtifacts(live))new RestoreJournal(live,lease).recoverVerifiedOrdinary();
+        }
+    }
     /** Rollback-only recovery, not a way to bypass owner proof for a new restore. */
     static void rollbackInterruptedFixture(Context context,String fixture)throws IOException{
         Path live=path(context,fixture);

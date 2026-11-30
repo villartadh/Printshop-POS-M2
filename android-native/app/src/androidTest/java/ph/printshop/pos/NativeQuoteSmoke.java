@@ -1843,8 +1843,49 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 try{
                     require(reopened.reviewEncryptedOrdinaryBackup(fresh,saved,recoveryPassword).schema==25,"Ordinary recovery verification");
                 }finally{java.util.Arrays.fill(saved,(byte)0);}
+                reopened.editAuthorizedOrdinaryCatalog(fresh,id,1,"Pre-interruption service","page","4.00");
                 reopened.signOutOrdinaryOwner(fresh);
             }
+            // Simulate process loss after journaled replacement but before acceptance.
+            java.nio.file.Path marker=live.resolveSibling(live.getFileName()+".restore-pending");
+            try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
+                try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(live.toString(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                    NativeRestoreCoordinator.checkpoint(db);
+                }
+                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,25,archivePassword)){
+                    RestoreJournal journal=new RestoreJournal(live,lease);
+                    journal.prepare(decoded.snapshot);journal.replace();
+                }
+            }
+            try(CatalogStore blocked=new CatalogStore(context,filename)){rejectStock(blocked::getReadableDatabase);}
+            rejectStock(()->{
+                try{NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,false);}
+                catch(java.io.IOException ex){throw new AssertionError(ex);}
+            });
+            byte[] proof=java.nio.file.Files.readAllBytes(marker),bad=proof.clone();
+            bad[0]=0;
+            java.nio.file.Files.write(marker,bad);
+            try{
+                NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true);
+                throw new AssertionError("Invalid marker was accepted");
+            }catch(java.io.IOException expected){}
+            require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(marker),bad),"Unknown marker was changed");
+            java.nio.file.Files.write(marker,proof);
+            NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true);
+            require(!NativeRestoreCoordinator.hasArtifacts(live),"Ordinary rollback journal remained");
+            try(CatalogStore rolledBack=new CatalogStore(context,filename)){
+                require(rolledBack.get(id).centavos==400&&rolledBack.get(id).revision==2,"Rollback promoted the interrupted archive");
+                String fresh=rolledBack.signInOrdinaryOwner("restore-owner",owner);
+                rolledBack.signOutOrdinaryOwner(fresh);
+            }
+            java.nio.file.Path orphan=live.resolveSibling(live.getFileName()+".restore-candidate");
+            java.nio.file.Files.write(orphan,new byte[]{1,2,3});
+            try{
+                NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true);
+                throw new AssertionError("Markerless artifact was accepted");
+            }catch(java.io.IOException expected){}
+            require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(orphan),new byte[]{1,2,3}),"Markerless artifact was changed");
+            java.nio.file.Files.delete(orphan);
         }finally{
             if(archive!=null)java.util.Arrays.fill(archive,(byte)0);
             java.util.Arrays.fill(owner,'\0');java.util.Arrays.fill(archivePassword,'\0');java.util.Arrays.fill(recoveryPassword,'\0');

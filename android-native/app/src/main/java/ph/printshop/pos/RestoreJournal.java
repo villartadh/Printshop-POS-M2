@@ -89,6 +89,19 @@ final class RestoreJournal {
         requireStopped();byte[] proof=markerBytes();verify(previous,proof,1);verify(staged,proof,33);verify(live,proof,1);
         move(staged,live);
     }
+    /** Ordinary interrupted recovery accepts only a complete marker and a known live image.
+     * No unknown/delete-only artifacts are resolved here; never promote the candidate.
+     */
+    void recoverVerifiedOrdinary()throws IOException{
+        requireStopped();
+        byte[] proof=markerBytes();
+        verify(previous,proof,1);
+        byte[] observed=digest(live);
+        if(!MessageDigest.isEqual(observed,Arrays.copyOfRange(proof,1,33))&&
+           !MessageDigest.isEqual(observed,Arrays.copyOfRange(proof,33,65)))
+            throw new IOException("Unknown live database state; preserve recovery files");
+        recover();
+    }
     /** Default startup disposition is rollback, never automatic promotion. */
     void recover()throws IOException {
         requireStopped();
