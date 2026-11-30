@@ -1681,7 +1681,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
         android.content.Context context=getTargetContext();
         String filename="ordinary-lifecycle-"+stockId()+".db";
         java.nio.file.Path path=context.getDatabasePath(filename).toPath();
-        java.nio.file.Path artifact=path.resolveSibling(path.getFileName()+".restore-previous");
+        String[] suffixes={".restore-previous",".restore-pending",".restore-candidate",".restore-marker-stage"};
         try{
             try(CatalogStore first=new CatalogStore(context,filename)){
                 first.getWritableDatabase();
@@ -1700,22 +1700,27 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 rejectStock(blocked::getWritableDatabase);
                 exclusive.requireExclusive(path);
             }
-            // An ordinary store must not remove or recover unknown restore artifacts.
-            java.nio.file.Files.write(artifact,new byte[]{1,2,3});
-            try(CatalogStore blocked=new CatalogStore(context,filename)){
-                rejectStock(blocked::getReadableDatabase);
-                require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(artifact),new byte[]{1,2,3}),"Ordinary restore artifact changed");
-            }
-            try(DatabaseLifecycleLease exclusive=DatabaseLifecycleLease.open(path,true)){
-                exclusive.requireExclusive(path);
-                java.nio.file.Files.delete(artifact);
+            // Every possible interrupted-journal artifact must independently block both open modes.
+            for(String suffix:suffixes){
+                java.nio.file.Path artifact=path.resolveSibling(path.getFileName()+suffix);
+                byte[] proof={1,2,3};
+                java.nio.file.Files.write(artifact,proof);
+                try(CatalogStore blocked=new CatalogStore(context,filename)){
+                    rejectStock(blocked::getReadableDatabase);
+                    rejectStock(blocked::getWritableDatabase);
+                    require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(artifact),proof),"Ordinary restore artifact changed");
+                }
+                try(DatabaseLifecycleLease exclusive=DatabaseLifecycleLease.open(path,true)){
+                    exclusive.requireExclusive(path);
+                    java.nio.file.Files.delete(artifact);
+                }
             }
             try(CatalogStore reopened=new CatalogStore(context,filename)){
                 require(reopened.getReadableDatabase().getVersion()==25,"Ordinary database reopen after lifecycle exclusion");
                 rejectStock(()->reopened.bootstrapDemoFixtureOwner("ordinary-owner","Synthetic-Ordinary-Owner-01".toCharArray()));
             }
         }finally{
-            java.nio.file.Files.deleteIfExists(artifact);
+            for(String suffix:suffixes)java.nio.file.Files.deleteIfExists(path.resolveSibling(path.getFileName()+suffix));
             context.deleteDatabase(filename);
         }
     }
