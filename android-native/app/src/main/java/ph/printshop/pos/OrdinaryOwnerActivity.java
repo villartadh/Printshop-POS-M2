@@ -167,6 +167,7 @@ public final class OrdinaryOwnerActivity extends Activity {
             text(item.name+" · "+item.unit+" · "+QuoteMath.display(item.centavos),16);
             if(!archived)button("Edit "+item.name,()->showCatalogEditor(kind,item,offset));
             if(!archived&&kind==CatalogEntry.Kind.MATERIAL)button("Stock "+item.name,()->loadStock(item.id,offset,""));
+            if(!archived&&kind==CatalogEntry.Kind.SERVICE)button("Pricing "+item.name,()->loadPricing(item.id,offset));
             button((archived?"Restore ":"Archive ")+item.name,()->confirmArchive(kind,item,offset));
         }
         if(offset>0)button("Previous page",()->loadCatalog(kind,archived,offset-TrainingForms.PAGE_SIZE,""));
@@ -218,6 +219,55 @@ public final class OrdinaryOwnerActivity extends Activity {
                     button("Owner menu",this::showSignedIn);});
             }
         });
+    }
+    private void loadPricing(String id,int offset){
+        int ticket=++generation;surface();status.setText("Loading protected pricing…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.OrdinaryPricingView view=store.authorizedOrdinaryPricing(token,id);
+                post(ticket,()->showPricing(view,offset,view.profile.method,view.profile.pagesAndCopies,view.profile.tiers));
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void showPricing(CatalogStore.OrdinaryPricingView view,int offset,PricingMath.Method selected,boolean usePages,java.util.List<PricingMath.Tier> tiers){
+        surface();status.setText("Service pricing");
+        text(view.service.name+" · "+QuoteMath.display(view.service.centavos)+" base rate",16);
+        text("Billing method",16);
+        PricingMath.Method[] methods=PricingMath.Method.values();
+        String[] labels=new String[methods.length];
+        for(int i=0;i<methods.length;i++)labels[i]=PricingProfile.label(methods[i]);
+        android.widget.Spinner method=new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);method.setAdapter(adapter);
+        method.setSelection(selected.ordinal());method.setSaveEnabled(false);root.addView(method);
+        CheckBox pages=new CheckBox(this);pages.setText("Use pages × copies");pages.setChecked(usePages);pages.setSaveEnabled(false);root.addView(pages);
+        text("Bulk tiers (minimum billable quantity and rate)",16);
+        for(PricingMath.Tier tier:tiers){
+            String threshold=PricingMath.displayQuantity(tier.minQuantityHundredths);
+            text(threshold+" · "+QuoteMath.display(tier.rateCentavos),16);
+            button("Remove tier "+threshold,()->{
+                java.util.List<PricingMath.Tier> next=new java.util.ArrayList<>(tiers);next.remove(tier);
+                showPricing(view,offset,methods[method.getSelectedItemPosition()],pages.isChecked(),next);
+            });
+        }
+        EditText threshold=catalogField("Tier minimum quantity","",9,true);
+        EditText rate=catalogField("Tier rate (PHP)","",16,true);
+        button("Add bulk tier",()->{
+            try{
+                PricingMath.Method choice=methods[method.getSelectedItemPosition()];
+                java.util.List<PricingMath.Tier> next=TrainingForms.addTier(choice,pages.isChecked(),tiers,threshold.getText().toString(),rate.getText().toString());
+                showPricing(view,offset,choice,pages.isChecked(),next);
+            }catch(IllegalArgumentException ex){status.setText("Invalid tier or incompatible pricing method.");}
+        });
+        button("Save pricing",()->{
+            try{
+                PricingProfile candidate=new PricingProfile(view.profile.revision,methods[method.getSelectedItemPosition()],pages.isChecked(),tiers);
+                if(view.profile.sameConfiguration(candidate)){status.setText("No pricing changes.");return;}
+                runCatalogMutation(CatalogEntry.Kind.SERVICE,false,offset,store->store.saveAuthorizedOrdinaryPricing(token,view.service.id,
+                    view.service.revision,view.profile.revision,candidate.method,candidate.pagesAndCopies,candidate.tiers),"Pricing saved.");
+            }catch(IllegalArgumentException ex){status.setText("Pages and copies require a document billing method.");}
+        });
+        button("Cancel",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,offset,""));
     }
     private void loadStock(String id,int offset,String notice){
         int ticket=++generation;surface();status.setText("Loading protected inventory…");

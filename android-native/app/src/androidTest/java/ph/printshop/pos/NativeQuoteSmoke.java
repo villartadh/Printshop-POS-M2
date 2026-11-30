@@ -309,6 +309,13 @@ public final class NativeQuoteSmoke extends Instrumentation {
         }
     }
 
+    private static android.widget.Spinner ownerPricingSpinner(View view){
+        if(view instanceof android.widget.Spinner)return (android.widget.Spinner)view;
+        if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++){
+            android.widget.Spinner found=ownerPricingSpinner(group.getChildAt(i));if(found!=null)return found;
+        }}
+        return null;
+    }
     private void verifyOrdinaryCatalogUi(Activity screen){
         trainingSelect(screen,"Manage services");
         awaitText(screen,"Service catalog · Active","Protected service catalog missing");
@@ -336,6 +343,28 @@ public final class NativeQuoteSmoke extends Instrumentation {
             CatalogEntry found=null;
             for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner service"))found=item;
             require(found!=null&&found.centavos==325&&found.revision==4&&!found.archived,"Owner service data mismatch");
+        }
+        trainingSelect(screen,"Show active");
+        awaitText(screen,"Service catalog · Active","Active service catalog missing");
+        trainingSelect(screen,"Pricing AAA Synthetic owner service");
+        awaitText(screen,"Service pricing","Pricing form missing");
+        runOnMainChecked(()->{
+            android.widget.Spinner spinner=ownerPricingSpinner(screen.getWindow().getDecorView());
+            require(spinner!=null,"Pricing method selector missing");spinner.setSelection(PricingMath.Method.PER_PAGE.ordinal());
+            View check=findText(screen.getWindow().getDecorView(),"Use pages × copies");
+            require(check instanceof android.widget.CheckBox,"Document input toggle missing");check.performClick();
+        });
+        ownerInput(screen,"Tier minimum quantity","10");ownerInput(screen,"Tier rate (PHP)","2.75");
+        trainingSelect(screen,"Add bulk tier");
+        awaitText(screen,"Service pricing","Tier form not rebuilt");
+        trainingSelect(screen,"Save pricing");
+        awaitText(screen,"Pricing saved.","Owner pricing save failed");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry found=null;
+            for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner service"))found=item;
+            require(found!=null,"Pricing service missing");
+            PricingProfile profile=store.pricing(found.id);
+            require(profile.revision==1&&profile.method==PricingMath.Method.PER_PAGE&&profile.pagesAndCopies&&profile.tiers.size()==1&&profile.tiers.get(0).minQuantityHundredths==1000&&profile.tiers.get(0).rateCentavos==275,"Saved pricing mismatch");
         }
         trainingSelect(screen,"Owner menu");
         awaitText(screen,"Owner signed in.","Owner menu unavailable");

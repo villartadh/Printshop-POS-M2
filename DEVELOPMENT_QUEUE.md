@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Authenticated ordinary advanced pricing — 2026-11-30
+Exact PR #22 parent `c772838200e45bda36e7ef6d0700f6b3c4c4dbce` against `b3924ceeffd55d6217b205013abc8d9a78a83177` passed software 46381725819 Windows/Linux and Android 46381725795 (all three jobs including installed stock workflow). Add owner-only transactional pricing snapshot, native billing-method selector for nine supported methods, document pages/copies toggle, exact bulk tier add/remove, validation and explicit revision-checked save/cancel within foreground owner session. Installed synthetic scenario asserts per-page + pages/copies and 10-unit 275-centavo tier persisted at pricing revision one. Fresh exact CI required; next material recipe UI. No ordinary checkout, production data, promotion or protected ref changes; draft/hourly retained.
+
 ## Authenticated ordinary stock controls — 2026-11-30
 Exact PR #22 parent `2665bd3ec23d4f444ba9ac80f2d45310b3cf03ec` against `b3924ceeffd55d6217b205013abc8d9a78a83177` passed software 46377780057 Windows/Linux and Android 46377780004 (all three jobs including installed catalog CRUD). Add authenticated material detail read, exact thousandth-unit receive/remove forms, required reason, preflight bounds, durable staged review, pending recovery on reopen, explicit apply/cancel, revision fencing, worker-only token and no automatic retry. Installed synthetic owner scenario asserts unchanged balance before confirmation, recovered pending action, exact applied balance, excessive removal refusal and cancelled movement preservation. Fresh exact CI required; next pricing/recipe UI. No ordinary checkout, production data, promotion or protected ref changes; draft/hourly retained.
 
