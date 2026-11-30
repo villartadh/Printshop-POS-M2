@@ -619,6 +619,9 @@ public final class CatalogStore extends SQLiteOpenHelper {
         if(more)entries.remove(entries.size()-1);
         return new CatalogPage(entries,more);
     }
+    CatalogPage authorizedOrdinaryOwnerCatalog(String token,CatalogEntry.Kind kind,boolean archived,int offset){
+        return ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);return catalogPage(db,kind,archived,offset);});
+    }
     CatalogPage authorizedFixtureOwnerCatalog(String token,CatalogEntry.Kind kind,boolean archived,int offset){
         return fixtureTransaction(db->{requireFixtureOwner(db,token);return catalogPage(db,kind,archived,offset);});
     }

@@ -20,8 +20,8 @@ public final class OrdinaryOwnerActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     // Worker-owned token. Never stored in an Intent, Bundle, preferences or a view.
     private String token;
-    private int generation;
-    private boolean foreground;
+    private volatile int generation;
+    private volatile boolean foreground;
     private LinearLayout root;
     private EditText username,password,repeat,recovery,recoveryRepeat;
     private CheckBox consent;
@@ -135,9 +135,88 @@ public final class OrdinaryOwnerActivity extends Activity {
         });
     }
     private void showSignedIn(){
-        surface();status.setText("Owner signed in. Catalog management is not yet available on this screen.");
+        surface();status.setText("Owner signed in.");
+        button("Manage services",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,0,""));
+        button("Manage materials",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,0,""));
         button("Sign out",()->{surface();status.setText("Signing out…");worker.execute(this::revoke);loadState();});
         button("Close",this::finish);
+    }
+    private void loadCatalog(CatalogEntry.Kind kind,boolean archived,int offset,String notice){
+        int ticket=++generation;surface();status.setText("Loading protected catalog…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.CatalogPage page=store.authorizedOrdinaryOwnerCatalog(token,kind,archived,offset);
+                post(ticket,()->showCatalog(kind,archived,offset,page,notice));
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void catalogUnavailable(){
+        surface();status.setText("Catalog unavailable. Sign in again to continue.");
+        button("Return to sign-in",()->{worker.execute(this::revoke);loadState();});
+        button("Close",this::finish);
+    }
+    private String kindLabel(CatalogEntry.Kind kind){return kind==CatalogEntry.Kind.SERVICE?"Service":"Material";}
+    private void showCatalog(CatalogEntry.Kind kind,boolean archived,int offset,CatalogStore.CatalogPage page,String notice){
+        surface();String label=kindLabel(kind);
+        status.setText(notice.isEmpty()?label+" catalog · "+(archived?"Archived":"Active"):notice);
+        button("Owner menu",this::showSignedIn);
+        button(archived?"Show active":"Show archived",()->loadCatalog(kind,!archived,0,""));
+        if(!archived)button("Add "+label.toLowerCase(java.util.Locale.ROOT),()->showCatalogEditor(kind,null,offset));
+        if(page.entries.isEmpty())text("No entries on this page.",16);
+        for(CatalogEntry item:page.entries){
+            text(item.name+" · "+item.unit+" · "+QuoteMath.display(item.centavos),16);
+            if(!archived)button("Edit "+item.name,()->showCatalogEditor(kind,item,offset));
+            button((archived?"Restore ":"Archive ")+item.name,()->confirmArchive(kind,item,offset));
+        }
+        if(offset>0)button("Previous page",()->loadCatalog(kind,archived,offset-TrainingForms.PAGE_SIZE,""));
+        if(page.more)button("Next page",()->loadCatalog(kind,archived,offset+TrainingForms.PAGE_SIZE,""));
+    }
+    private EditText catalogField(String hint,String value,int max,boolean money){
+        EditText field=new EditText(this);field.setHint(hint);field.setSingleLine(true);field.setSaveEnabled(false);
+        field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});
+        field.setInputType(money?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL:InputType.TYPE_CLASS_TEXT);
+        field.setText(value);root.addView(field);return field;
+    }
+    private void showCatalogEditor(CatalogEntry.Kind kind,CatalogEntry item,int offset){
+        surface();status.setText((item==null?"Add ":"Edit ")+kindLabel(kind).toLowerCase(java.util.Locale.ROOT));
+        EditText name=catalogField("Catalog name",item==null?"":item.name,80,false);
+        EditText unit=catalogField("Catalog unit",item==null?"":item.unit,24,false);
+        EditText amount=catalogField("Amount (PHP)",item==null?"":TrainingForms.money(item.centavos),16,true);
+        String id=item==null?java.util.UUID.randomUUID().toString():item.id;
+        button("Save catalog entry",()->{
+            String n=name.getText().toString(),u=unit.getText().toString(),price=amount.getText().toString();
+            try{new CatalogEntry(id,kind,n,u,QuoteMath.parseCentavos(price),item==null?1:item.revision,false);}
+            catch(IllegalArgumentException ex){status.setText("Enter a valid name, unit and amount.");return;}
+            runCatalogMutation(kind,false,offset,store->{
+                if(item==null)store.createAuthorizedOrdinaryCatalog(token,id,kind,n,u,price);
+                else store.editAuthorizedOrdinaryCatalog(token,id,item.revision,n,u,price);
+            },"Catalog entry saved.");
+        });
+        button("Cancel",()->loadCatalog(kind,false,offset,""));
+    }
+    private void confirmArchive(CatalogEntry.Kind kind,CatalogEntry item,int offset){
+        surface();String verb=item.archived?"Restore":"Archive";
+        status.setText(verb+" "+item.name+"? History is retained.");
+        button("Confirm "+verb.toLowerCase(java.util.Locale.ROOT),()->runCatalogMutation(kind,item.archived,offset,
+            store->store.archiveAuthorizedOrdinaryCatalog(token,item.id,item.revision,!item.archived),verb+" completed."));
+        button("Cancel",()->loadCatalog(kind,item.archived,offset,""));
+    }
+    private interface CatalogMutation{void run(CatalogStore store);}
+    private void runCatalogMutation(CatalogEntry.Kind kind,boolean archived,int offset,CatalogMutation mutation,String notice){
+        int ticket=++generation;surface();status.setText("Saving protected catalog…");
+        worker.execute(()->{
+            if(!foreground||ticket!=generation)return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                mutation.run(store);
+                CatalogStore.CatalogPage page=store.authorizedOrdinaryOwnerCatalog(token,kind,archived,offset);
+                post(ticket,()->showCatalog(kind,archived,offset,page,notice));
+            }catch(RuntimeException ex){
+                // No automatic replay on an ambiguous write; reload the authenticated catalog.
+                post(ticket,()->{surface();status.setText("Change could not be confirmed. Reload the catalog before retrying.");
+                    button("Reload catalog",()->loadCatalog(kind,archived,0,""));
+                    button("Owner menu",this::showSignedIn);});
+            }
+        });
     }
     private void revoke(){
         String previous=token;token=null;

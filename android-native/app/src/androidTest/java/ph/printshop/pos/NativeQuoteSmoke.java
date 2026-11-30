@@ -292,20 +292,66 @@ public final class NativeQuoteSmoke extends Instrumentation {
             require(ordinaryActiveSessions()==0,"Denied sign-in created a session");
             ownerInput(shown,"Owner username",user);ownerInput(shown,"Owner password",pass);
             trainingSelect(shown,"Sign in");
-            awaitText(shown,"Owner signed in. Catalog management is not yet available on this screen.","Owner sign-in failed",30000);
+            awaitText(shown,"Owner signed in.","Owner sign-in failed",30000);
             require(ordinaryActiveSessions()==1,"Expected one active owner session");
+            verifyOrdinaryCatalogUi(shown);
             trainingSelect(shown,"Sign out");
             awaitText(shown,"Sign in as the local owner.","Sign-out did not return to account form",30000);
             awaitOrdinaryLogout();
             ownerInput(shown,"Owner username",user);ownerInput(shown,"Owner password",pass);
             trainingSelect(shown,"Sign in");
-            awaitText(shown,"Owner signed in. Catalog management is not yet available on this screen.","Second owner sign-in failed",30000);
+            awaitText(shown,"Owner signed in.","Second owner sign-in failed",30000);
             trainingSelect(shown,"Close");waitForIdleSync();owner=null;
             awaitOrdinaryLogout();
         }finally{
             removeMonitor(monitor);
             if(owner!=null){final Activity closing=owner;runOnMainChecked(closing::finish);waitForIdleSync();}
         }
+    }
+
+    private void verifyOrdinaryCatalogUi(Activity screen){
+        trainingSelect(screen,"Manage services");
+        awaitText(screen,"Service catalog · Active","Protected service catalog missing");
+        trainingSelect(screen,"Add service");
+        ownerInput(screen,"Catalog name","AAA Synthetic owner service");
+        ownerInput(screen,"Catalog unit","page");ownerInput(screen,"Amount (PHP)","2.50");
+        trainingSelect(screen,"Save catalog entry");
+        awaitText(screen,"Catalog entry saved.","Owner catalog create failed");
+        trainingSelect(screen,"Edit AAA Synthetic owner service");
+        ownerInput(screen,"Amount (PHP)","3.25");
+        trainingSelect(screen,"Save catalog entry");
+        awaitText(screen,"Catalog entry saved.","Owner catalog edit failed");
+        trainingSelect(screen,"Archive AAA Synthetic owner service");
+        trainingSelect(screen,"Cancel");
+        awaitText(screen,"Service catalog · Active","Archive cancellation failed");
+        trainingSelect(screen,"Archive AAA Synthetic owner service");
+        trainingSelect(screen,"Confirm archive");
+        awaitText(screen,"Archive completed.","Owner archive failed");
+        trainingSelect(screen,"Show archived");
+        awaitText(screen,"Service catalog · Archived","Archived catalog missing");
+        trainingSelect(screen,"Restore AAA Synthetic owner service");
+        trainingSelect(screen,"Confirm restore");
+        awaitText(screen,"Restore completed.","Owner restore failed");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry found=null;
+            for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner service"))found=item;
+            require(found!=null&&found.centavos==325&&found.revision==4&&!found.archived,"Owner service data mismatch");
+        }
+        trainingSelect(screen,"Owner menu");
+        awaitText(screen,"Owner signed in.","Owner menu unavailable");
+        trainingSelect(screen,"Manage materials");
+        awaitText(screen,"Material catalog · Active","Protected material catalog missing");
+        trainingSelect(screen,"Add material");
+        ownerInput(screen,"Catalog name","AAA Synthetic owner material");ownerInput(screen,"Catalog unit","sheet");ownerInput(screen,"Amount (PHP)","0.75");
+        trainingSelect(screen,"Save catalog entry");
+        awaitText(screen,"Catalog entry saved.","Owner material create failed");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry found=null;
+            for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner material"))found=item;
+            require(found!=null&&found.kind==CatalogEntry.Kind.MATERIAL&&found.centavos==75,"Owner material data mismatch");
+        }
+        trainingSelect(screen,"Owner menu");
+        awaitText(screen,"Owner signed in.","Owner menu unavailable after material create");
     }
 
     private void trainingClick(Activity activity,int id){
