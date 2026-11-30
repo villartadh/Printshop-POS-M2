@@ -1774,7 +1774,32 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     }finally{android.database.sqlite.SQLiteDatabase.deleteDatabase(copy);}
                 }
             }finally{java.util.Arrays.fill(archived,(byte)0);}
+            // Authorized writes use the same audited transaction and replay contracts as training.
+            String serviceId=stockId();
+            rejectStock(()->store.createAuthorizedOrdinaryCatalog(null,serviceId,CatalogEntry.Kind.SERVICE,"Denied","page","2.50"));
+            rejectStock(()->store.createAuthorizedFixtureCatalog(token,serviceId,CatalogEntry.Kind.SERVICE,"Denied","page","2.50"));
+            CatalogEntry service=store.createAuthorizedOrdinaryCatalog(token,serviceId,CatalogEntry.Kind.SERVICE,"Migration print","page","2.50");
+            require(store.createAuthorizedOrdinaryCatalog(token,serviceId,CatalogEntry.Kind.SERVICE,"Migration print","page","2.50").id.equals(service.id),"Ordinary create replay changed identity");
+            CatalogEntry edited=store.editAuthorizedOrdinaryCatalog(token,serviceId,1,"Migration document","page","3.00");
+            rejectStock(()->store.editAuthorizedOrdinaryCatalog(token,serviceId,1,"Stale","page","3.00"));
+            require(store.saveAuthorizedOrdinaryPricing(token,serviceId,edited.revision,0,PricingMath.Method.PER_PAGE,true,java.util.Collections.singletonList(new PricingMath.Tier(500,350))).revision==1,"Ordinary pricing");
+            require(store.setAuthorizedOrdinaryMaterialUsage(token,serviceId,edited.revision,paper.id,1,0,1000)==1,"Ordinary recipe");
+            String request=stockId(),cancel=stockId();
+            store.stageAuthorizedOrdinaryStock(token,request,paper.id,1,1,500,"Synthetic migration addition");
+            rejectStock(()->store.applyStagedStock(request));
+            require(store.applyAuthorizedOrdinaryStock(token,request).quantity==2000,"Ordinary stock apply");
+            require(store.applyAuthorizedOrdinaryStock(token,request).quantity==2000,"Ordinary stock replay");
+            store.stageAuthorizedOrdinaryStock(token,cancel,paper.id,1,2,-500,"Synthetic migration cancellation");
+            store.cancelAuthorizedOrdinaryStock(token,cancel);
+            require(store.stockBalance(paper.id).quantity==2000,"Cancellation changed stock");
+            CatalogEntry unused=store.createAuthorizedOrdinaryCatalog(token,CatalogEntry.Kind.SERVICE,"Unused service","page","1.00");
+            require(store.archiveAuthorizedOrdinaryCatalog(token,unused.id,1,true).archived,"Ordinary archive");
+            require(!store.archiveAuthorizedOrdinaryCatalog(token,unused.id,2,false).archived,"Ordinary unarchive");
+            try(android.database.Cursor audit=store.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM cashier_admin_events WHERE subject_id=? AND actor_id IS NOT NULL",new String[]{serviceId})){
+                require(audit.moveToFirst()&&audit.getLong(0)>=4,"Ordinary catalog audit missing");
+            }
             store.signOutOrdinaryOwner(token);
+            rejectStock(()->store.editAuthorizedOrdinaryCatalog(token,serviceId,edited.revision,"Revoked","page","3.00"));
         }finally{
             java.util.Arrays.fill(password,'\0');java.util.Arrays.fill(recoveryPassword,'\0');
             if(recovery!=null){java.nio.file.Files.deleteIfExists(recovery);java.nio.file.Files.deleteIfExists(recovery.getParent());}

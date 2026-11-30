@@ -68,9 +68,9 @@ public final class CatalogStore extends SQLiteOpenHelper {
     }
     /** Called inside the write transaction, so session revocation/initialization cannot race a write. */
     private CashierJournal.Principal authorizeCatalogWrite(SQLiteDatabase db,String token){
-        if(token!=null)return requireFixtureOwner(db,token);
+        if(token!=null)return fixtureCheckoutWrites?requireFixtureOwner(db,token):requireOrdinaryOwner(db,token);
         if(CashierJournal.initialized(db))
-            throw new IllegalStateException("Use owner-authorized training administration");
+            throw new IllegalStateException("Use owner-authorized catalog administration");
         return null;
     }
     private CashierJournal.Principal requireFixtureOwner(SQLiteDatabase db,String token){
@@ -450,6 +450,38 @@ public final class CatalogStore extends SQLiteOpenHelper {
      * Existing populated preview catalogs require an explicit migration, never silent account setup.
      * Ordinary checkout, restore replacement and automatic recovery remain disabled.
      */
+    private String ordinaryOwnerToken(String token){
+        if(fixtureCheckoutWrites||token==null)throw new IllegalStateException("Ordinary owner sign in required");
+        return token;
+    }
+    PricingProfile saveAuthorizedOrdinaryPricing(String token,String serviceId,long serviceRevision,long expectedPricingRevision,
+                                      PricingMath.Method method,boolean pagesAndCopies,List<PricingMath.Tier> tiers) {
+        return savePricing(ordinaryOwnerToken(token),serviceId,serviceRevision,expectedPricingRevision,method,pagesAndCopies,tiers);
+    }
+    CatalogEntry createAuthorizedOrdinaryCatalog(String token,CatalogEntry.Kind kind, String name, String unit, String price) {
+        return create(ordinaryOwnerToken(token),kind,name,unit,price);
+    }
+    CatalogEntry createAuthorizedOrdinaryCatalog(String token,String id,CatalogEntry.Kind kind,String name,String unit,String price){
+        return create(ordinaryOwnerToken(token),new CatalogEntry(id,kind,name,unit,QuoteMath.parseCentavos(price),1,false),true);
+    }
+    CatalogEntry editAuthorizedOrdinaryCatalog(String token,String id,long expectedRevision,String name,String unit,String price){
+        return mutate(ordinaryOwnerToken(token),id,expectedRevision,current->current.edit(name,unit,price),"EDIT");
+    }
+    CatalogEntry archiveAuthorizedOrdinaryCatalog(String token,String id,long expectedRevision,boolean archived){
+        return mutate(ordinaryOwnerToken(token),id,expectedRevision,current->current.archive(archived),archived?"ARCHIVE":"RESTORE");
+    }
+    long setAuthorizedOrdinaryMaterialUsage(String token,String serviceId,long serviceRevision,String materialId,long materialRevision,long expectedRecipeRevision,long quantityMilli) {
+        return setMaterialUsage(ordinaryOwnerToken(token),serviceId,serviceRevision,materialId,materialRevision,expectedRecipeRevision,quantityMilli);
+    }
+    StockRequest stageAuthorizedOrdinaryStock(String token,String requestId,String id,long catalogRevision,long expectedStockRevision,long delta,String note) {
+        return stageStock(ordinaryOwnerToken(token),requestId,id,catalogRevision,expectedStockRevision,delta,note);
+    }
+    StockMath.Balance applyAuthorizedOrdinaryStock(String token,String requestId) {
+        return applyStagedStock(ordinaryOwnerToken(token),requestId);
+    }
+    void cancelAuthorizedOrdinaryStock(String token,String requestId) {
+        cancelStagedStock(ordinaryOwnerToken(token),requestId);
+    }
     private <T> T ordinaryOwnerTransaction(FixtureAction<T> action){
         if(fixtureCheckoutWrites)throw new IllegalStateException("Ordinary database required");
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
