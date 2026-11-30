@@ -1854,7 +1854,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 }
                 try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,25,archivePassword)){
                     RestoreJournal journal=new RestoreJournal(live,lease);
-                    journal.prepare(decoded.snapshot);journal.replace();
+                    journal.prepareOrdinary(decoded.snapshot);journal.replace();
                 }
             }
             try(CatalogStore blocked=new CatalogStore(context,filename)){rejectStock(blocked::getReadableDatabase);}
@@ -1886,6 +1886,44 @@ public final class NativeQuoteSmoke extends Instrumentation {
             }catch(java.io.IOException expected){}
             require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(orphan),new byte[]{1,2,3}),"Markerless artifact was changed");
             java.nio.file.Files.delete(orphan);
+            // A complete intent permits cleanup before replacement, even if the staged copy was interrupted.
+            java.nio.file.Path intent=live.resolveSibling(live.getFileName()+".restore-marker-stage");
+            java.nio.file.Path staged=live.resolveSibling(live.getFileName()+".restore-candidate");
+            java.nio.file.Path previous=live.resolveSibling(live.getFileName()+".restore-previous");
+            try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
+                try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(live.toString(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                    NativeRestoreCoordinator.checkpoint(db);
+                }
+                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,25,archivePassword)){
+                    RestoreJournal journal=new RestoreJournal(live,lease);
+                    journal.prepareOrdinary(decoded.snapshot);
+                    java.nio.file.Files.move(marker,intent,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    java.nio.file.Files.write(staged,new byte[]{1,2,3});
+                }
+            }
+            NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true);
+            require(!NativeRestoreCoordinator.hasArtifacts(live),"Pre-replacement intent cleanup remained");
+            try(CatalogStore retained=new CatalogStore(context,filename)){
+                require(retained.get(id).centavos==400,"Intent cleanup altered live catalog");
+            }
+            // A terminal accepted marker survives interruption during final cleanup.
+            java.nio.file.Path accepted=live.resolveSibling(live.getFileName()+".restore-accepted");
+            try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
+                try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(live.toString(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                    NativeRestoreCoordinator.checkpoint(db);
+                }
+                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,25,archivePassword)){
+                    RestoreJournal journal=new RestoreJournal(live,lease);
+                    journal.prepareOrdinary(decoded.snapshot);journal.replace();
+                    java.nio.file.Files.move(marker,accepted,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    java.nio.file.Files.delete(previous);
+                }
+            }
+            NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true);
+            require(!NativeRestoreCoordinator.hasArtifacts(live),"Accepted cleanup journal remained");
+            try(CatalogStore retained=new CatalogStore(context,filename)){
+                require(retained.get(id).centavos==250,"Accepted image changed during cleanup");
+            }
         }finally{
             if(archive!=null)java.util.Arrays.fill(archive,(byte)0);
             java.util.Arrays.fill(owner,'\0');java.util.Arrays.fill(archivePassword,'\0');java.util.Arrays.fill(recoveryPassword,'\0');

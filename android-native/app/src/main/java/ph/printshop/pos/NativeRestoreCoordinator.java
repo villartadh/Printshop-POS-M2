@@ -68,7 +68,7 @@ final class NativeRestoreCoordinator {
             try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(frozen,CatalogStore.SCHEMA_VERSION,archivePassword)){
                 if(decoded.schema!=CatalogStore.SCHEMA_VERSION)throw new IllegalArgumentException("Archive schema mismatch");
                 attempt=true;
-                journal.prepare(decoded.snapshot);
+                if(ordinary==null)journal.prepare(decoded.snapshot);else journal.prepareOrdinary(decoded.snapshot);
                 journal.replace();
                 try(SQLiteDatabase reopened=SQLiteDatabase.openDatabase(live.toString(),null,SQLiteDatabase.OPEN_READONLY)){
                     if(reopened.getVersion()!=CatalogStore.SCHEMA_VERSION)throw new IllegalStateException("Restored schema mismatch");
@@ -80,10 +80,10 @@ final class NativeRestoreCoordinator {
                         SyncRestoreHistory.requireIdenticalTerminalHistory(before,reopened);
                     }
                 }
-                journal.accept();
+                if(ordinary==null)journal.accept();else journal.acceptOrdinary();
                 return recovery;
             }catch(IOException|RuntimeException ex){
-                if(attempt&&hasArtifacts(live))try{journal.recover();}catch(IOException|RuntimeException recoveryFailure){ex.addSuppressed(recoveryFailure);}
+                if(attempt&&hasArtifacts(live))try{if(ordinary==null)journal.recover();else journal.recoverVerifiedOrdinary();}catch(IOException|RuntimeException recoveryFailure){ex.addSuppressed(recoveryFailure);}
                 throw ex;
             }
         }finally{Arrays.fill(frozen,(byte)0);}
