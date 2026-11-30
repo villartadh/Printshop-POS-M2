@@ -115,7 +115,10 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase = "native synchronization outbox"; NativeSyncOutboxSmoke.verify();
             phase = "native synchronization archive migration"; NativeSyncOutboxSmoke.verifyMigration(getTargetContext().getCacheDir());
             NativeSyncOutboxSmoke.verifyV25Migration(getTargetContext().getCacheDir());
-            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
+            phase="installed ordinary recovery screen";
+            runOnMainChecked(screen::finish);waitForIdleSync();activity=null;
+            verifyOrdinaryRecoveryScreen();
+            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_ORDINARY_RECOVERY_SCREEN_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
             result = Activity.RESULT_OK;
         } catch (Throwable error) {
             evidence.putString("stream", failureDetails(phase, error));
@@ -129,6 +132,67 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 }
             }
             finish(result, evidence);
+        }
+    }
+
+    private Activity launchRecoveryMain(){
+        Intent intent=new Intent(Intent.ACTION_MAIN);
+        intent.setClassName(getTargetContext().getPackageName(),MainActivity.class.getName());
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return startActivitySync(intent);
+    }
+    /** The hosted installed app is disposable; use its actual synthetic preview catalog. */
+    private void verifyOrdinaryRecoveryScreen()throws java.io.IOException{
+        android.content.Context context=getTargetContext();
+        java.nio.file.Path live=context.getDatabasePath("preview-catalog.db").toPath();
+        java.nio.file.Path orphan=live.resolveSibling(live.getFileName()+".restore-candidate");
+        java.nio.file.Path marker=live.resolveSibling(live.getFileName()+".restore-pending");
+        java.nio.file.Path intent=live.resolveSibling(live.getFileName()+".restore-marker-stage");
+        java.nio.file.Path previous=live.resolveSibling(live.getFileName()+".restore-previous");
+        String consent="I confirm recovery of the original database or retention of an already accepted restore.";
+        Activity current=null;
+        require(!RestoreJournal.hasArtifacts(live),"Unexpected initial preview recovery artifacts");
+        try{
+            java.nio.file.Files.write(orphan,new byte[]{1,2,3},java.nio.file.StandardOpenOption.CREATE_NEW);
+            current=launchRecoveryMain();final Activity blocked=current;
+            runOnMainChecked(()->{
+                View root=blocked.getWindow().getDecorView();
+                require(hasText(root,"Database recovery required")&&blocked.findViewById(R.id.quote_price)==null,"Recovery screen did not block quote");
+                require(!findText(root,"Verify and recover").isEnabled(),"Recovery enabled without consent");
+            });
+            try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){lease.requireExclusive(live);}
+            trainingSelect(blocked,consent);trainingSelect(blocked,consent);
+            runOnMainChecked(()->require(!findText(blocked.getWindow().getDecorView(),"Verify and recover").isEnabled(),"Withdrawn consent enabled recovery"));
+            require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(orphan),new byte[]{1,2,3}),"Unconfirmed recovery changed artifacts");
+            trainingSelect(blocked,consent);trainingSelect(blocked,"Verify and recover");
+            awaitText(blocked,"Recovery could not be verified. Catalog remains locked. Close the app and contact support before modifying recovery files.","Damaged recovery not refused");
+            require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(orphan),new byte[]{1,2,3}),"Damaged artifacts were changed");
+            runOnMainChecked(()->{
+                require(!findText(blocked.getWindow().getDecorView(),"Verify and recover").isEnabled(),"Failed recovery retained consent");
+                blocked.finish();
+            });waitForIdleSync();current=null;
+            java.nio.file.Files.delete(orphan);
+            byte[] original;
+            try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
+                try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(live.toString(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                    NativeRestoreCoordinator.checkpoint(db);
+                }
+                original=java.nio.file.Files.readAllBytes(live);
+                new RestoreJournal(live,lease).prepareOrdinary(original);
+                java.nio.file.Files.move(marker,intent,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            }
+            current=launchRecoveryMain();final Activity recovering=current;
+            trainingSelect(recovering,consent);trainingSelect(recovering,"Verify and recover");
+            awaitText(recovering,"Original catalog preserved. Interrupted staging cleared.","Verified recovery did not complete");
+            require(!RestoreJournal.hasArtifacts(live)&&java.util.Arrays.equals(original,java.nio.file.Files.readAllBytes(live)),"Recovery altered original preview bytes");
+            runOnMainChecked(()->require(findText(recovering.getWindow().getDecorView(),"Reopen catalog").isEnabled(),"Reopen not offered"));
+            runOnMainChecked(recovering::finish);waitForIdleSync();current=null;
+            current=launchRecoveryMain();final Activity reopened=current;
+            runOnMainChecked(()->require(reopened.findViewById(R.id.quote_price)!=null,"Clean startup did not reopen quote"));
+        }finally{
+            if(current!=null){final Activity closing=current;runOnMainChecked(closing::finish);waitForIdleSync();}
+            // Only artifacts created in this disposable installed acceptance test.
+            for(java.nio.file.Path path:new java.nio.file.Path[]{orphan,marker,intent,previous})java.nio.file.Files.deleteIfExists(path);
         }
     }
 
