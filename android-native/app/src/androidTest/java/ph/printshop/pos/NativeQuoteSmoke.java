@@ -487,6 +487,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
             trainingSelect(screen,"Inspect selected backup");
             awaitText(screen,"Selected backup verified. Live data unchanged.","External review failed",60000);
+            awaitText(screen,"Restore readiness: preliminary checks passed.","Restore readiness check missing",60000);
             trainingSelect(screen,"Back to backups");
             awaitText(screen,"Encrypted local backups","External review return failed");
         }finally{removeMonitor(importPicker);}

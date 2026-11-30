@@ -624,6 +624,12 @@ public final class CatalogStore extends SQLiteOpenHelper {
     NativeBackupSnapshot.Review reviewEncryptedOrdinaryBackup(String token,byte[] archive,char[] password){
         return ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);return NativeBackupSnapshot.review(db,backupContext.getCacheDir(),archive,password);});
     }
+    NativeBackupSnapshot.Review checkOrdinaryRestoreReadiness(String token,byte[] archive,char[] password){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);
+            return NativeBackupSnapshot.reviewForRestore(db,backupContext.getCacheDir(),archive,password,token);
+        });
+    }
     byte[] encryptedFixtureBackup(String token,char[] password){
         return fixtureTransaction(db->{requireFixtureOwner(db,token);return NativeBackupSnapshot.create(db,backupContext.getCacheDir(),password);});
     }

@@ -195,9 +195,16 @@ public final class OrdinaryOwnerActivity extends Activity {
                         }else{
                             try(java.io.InputStream in=getContentResolver().openInputStream(target)){archive=BackupFileTransfer.read(in);}
                             NativeBackupSnapshot.Review review=store.reviewEncryptedOrdinaryBackup(token,archive,pass);
+                            boolean ready;
+                            try{store.checkOrdinaryRestoreReadiness(token,archive,pass);ready=true;}
+                            catch(IllegalArgumentException|IllegalStateException blocked){ready=false;}
+                            final boolean advisoryReady=ready;
                             post(ticket,()->{
                                 surface();status.setText("Selected backup verified. Live data unchanged.");
                                 text("Schema: "+review.schema+" · Sales: "+review.sales+" · Pending operations: "+review.pendingOperations,16);
+                                text("Current open shifts: "+review.currentOpenShifts+" · Pending operations: "+review.currentPendingOperations,16);
+                                text(advisoryReady?"Restore readiness: preliminary checks passed.":"Restore readiness: blocked by unresolved operations, account security or synchronization history.",16);
+                                text("Read-only advisory result. Exclusive stopped-database checks and explicit consent are still required. No data was replaced.",14);
                                 button("Back to backups",()->loadBackups(0,""));
                             });
                         }

@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Ordinary restore readiness advisory — 2026-11-30
+Exact PR #22 parent `75732d01e7f8fa64e152fccf8f837899922668cc` against `b3924ceeffd55d6217b205013abc8d9a78a83177` passed software 46425403535 Windows/Linux and Android 46425403545 including installed document export and inspection. Reconciled isolated candidate c6814c0189510e2cc8cb19c82619f692ae742aa0: owner-only strict read-only restore assessment rejects unresolved operations, security continuity failure and synchronization history; shows preliminary status and current shift/request counts with explicit exclusive stopped-writer and consent caveat. Installed synthetic test asserts preliminary success. Fresh exact CI required; then explicit confirmed stopped-writer restore operator workflow. No live restore activation or production data, draft/hourly retained.
+
 ## External backup picker acceptance repair — 2026-11-30
 Exact PR #22 head `fa34c636002122afa58dd1ff024c7d35685376c7` against `b3924ceeffd55d6217b205013abc8d9a78a83177`: software 46422406005 Windows/Linux passed; Android 46422405904 job 141860649435 build/lint passed but installed smoke failed waiting for export picker sign-in. New synthetic intent filters omitted CATEGORY_OPENABLE and application/octet-stream unlike verified fixture tests; match both and assert monitor hits. Revoke owner session before picker launch as defense in depth, including launch failure; result/pause revocation retained. No gate weakened. Fresh exact CI required before restore operator review. Draft/hourly retained; no production change.
 
