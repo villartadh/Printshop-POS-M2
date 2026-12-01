@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Prepared ordinary cash checkout — 2026-12-01
+Detached successor to 6b2a67718645daceab2b47b39e2405b61ed20cec only; do not publish before exact parent Android retry succeeds. Ordinary-only authenticated service selection, review, shift-linked stage/recovery/apply/cancel; reuse transactional journals and preserve fixture gates. Explicit ordinary audit provenance, synthetic stock/cash/replay/denial/cancel tests; no UI, credit or production promotion. Parent software 46555370933 passed; Android 46555370912 initial infrastructure failure Maven HTTP 429 before compilation, bounded retry requested. Fresh successor acceptance required.
+
 ## Ordinary staff and shift foundation — 2026-12-01
 PR #22 integrated into develop 9fa707b0f564d7c0900ce67eb64b1012d128f935 after exact a4094d6a592fb9e310329a4ad9b65fd67ae13e14 software 46543172043 and Android 46543172332 all passed. This isolated successor adds ordinary operator authentication, owner-only cashier creation, transactional shift open/reopen/close with exact reviewed balance, role/ownership checks and disposable tests for replay, stale count, revocation and fixture separation. No UI or ordinary checkout activation. Integrated parent gates 46551461799/46551461943 must pass before publishing this candidate; fresh full gates required thereafter. Hourly sole writer retained; no production or physical acceptance.
 

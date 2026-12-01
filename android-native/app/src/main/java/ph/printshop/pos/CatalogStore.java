@@ -621,6 +621,87 @@ public final class CatalogStore extends SQLiteOpenHelper {
         });
     }
 
+    CatalogPage authorizedOrdinaryCheckoutServices(String token,int offset){
+        return ordinaryOwnerTransaction(db->{
+            CashierJournal.requireSession(db,token,System.currentTimeMillis());
+            return catalogPage(db,CatalogEntry.Kind.SERVICE,false,offset);
+        });
+    }
+    CheckoutSelection authorizedOrdinaryCheckoutSelection(String token,String id,long expectedRevision){
+        return ordinaryOwnerTransaction(db->{
+            CashierJournal.requireSession(db,token,System.currentTimeMillis());
+            CatalogEntry service=read(db,id);
+            if(service.kind!=CatalogEntry.Kind.SERVICE||service.archived||service.revision!=expectedRevision)
+                throw new IllegalStateException("Service changed; reload and select again");
+            return new CheckoutSelection(service,readPricing(db,id),recipeRevision(db,id),!readRecipeBindings(db,id).isEmpty());
+        });
+    }
+    CheckoutPlan.Proposal prepareAuthorizedOrdinaryCheckout(String token,String shiftId,String requestId,CheckoutSelection selected,CheckoutPlan.Inputs inputs){
+        return ordinaryOwnerTransaction(db->{
+            CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+            CashierJournal.requireShift(db,actor,shiftId,true);
+            DrawerJournal.requireNoPending(db,shiftId);
+            if(selected==null)throw new IllegalArgumentException("Select an active service");
+            return readCheckoutPlan(db,requestId,selected.service.id,selected.service.revision,selected.profile.revision,selected.recipeRevision,inputs);
+        });
+    }
+    CheckoutJournal.Record stageAuthorizedOrdinaryCheckout(String token,String shiftId,CheckoutPlan.Proposal reviewed){
+        return ordinaryOwnerTransaction(db->{
+            CashierJournal.Principal p=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+            if(reviewed==null)throw new IllegalArgumentException("Checkout proposal required");
+            CheckoutJournal.Record prior=CheckoutJournal.read(db,reviewed.requestId);
+            if(prior!=null){
+                CashierJournal.Shift linked=CashierJournal.requireCheckoutLink(db,p,prior.id,"PENDING".equals(prior.state));
+                if(!linked.id.equals(shiftId))throw new IllegalStateException("Checkout assigned to another shift");
+                prior.verifyFingerprint(reviewed.fingerprint());CustomerLinkJournal.verify(db,prior.id,null);return prior;
+            }
+            CashierJournal.Shift shift=CashierJournal.requireShift(db,p,shiftId,true);
+            DrawerJournal.requireNoPending(db,shift.id);
+            CheckoutJournal.Record staged=stageCheckout(db,reviewed);
+            CashierJournal.link(db,staged.id,shift);CustomerLinkJournal.link(db,p,staged.id,null);return staged;
+        });
+    }
+    CheckoutJournal.Record authorizedOrdinaryCheckout(String token,String id){
+        return ordinaryOwnerTransaction(db->{
+            StockMath.validateRequestId(id);
+            CashierJournal.Principal p=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+            CashierJournal.requireCheckoutLink(db,p,id,false);
+            return CheckoutJournal.read(db,id);
+        });
+    }
+    List<CheckoutJournal.Record> pendingAuthorizedOrdinaryCheckouts(String token,String shiftId,int limit){
+        return ordinaryOwnerTransaction(db->{
+            if(limit<1||limit>50)throw new IllegalArgumentException("Invalid checkout limit");
+            CashierJournal.Principal p=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+            CashierJournal.requireShift(db,p,shiftId,false);List<CheckoutJournal.Record> result=new ArrayList<>();
+            try(Cursor c=db.rawQuery("SELECT r.request_id FROM cashier_shift_checkouts l JOIN checkout_requests r ON l.request_id=r.request_id WHERE l.shift_id=? AND r.state='PENDING' ORDER BY r.created_ms,r.request_id LIMIT ?",new String[]{shiftId,Integer.toString(limit)})){
+                while(c.moveToNext())result.add(CheckoutJournal.read(db,c.getString(0)));
+            }
+            return result;
+        });
+    }
+    CheckoutJournal.Record applyAuthorizedOrdinaryCheckout(String token,String id,String fingerprint){
+        return ordinaryOwnerTransaction(db->{
+            StockMath.validateRequestId(id);CashierJournal.Principal p=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+            CheckoutJournal.Record r=CheckoutJournal.read(db,id);if(r==null)throw new IllegalStateException("Unknown checkout request");
+            CashierJournal.Shift shift=CashierJournal.requireCheckoutLink(db,p,id,"PENDING".equals(r.state));
+            if("PENDING".equals(r.state)){
+                DrawerJournal.requireNoPending(db,shift.id);
+                ShiftMath.addPayment(CashierJournal.expected(db,shift),r.total);
+            }
+            CheckoutJournal.Record applied=applyCheckout(db,id,fingerprint,"Ordinary checkout ");
+            if("PENDING".equals(r.state))ProductionPolicy.onNewSale(db,p,applied.serviceId,applied.id,System.currentTimeMillis());
+            return applied;
+        });
+    }
+    CheckoutJournal.Record cancelAuthorizedOrdinaryCheckout(String token,String id,String fingerprint,String reason){
+        return ordinaryOwnerTransaction(db->{
+            StockMath.validateRequestId(id);CashierJournal.Principal p=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+            CheckoutJournal.Record r=CheckoutJournal.read(db,id);if(r==null)throw new IllegalStateException("Unknown checkout request");
+            CashierJournal.requireCheckoutLink(db,p,id,"PENDING".equals(r.state));
+            return cancelCheckout(db,id,fingerprint,reason);
+        });
+    }
     void signOutOrdinaryOwner(String token){
         ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);CashierJournal.signOut(db,token,System.currentTimeMillis());return null;});
     }
@@ -1453,6 +1534,9 @@ public final class CatalogStore extends SQLiteOpenHelper {
         if(result==null)throw new IllegalStateException("Staged checkout unavailable");return result;
     }
     private static CheckoutJournal.Record applyCheckout(SQLiteDatabase db,String id,String fingerprint){
+        return applyCheckout(db,id,fingerprint,"Preview checkout ");
+    }
+    private static CheckoutJournal.Record applyCheckout(SQLiteDatabase db,String id,String fingerprint,String auditPrefix){
         StockMath.validateRequestId(id);
         CheckoutJournal.Record r=CheckoutJournal.read(db,id);
         if(r==null)throw new IllegalStateException("Unknown checkout request");
@@ -1464,7 +1548,7 @@ public final class CatalogStore extends SQLiteOpenHelper {
         for(CheckoutPlan.Consumption m:current.materials){
             String movementId=java.util.UUID.randomUUID().toString();
             if(readRequest(db,"request_id=?",movementId)!=null)throw new IllegalStateException("Stock operation ID collision");
-            StockMath.Balance result=appendMovement(db,movementId,m.materialId,m.catalogRevision,m.stockRevision,-m.quantityMilli,"Preview checkout "+id);
+            StockMath.Balance result=appendMovement(db,movementId,m.materialId,m.catalogRevision,m.stockRevision,-m.quantityMilli,auditPrefix+id);
             if(result.quantity!=m.afterMilli||result.revision!=m.stockRevision+1)throw new IllegalStateException("Stock result differs from confirmed snapshot");
             CheckoutJournal.link(db,id,m.materialId,movementId);
         }
