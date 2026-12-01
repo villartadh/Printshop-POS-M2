@@ -68,9 +68,9 @@ public final class CatalogStore extends SQLiteOpenHelper {
     }
     /** Called inside the write transaction, so session revocation/initialization cannot race a write. */
     private CashierJournal.Principal authorizeCatalogWrite(SQLiteDatabase db,String token){
-        if(token!=null)return requireFixtureOwner(db,token);
+        if(token!=null)return fixtureCheckoutWrites?requireFixtureOwner(db,token):requireOrdinaryOwner(db,token);
         if(CashierJournal.initialized(db))
-            throw new IllegalStateException("Use owner-authorized training administration");
+            throw new IllegalStateException("Use owner-authorized catalog administration");
         return null;
     }
     private CashierJournal.Principal requireFixtureOwner(SQLiteDatabase db,String token){
@@ -446,6 +446,190 @@ public final class CatalogStore extends SQLiteOpenHelper {
         try{T result=action.run(db);db.setTransactionSuccessful();return result;}
         finally{db.endTransaction();}
     }
+    /** Isolated ordinary owner foundation; not exposed by the preview UI.
+     * Existing populated preview catalogs require an explicit migration, never silent account setup.
+     * Ordinary checkout, restore replacement and automatic recovery remain disabled.
+     */
+    private String ordinaryOwnerToken(String token){
+        if(fixtureCheckoutWrites||token==null)throw new IllegalStateException("Ordinary owner sign in required");
+        return token;
+    }
+    static final class OrdinaryPricingView {
+        final CatalogEntry service;final PricingProfile profile;
+        OrdinaryPricingView(CatalogEntry service,PricingProfile profile){this.service=service;this.profile=profile;}
+    }
+    OrdinaryPricingView authorizedOrdinaryPricing(String token,String id){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);CatalogEntry service=read(db,id);
+            if(service.kind!=CatalogEntry.Kind.SERVICE||service.archived)throw new IllegalStateException("Active service required");
+            return new OrdinaryPricingView(service,readPricing(db,id));
+        });
+    }
+    PricingProfile saveAuthorizedOrdinaryPricing(String token,String serviceId,long serviceRevision,long expectedPricingRevision,
+                                      PricingMath.Method method,boolean pagesAndCopies,List<PricingMath.Tier> tiers) {
+        return savePricing(ordinaryOwnerToken(token),serviceId,serviceRevision,expectedPricingRevision,method,pagesAndCopies,tiers);
+    }
+    CatalogEntry createAuthorizedOrdinaryCatalog(String token,CatalogEntry.Kind kind, String name, String unit, String price) {
+        return create(ordinaryOwnerToken(token),kind,name,unit,price);
+    }
+    CatalogEntry createAuthorizedOrdinaryCatalog(String token,String id,CatalogEntry.Kind kind,String name,String unit,String price){
+        return create(ordinaryOwnerToken(token),new CatalogEntry(id,kind,name,unit,QuoteMath.parseCentavos(price),1,false),true);
+    }
+    CatalogEntry editAuthorizedOrdinaryCatalog(String token,String id,long expectedRevision,String name,String unit,String price){
+        return mutate(ordinaryOwnerToken(token),id,expectedRevision,current->current.edit(name,unit,price),"EDIT");
+    }
+    CatalogEntry archiveAuthorizedOrdinaryCatalog(String token,String id,long expectedRevision,boolean archived){
+        return mutate(ordinaryOwnerToken(token),id,expectedRevision,current->current.archive(archived),archived?"ARCHIVE":"RESTORE");
+    }
+    static final class OrdinaryRecipeView {
+        final CatalogEntry service;final long revision;final CatalogPage materials;
+        final List<RecipeBinding> bindings;final MaterialCost.Estimate estimate;
+        OrdinaryRecipeView(CatalogEntry service,long revision,CatalogPage materials,List<RecipeBinding> bindings,MaterialCost.Estimate estimate){
+            this.service=service;this.revision=revision;this.materials=materials;
+            this.bindings=java.util.Collections.unmodifiableList(new ArrayList<>(bindings));this.estimate=estimate;
+        }
+        long usage(String id){for(RecipeBinding binding:bindings)if(binding.materialId.equals(id))return binding.quantityMilli;return 0;}
+    }
+    OrdinaryRecipeView authorizedOrdinaryRecipe(String token,String id,int offset){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);CatalogEntry service=read(db,id);
+            if(service.kind!=CatalogEntry.Kind.SERVICE||service.archived)throw new IllegalStateException("Active service required");
+            List<RecipeBinding> bindings=readRecipeBindings(db,id);
+            List<MaterialCost.Component> components=new ArrayList<>();MaterialCost.Estimate estimate=null;
+            try{
+                for(RecipeBinding binding:bindings){
+                    CatalogEntry material=read(db,binding.materialId);
+                    if(material.archived||material.kind!=CatalogEntry.Kind.MATERIAL||!material.unit.equals(binding.unit))
+                        throw new IllegalStateException("Material unavailable");
+                    components.add(new MaterialCost.Component(material.centavos,binding.quantityMilli,stockBalance(db,material.id).quantity));
+                }
+                estimate=MaterialCost.estimate(components,1);
+            }catch(IllegalArgumentException|IllegalStateException unavailable){/* Expose unavailable estimate, not a false cost. */}
+            return new OrdinaryRecipeView(service,recipeRevision(db,id),catalogPage(db,CatalogEntry.Kind.MATERIAL,false,offset),bindings,estimate);
+        });
+    }
+    long setAuthorizedOrdinaryMaterialUsage(String token,String serviceId,long serviceRevision,String materialId,long materialRevision,long expectedRecipeRevision,long quantityMilli) {
+        return setMaterialUsage(ordinaryOwnerToken(token),serviceId,serviceRevision,materialId,materialRevision,expectedRecipeRevision,quantityMilli);
+    }
+    StockRequest stageAuthorizedOrdinaryStock(String token,String requestId,String id,long catalogRevision,long expectedStockRevision,long delta,String note) {
+        return stageStock(ordinaryOwnerToken(token),requestId,id,catalogRevision,expectedStockRevision,delta,note);
+    }
+    StockMath.Balance applyAuthorizedOrdinaryStock(String token,String requestId) {
+        return applyStagedStock(ordinaryOwnerToken(token),requestId);
+    }
+    void cancelAuthorizedOrdinaryStock(String token,String requestId) {
+        cancelStagedStock(ordinaryOwnerToken(token),requestId);
+    }
+    private <T> T ordinaryOwnerTransaction(FixtureAction<T> action){
+        if(fixtureCheckoutWrites)throw new IllegalStateException("Ordinary database required");
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{T result=action.run(db);db.setTransactionSuccessful();return result;}
+        finally{db.endTransaction();}
+    }
+    private static CashierJournal.Principal requireOrdinaryOwner(SQLiteDatabase db,String token){
+        CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+        CashierSecurity.requireOwner(actor.role);return actor;
+    }
+    enum OrdinaryOwnerState { EMPTY, EXISTING_CATALOG, CONFIGURED }
+    OrdinaryOwnerState ordinaryOwnerState(){
+        return ordinaryOwnerTransaction(db->{
+            if(CashierJournal.initialized(db))return OrdinaryOwnerState.CONFIGURED;
+            try(Cursor rows=db.rawQuery("SELECT COUNT(*) FROM catalog",null)){
+                if(!rows.moveToFirst())throw new IllegalStateException("Catalog state unavailable");
+                return rows.getLong(0)==0?OrdinaryOwnerState.EMPTY:OrdinaryOwnerState.EXISTING_CATALOG;
+            }
+        });
+    }
+    CashierJournal.Principal bootstrapOrdinaryOwner(String username,char[] password){
+        return ordinaryOwnerTransaction(db->{
+            try(Cursor c=db.rawQuery("SELECT COUNT(*) FROM catalog",null)){
+                if(!c.moveToFirst()||c.getLong(0)!=0)throw new IllegalStateException("Existing catalog requires explicit migration");
+            }
+            NativeBackupSnapshot.requireRestoreReady(db);
+            return CashierJournal.bootstrap(db,username,password,System.currentTimeMillis());
+        });
+    }
+    /** Explicit local setup for a populated, previously unauthenticated catalog.
+     * Retain encrypted pre-setup recovery before committing the owner account.
+     * This is not a live restore.
+     */
+    java.nio.file.Path migrateOrdinaryOwner(String username,char[] password,char[] recoveryPassword,boolean confirmed){
+        if(!confirmed)throw new IllegalArgumentException("Explicit catalog migration confirmation required");
+        CashierSecurity.username(username);
+        CashierSecurity.validatePassword(password);
+        CashierSecurity.validatePassword(recoveryPassword);
+        if(java.util.Arrays.equals(password,recoveryPassword))throw new IllegalArgumentException("Use an independent recovery passphrase");
+        return ordinaryOwnerTransaction(db->{
+            if(CashierJournal.initialized(db))throw new IllegalStateException("Owner setup already completed");
+            NativeBackupSnapshot.requireRestoreReady(db);
+            byte[] archive=NativeBackupSnapshot.create(db,backupContext.getCacheDir(),recoveryPassword);
+            try{
+                NativeBackupSnapshot.review(db,backupContext.getCacheDir(),archive,recoveryPassword);
+                java.nio.file.Path directory=RecoveryArchive.ordinaryDirectory(backupContext.getFilesDir().toPath(),databasePath);
+                java.nio.file.Path recovery=RecoveryArchive.persist(directory,archive,SCHEMA_VERSION,recoveryPassword);
+                CashierJournal.bootstrap(db,username,password,System.currentTimeMillis());
+                return recovery;
+            }catch(java.io.IOException ex){throw new IllegalStateException("Unable to retain pre-setup recovery",ex);}
+            finally{java.util.Arrays.fill(archive,(byte)0);}
+        });
+    }
+    String signInOrdinaryOwner(String username,char[] password){
+        String token=ordinaryOwnerTransaction(db->{
+            long now=System.currentTimeMillis();
+            String result=CashierJournal.signIn(db,username,password,now);
+            if(result!=null){
+                CashierJournal.Principal principal=CashierJournal.requireSession(db,result,now);
+                if(principal.role!=CashierSecurity.Role.OWNER){CashierJournal.signOut(db,result,now);return null;}
+            }
+            return result;
+        });
+        if(token==null)throw new IllegalStateException("Sign in denied");
+        return token;
+    }
+    void signOutOrdinaryOwner(String token){
+        ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);CashierJournal.signOut(db,token,System.currentTimeMillis());return null;});
+    }
+    java.util.List<RecoveryArchive.Entry> listOrdinaryBackups(String token){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);
+            try{return RecoveryArchive.list(RecoveryArchive.ordinaryDirectory(backupContext.getFilesDir().toPath(),databasePath));}
+            catch(java.io.IOException ex){throw new IllegalStateException("Backup list unavailable",ex);}
+        });
+    }
+    String retainOrdinaryBackup(String token,char[] password){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);
+            byte[] archive=NativeBackupSnapshot.create(db,backupContext.getCacheDir(),password);
+            try{
+                NativeBackupSnapshot.review(db,backupContext.getCacheDir(),archive,password);
+                return RecoveryArchive.persist(RecoveryArchive.ordinaryDirectory(backupContext.getFilesDir().toPath(),databasePath),archive,SCHEMA_VERSION,password).getFileName().toString();
+            }catch(java.io.IOException ex){throw new IllegalStateException("Backup retention unavailable",ex);}
+            finally{java.util.Arrays.fill(archive,(byte)0);}
+        });
+    }
+    NativeBackupSnapshot.Review reviewRetainedOrdinaryBackup(String token,String name,char[] password){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);
+            byte[] archive=null;
+            try{
+                archive=RecoveryArchive.read(RecoveryArchive.ordinaryDirectory(backupContext.getFilesDir().toPath(),databasePath),name);
+                return NativeBackupSnapshot.review(db,backupContext.getCacheDir(),archive,password);
+            }catch(java.io.IOException ex){throw new IllegalStateException("Backup unavailable",ex);}
+            finally{if(archive!=null)java.util.Arrays.fill(archive,(byte)0);}
+        });
+    }
+    byte[] encryptedOrdinaryBackup(String token,char[] password){
+        return ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);return NativeBackupSnapshot.create(db,backupContext.getCacheDir(),password);});
+    }
+    NativeBackupSnapshot.Review reviewEncryptedOrdinaryBackup(String token,byte[] archive,char[] password){
+        return ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);return NativeBackupSnapshot.review(db,backupContext.getCacheDir(),archive,password);});
+    }
+    NativeBackupSnapshot.Review checkOrdinaryRestoreReadiness(String token,byte[] archive,char[] password){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);
+            return NativeBackupSnapshot.reviewForRestore(db,backupContext.getCacheDir(),archive,password,token);
+        });
+    }
     byte[] encryptedFixtureBackup(String token,char[] password){
         return fixtureTransaction(db->{requireFixtureOwner(db,token);return NativeBackupSnapshot.create(db,backupContext.getCacheDir(),password);});
     }
@@ -507,6 +691,9 @@ public final class CatalogStore extends SQLiteOpenHelper {
         boolean more=entries.size()>TrainingForms.PAGE_SIZE;
         if(more)entries.remove(entries.size()-1);
         return new CatalogPage(entries,more);
+    }
+    CatalogPage authorizedOrdinaryOwnerCatalog(String token,CatalogEntry.Kind kind,boolean archived,int offset){
+        return ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);return catalogPage(db,kind,archived,offset);});
     }
     CatalogPage authorizedFixtureOwnerCatalog(String token,CatalogEntry.Kind kind,boolean archived,int offset){
         return fixtureTransaction(db->{requireFixtureOwner(db,token);return catalogPage(db,kind,archived,offset);});
@@ -1293,6 +1480,13 @@ public final class CatalogStore extends SQLiteOpenHelper {
         final StockMath.Balance balance;
         final StockRequest pending;
         InventoryItem(CatalogEntry m,StockMath.Balance b,StockRequest p){material=m;balance=b;pending=p;}
+    }
+    InventoryItem authorizedOrdinaryInventoryItem(String token,String id){
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);CatalogEntry item=read(db,id);
+            if(item.kind!=CatalogEntry.Kind.MATERIAL||item.archived)throw new IllegalStateException("Active material required");
+            return new InventoryItem(item,stockBalance(db,id),pendingStock(db,id));
+        });
     }
     List<InventoryItem> authorizedFixtureInventory(String token){
         return fixtureTransaction(db->{

@@ -1,0 +1,596 @@
+package ph.printshop.pos;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.util.Arrays;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Local owner setup and session screen. No checkout or catalog mutation controls. */
+public final class OrdinaryOwnerActivity extends Activity {
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    // Worker-owned token. Never stored in an Intent, Bundle, preferences or a view.
+    private String token;
+    private volatile int generation;
+    private volatile boolean foreground;
+    private LinearLayout root;
+    private EditText username,password,repeat,recovery,recoveryRepeat;
+    private CheckBox consent;
+    private Button action;
+    private TextView status;
+
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    @Override protected void onResume(){
+        super.onResume();foreground=true;loadState();
+    }
+    private boolean current(int ticket){return foreground&&!isFinishing()&&!isDestroyed()&&ticket==generation;}
+    private void post(int ticket,Runnable task){runOnUiThread(()->{if(current(ticket))task.run();});}
+    private void surface(){
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        int padding=Math.round(20*getResources().getDisplayMetrics().density);
+        root.setPadding(padding,padding,padding,padding);scroll.addView(root);setContentView(scroll);
+        text("Local owner account",24);text("Android preview · local device only · no sales enabled",14);
+        username=password=repeat=recovery=recoveryRepeat=null;consent=null;action=null;
+        status=text("",16);
+    }
+    private TextView text(String value,int size){
+        TextView view=new TextView(this);view.setText(value);view.setTextSize(size);root.addView(view);return view;
+    }
+    private EditText field(String hint,boolean secret){
+        EditText view=new EditText(this);view.setHint(hint);view.setSingleLine(true);view.setSaveEnabled(false);
+        view.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(secret?128:32)});
+        view.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+        if(android.os.Build.VERSION.SDK_INT>=26)view.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
+        root.addView(view);return view;
+    }
+    private Button button(String label,Runnable task){
+        Button b=new Button(this);b.setText(label);root.addView(b);b.setOnClickListener(v->task.run());return b;
+    }
+    private void loadState(){
+        final int ticket=++generation;surface();status.setText("Checking local account…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.OrdinaryOwnerState state=store.ordinaryOwnerState();
+                post(ticket,()->showForm(state));
+            }catch(RuntimeException ex){post(ticket,()->{status.setText("Account unavailable. Close and reopen the app after resolving database recovery.");button("Close",this::finish);});}
+        });
+    }
+    private void showForm(CatalogStore.OrdinaryOwnerState state){
+        surface();
+        boolean configured=state==CatalogStore.OrdinaryOwnerState.CONFIGURED;
+        boolean migration=state==CatalogStore.OrdinaryOwnerState.EXISTING_CATALOG;
+        status.setText(configured?"Sign in as the local owner.":migration?
+            "Existing catalog detected. Setup requires an encrypted recovery copy. After setup, old unauthenticated editing is disabled.":
+            "Create the first local owner. Choose a unique password (12–128 characters).");
+        username=field("Owner username",false);password=field("Owner password",true);
+        if(!configured){
+            repeat=field("Confirm owner password",true);
+            if(migration){
+                text("Choose a different recovery passphrase. Keep it safe; an encrypted copy is retained privately on this device.",16);
+                recovery=field("Recovery passphrase",true);recoveryRepeat=field("Confirm recovery passphrase",true);
+            }
+            consent=new CheckBox(this);consent.setText(migration?"I confirm owner setup and encrypted pre-setup recovery.":"I confirm first owner account setup.");
+            consent.setSaveEnabled(false);root.addView(consent);
+        }
+        action=button(configured?"Sign in":migration?"Protect existing catalog":"Create owner",()->submit(state));
+        if(consent!=null){action.setEnabled(false);consent.setOnCheckedChangeListener((v,checked)->action.setEnabled(checked));}
+        button("Close",this::finish);
+    }
+    private static char[] secret(EditText field){
+        if(field==null)return new char[0];
+        Editable value=field.getText();char[] chars=new char[value.length()];value.getChars(0,value.length(),chars,0);value.clear();return chars;
+    }
+    private void clearFields(){
+        for(EditText field:new EditText[]{username,password,repeat,recovery,recoveryRepeat})if(field!=null)field.getText().clear();
+    }
+    private void submit(CatalogStore.OrdinaryOwnerState state){
+        boolean configured=state==CatalogStore.OrdinaryOwnerState.CONFIGURED;
+        boolean migration=state==CatalogStore.OrdinaryOwnerState.EXISTING_CATALOG;
+        if(!foreground||!action.isEnabled()||(!configured&&(consent==null||!consent.isChecked())))return;
+        String user=username.getText().toString();
+        char[] pass=secret(password),confirmation=secret(repeat),archive=secret(recovery),archiveConfirmation=secret(recoveryRepeat);
+        boolean valid=true;
+        try{
+            CashierSecurity.username(user);
+            if(!configured){
+                CashierSecurity.validatePassword(pass);
+                if(!Arrays.equals(pass,confirmation))throw new IllegalArgumentException();
+                if(migration){CashierSecurity.validatePassword(archive);if(!Arrays.equals(archive,archiveConfirmation)||Arrays.equals(pass,archive))throw new IllegalArgumentException();}
+            }else if(pass.length==0||pass.length>128)throw new IllegalArgumentException();
+        }catch(IllegalArgumentException ex){valid=false;}
+        Arrays.fill(confirmation,'\0');Arrays.fill(archiveConfirmation,'\0');
+        if(!valid){
+            Arrays.fill(pass,'\0');Arrays.fill(archive,'\0');
+            status.setText("Check username, password length and matching confirmations; recovery must use a different passphrase.");return;
+        }
+        final int ticket=++generation;
+        action.setEnabled(false);if(consent!=null)consent.setEnabled(false);
+        username.setEnabled(false);password.setEnabled(false);
+        if(repeat!=null)repeat.setEnabled(false);if(recovery!=null)recovery.setEnabled(false);if(recoveryRepeat!=null)recoveryRepeat.setEnabled(false);
+        status.setText(configured?"Signing in…":"Protecting local catalog…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                if(configured){
+                    token=store.signInOrdinaryOwner(user,pass);
+                    post(ticket,()->{if(selectedDocument!=null)showDocumentForm();else showSignedIn();});
+                }else{
+                    if(migration)store.migrateOrdinaryOwner(user,pass,archive,true);else store.bootstrapOrdinaryOwner(user,pass);
+                    post(ticket,()->{showForm(CatalogStore.OrdinaryOwnerState.CONFIGURED);status.setText("Owner setup completed. Sign in with your new password.");});
+                }
+            }catch(RuntimeException ex){post(ticket,()->{showForm(state);status.setText(configured?"Sign in denied. Check credentials or wait before retrying.":"Owner setup could not be completed. Reopen this screen to check account state.");});}
+            finally{Arrays.fill(pass,'\0');Arrays.fill(archive,'\0');}
+        });
+    }
+    private void showSignedIn(){
+        surface();status.setText("Owner signed in.");
+        button("Manage services",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,0,""));
+        button("Manage materials",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,0,""));
+        button("Local backups",()->loadBackups(0,""));
+        button("Sign out",()->{surface();status.setText("Signing out…");worker.execute(this::revoke);loadState();});
+        button("Close",this::finish);
+    }
+    private static final int EXPORT_DOCUMENT=8121, REVIEW_DOCUMENT=8122;
+    private android.net.Uri selectedDocument;
+    private boolean exportDocument;
+    private void chooseDocument(boolean export){
+        selectedDocument=null;
+        android.content.Intent picker=new android.content.Intent(export?android.content.Intent.ACTION_CREATE_DOCUMENT:android.content.Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("application/octet-stream");
+        if(export)picker.putExtra(android.content.Intent.EXTRA_TITLE,"printshop-"+java.util.UUID.randomUUID()+".psbak");
+        // Revoke before handing control to an external provider, including
+        // launch failures or activities that do not emit a separate pause.
+        clearFields();worker.execute(this::revoke);loadState();
+        try{startActivityForResult(picker,export?EXPORT_DOCUMENT:REVIEW_DOCUMENT);}
+        catch(RuntimeException ex){selectedDocument=null;}
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=EXPORT_DOCUMENT&&request!=REVIEW_DOCUMENT)return;
+        selectedDocument=result==RESULT_OK&&data!=null?data.getData():null;
+        exportDocument=request==EXPORT_DOCUMENT;
+        // Also revoke for a picker which returns without a separate pause callback.
+        worker.execute(this::revoke);
+        if(foreground)loadState();
+    }
+    private void showDocumentForm(){
+        android.net.Uri target=selectedDocument;boolean export=exportDocument;
+        surface();status.setText(export?"Export encrypted backup":"Inspect selected encrypted backup");
+        text(export?"Create a fresh encrypted snapshot at the selected destination. Only ciphertext leaves this app.":"Read-only inspection. The active database will not be replaced.",16);
+        recovery=field("Backup passphrase",true);
+        if(export)recoveryRepeat=field("Confirm backup passphrase",true);
+        button(export?"Export and verify":"Inspect selected backup",()->{
+            char[] pass=secret(recovery),repeat=secret(recoveryRepeat);
+            boolean valid=true;
+            try{CashierSecurity.validatePassword(pass);if(export&&!Arrays.equals(pass,repeat))valid=false;}
+            catch(IllegalArgumentException ex){valid=false;}
+            finally{Arrays.fill(repeat,(char)0);}
+            if(!valid){Arrays.fill(pass,(char)0);status.setText("Check passphrase length and confirmation.");return;}
+            selectedDocument=null;
+            int ticket=++generation;surface();status.setText("Verifying encrypted document…");
+            worker.execute(()->{
+                byte[] archive=null;
+                try{
+                    if(!foreground||ticket!=generation)return;
+                    try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                        if(export){
+                            archive=store.encryptedOrdinaryBackup(token,pass);
+                            store.reviewEncryptedOrdinaryBackup(token,archive,pass);
+                            if(!foreground||ticket!=generation)return;
+                            try(java.io.OutputStream out=getContentResolver().openOutputStream(target,"wt")){BackupFileTransfer.write(out,archive);}
+                            try(java.io.InputStream in=getContentResolver().openInputStream(target)){BackupFileTransfer.verify(in,archive);}
+                            post(ticket,()->loadBackups(0,"Encrypted backup exported and verified."));
+                        }else{
+                            try(java.io.InputStream in=getContentResolver().openInputStream(target)){archive=BackupFileTransfer.read(in);}
+                            NativeBackupSnapshot.Review review=store.reviewEncryptedOrdinaryBackup(token,archive,pass);
+                            boolean ready;
+                            try{store.checkOrdinaryRestoreReadiness(token,archive,pass);ready=true;}
+                            catch(IllegalArgumentException|IllegalStateException blocked){ready=false;}
+                            final boolean advisoryReady=ready;
+                            final byte[] reviewedDigest=sha256(archive);
+                            post(ticket,()->{
+                                surface();status.setText("Selected backup verified. Live data unchanged.");
+                                text("Schema: "+review.schema+" · Sales: "+review.sales+" · Pending operations: "+review.pendingOperations,16);
+                                text("Current open shifts: "+review.currentOpenShifts+" · Pending operations: "+review.currentPendingOperations,16);
+                                text(advisoryReady?"Restore readiness: preliminary checks passed.":"Restore readiness: blocked by unresolved operations, account security or synchronization history.",16);
+                                text("Read-only advisory result. Exclusive stopped-database checks and explicit consent are still required. No data was replaced.",14);
+                                if(advisoryReady)button("Prepare reviewed restore",()->showRestoreForm(target,reviewedDigest));
+                                button("Back to backups",()->loadBackups(0,""));
+                            });
+                        }
+                    }
+                }catch(java.io.IOException|RuntimeException ex){post(ticket,()->{
+                    surface();status.setText("Document could not be verified. Keep original data and discard any incomplete export.");
+                    button("Back to backups",()->loadBackups(0,""));
+                });}
+                finally{if(archive!=null)Arrays.fill(archive,(byte)0);Arrays.fill(pass,(char)0);}
+            });
+        });
+        button("Cancel",()->{selectedDocument=null;loadBackups(0,"");});
+    }
+    private static byte[] sha256(byte[] bytes){
+        try{return java.security.MessageDigest.getInstance("SHA-256").digest(bytes);}
+        catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
+    }
+    private void showRestoreForm(android.net.Uri source,byte[] digest){
+        surface();status.setText("Confirm reviewed database restoration");
+        text("This replaces the current local database with the reviewed backup. A verified encrypted recovery copy is retained first. Keep both passphrases safe. Sign in again after restoration.",16);
+        password=field("Owner password",true);
+        repeat=field("Backup passphrase",true);
+        recovery=field("Recovery passphrase",true);
+        recoveryRepeat=field("Confirm recovery passphrase",true);
+        consent=new CheckBox(this);consent.setSaveEnabled(false);
+        consent.setText("I confirm replacement of the current local database.");root.addView(consent);
+        action=button("Restore reviewed database",()->{
+            if(!foreground||!consent.isChecked()||!action.isEnabled())return;
+            char[] owner=secret(password),sourcePass=secret(repeat),recoveryPass=secret(recovery),again=secret(recoveryRepeat);
+            boolean valid=true;
+            try{
+                CashierSecurity.validatePassword(owner);CashierSecurity.validatePassword(sourcePass);CashierSecurity.validatePassword(recoveryPass);
+                if(!Arrays.equals(recoveryPass,again)||Arrays.equals(owner,recoveryPass)||Arrays.equals(sourcePass,recoveryPass))valid=false;
+            }catch(IllegalArgumentException ex){valid=false;}
+            finally{Arrays.fill(again,(char)0);}
+            if(!valid){
+                Arrays.fill(owner,(char)0);Arrays.fill(sourcePass,(char)0);Arrays.fill(recoveryPass,(char)0);
+                status.setText("Use matching recovery passphrases distinct from owner and backup passphrases.");return;
+            }
+            int ticket=++generation;surface();status.setText("Restoring reviewed database…");
+            worker.execute(()->{
+                byte[] archive=null;boolean success=false;
+                try{
+                    if(!foreground||ticket!=generation)return;
+                    try(java.io.InputStream in=getContentResolver().openInputStream(source)){archive=BackupFileTransfer.read(in);}
+                    if(!java.security.MessageDigest.isEqual(digest,sha256(archive)))throw new IllegalArgumentException("Reviewed file changed");
+                    if(!foreground||ticket!=generation)return;
+                    NativeRestoreCoordinator.restoreOrdinary(getApplicationContext(),"preview-catalog.db",token,owner,archive,sourcePass,recoveryPass,true);
+                    success=true;
+                }catch(java.io.IOException|RuntimeException refused){/* Fail closed; never retry replacement automatically. */}
+                finally{
+                    if(archive!=null)Arrays.fill(archive,(byte)0);
+                    Arrays.fill(owner,(char)0);Arrays.fill(sourcePass,(char)0);Arrays.fill(recoveryPass,(char)0);
+                    revoke();
+                }
+                final boolean restored=success;
+                post(ticket,()->{
+                    surface();status.setText(restored?"Database restored. Encrypted recovery retained. Sign in again.":"Restore not confirmed. Reopen the app to verify current database state.");
+                    button("Return to sign-in",this::loadState);
+                    button("Close",this::finish);
+                });
+            });
+        });
+        action.setEnabled(false);consent.setOnCheckedChangeListener((v,checked)->action.setEnabled(checked));
+        button("Cancel",()->loadBackups(0,""));
+    }
+    private void loadBackups(int offset,String notice){
+        int ticket=++generation;surface();status.setText("Loading local backups…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                java.util.List<RecoveryArchive.Entry> entries=store.listOrdinaryBackups(token);
+                post(ticket,()->{
+                    surface();status.setText(notice.isEmpty()?"Encrypted local backups":notice);
+                    text("Keep the independent passphrase safe. Export a separate encrypted copy for device loss. Restore requires inspection of an external backup and explicit owner confirmation.",16);
+                    button("Create encrypted backup",()->backupForm(null,offset));
+                    button("Export encrypted backup",()->chooseDocument(true));
+                    button("Inspect external backup",()->chooseDocument(false));
+                    int end=Math.min(entries.size(),offset+TrainingForms.PAGE_SIZE);
+                    for(int i=offset;i<end;i++){
+                        RecoveryArchive.Entry entry=entries.get(i);
+                        text(new java.util.Date(entry.modified).toString(),14);
+                        button("Review "+entry.name,()->backupForm(entry.name,offset));
+                    }
+                    if(offset>0)button("Previous page",()->loadBackups(Math.max(0,offset-TrainingForms.PAGE_SIZE),""));
+                    if(end<entries.size())button("Next page",()->loadBackups(end,""));
+                    button("Owner menu",this::showSignedIn);
+                });
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void backupForm(String name,int offset){
+        surface();status.setText(name==null?"Create encrypted local backup":"Review encrypted local backup");
+        text(name==null?"Use a separate passphrase of 12–128 characters. This creates a private copy, not an off-device backup.":"Review is read-only and does not replace the live database.",16);
+        recovery=field("Backup passphrase",true);
+        if(name==null)recoveryRepeat=field("Confirm backup passphrase",true);
+        button(name==null?"Save encrypted backup":"Inspect encrypted backup",()->{
+            char[] pass=secret(recovery),confirmation=secret(recoveryRepeat);
+            boolean valid=true;
+            try{CashierSecurity.validatePassword(pass);if(name==null&&!Arrays.equals(pass,confirmation))valid=false;}
+            catch(IllegalArgumentException ex){valid=false;}
+            finally{Arrays.fill(confirmation,'\0');}
+            if(!valid){Arrays.fill(pass,'\0');status.setText("Check passphrase length and confirmation.");return;}
+            int ticket=++generation;surface();status.setText("Verifying encrypted backup…");
+            worker.execute(()->{
+                try{
+                    if(!foreground||ticket!=generation)return;
+                    try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                        if(name==null){
+                            String saved=store.retainOrdinaryBackup(token,pass);
+                            post(ticket,()->{
+                                surface();status.setText("Encrypted backup saved and verified.");
+                                button("Review saved backup",()->backupForm(saved,0));
+                                button("Back to backups",()->loadBackups(0,""));
+                            });
+                        }else{
+                            NativeBackupSnapshot.Review review=store.reviewRetainedOrdinaryBackup(token,name,pass);
+                            post(ticket,()->{
+                                surface();status.setText("Encrypted backup verified. Live data unchanged.");
+                                text("Schema: "+review.schema+" · Sales: "+review.sales+" · Open shifts: "+review.openShifts,16);
+                                text("Pending operations: "+review.pendingOperations+" · Sync history: "+review.syncHistory,16);
+                                button("Back to backups",()->loadBackups(offset,""));
+                            });
+                        }
+                    }
+                }catch(RuntimeException ex){post(ticket,()->{
+                    surface();status.setText("Backup could not be confirmed. Check passphrase or reload the list before retrying.");
+                    button("Back to backups",()->loadBackups(offset,""));
+                });}
+                finally{Arrays.fill(pass,'\0');}
+            });
+        });
+        button("Cancel",()->loadBackups(offset,""));
+    }
+    private void loadCatalog(CatalogEntry.Kind kind,boolean archived,int offset,String notice){
+        int ticket=++generation;surface();status.setText("Loading protected catalog…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.CatalogPage page=store.authorizedOrdinaryOwnerCatalog(token,kind,archived,offset);
+                post(ticket,()->showCatalog(kind,archived,offset,page,notice));
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void catalogUnavailable(){
+        surface();status.setText("Catalog unavailable. Sign in again to continue.");
+        button("Return to sign-in",()->{worker.execute(this::revoke);loadState();});
+        button("Close",this::finish);
+    }
+    private String kindLabel(CatalogEntry.Kind kind){return kind==CatalogEntry.Kind.SERVICE?"Service":"Material";}
+    private void showCatalog(CatalogEntry.Kind kind,boolean archived,int offset,CatalogStore.CatalogPage page,String notice){
+        surface();String label=kindLabel(kind);
+        status.setText(notice.isEmpty()?label+" catalog · "+(archived?"Archived":"Active"):notice);
+        button("Owner menu",this::showSignedIn);
+        button(archived?"Show active":"Show archived",()->loadCatalog(kind,!archived,0,""));
+        if(!archived)button("Add "+label.toLowerCase(java.util.Locale.ROOT),()->showCatalogEditor(kind,null,offset));
+        if(page.entries.isEmpty())text("No entries on this page.",16);
+        for(CatalogEntry item:page.entries){
+            text(item.name+" · "+item.unit+" · "+QuoteMath.display(item.centavos),16);
+            if(!archived)button("Edit "+item.name,()->showCatalogEditor(kind,item,offset));
+            if(!archived&&kind==CatalogEntry.Kind.MATERIAL)button("Stock "+item.name,()->loadStock(item.id,offset,""));
+            if(!archived&&kind==CatalogEntry.Kind.SERVICE){
+                button("Pricing "+item.name,()->loadPricing(item.id,offset));
+                button("Materials "+item.name,()->loadRecipe(item.id,offset,0,""));
+            }
+            button((archived?"Restore ":"Archive ")+item.name,()->confirmArchive(kind,item,offset));
+        }
+        if(offset>0)button("Previous page",()->loadCatalog(kind,archived,offset-TrainingForms.PAGE_SIZE,""));
+        if(page.more)button("Next page",()->loadCatalog(kind,archived,offset+TrainingForms.PAGE_SIZE,""));
+    }
+    private EditText catalogField(String hint,String value,int max,boolean money){
+        EditText field=new EditText(this);field.setHint(hint);field.setSingleLine(true);field.setSaveEnabled(false);
+        field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});
+        field.setInputType(money?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL:InputType.TYPE_CLASS_TEXT);
+        field.setText(value);root.addView(field);return field;
+    }
+    private void showCatalogEditor(CatalogEntry.Kind kind,CatalogEntry item,int offset){
+        surface();status.setText((item==null?"Add ":"Edit ")+kindLabel(kind).toLowerCase(java.util.Locale.ROOT));
+        EditText name=catalogField("Catalog name",item==null?"":item.name,80,false);
+        EditText unit=catalogField("Catalog unit",item==null?"":item.unit,24,false);
+        EditText amount=catalogField("Amount (PHP)",item==null?"":TrainingForms.money(item.centavos),16,true);
+        String id=item==null?java.util.UUID.randomUUID().toString():item.id;
+        button("Save catalog entry",()->{
+            String n=name.getText().toString(),u=unit.getText().toString(),price=amount.getText().toString();
+            try{new CatalogEntry(id,kind,n,u,QuoteMath.parseCentavos(price),item==null?1:item.revision,false);}
+            catch(IllegalArgumentException ex){status.setText("Enter a valid name, unit and amount.");return;}
+            runCatalogMutation(kind,false,offset,store->{
+                if(item==null)store.createAuthorizedOrdinaryCatalog(token,id,kind,n,u,price);
+                else store.editAuthorizedOrdinaryCatalog(token,id,item.revision,n,u,price);
+            },"Catalog entry saved.");
+        });
+        button("Cancel",()->loadCatalog(kind,false,offset,""));
+    }
+    private void confirmArchive(CatalogEntry.Kind kind,CatalogEntry item,int offset){
+        surface();String verb=item.archived?"Restore":"Archive";
+        status.setText(verb+" "+item.name+"? History is retained.");
+        button("Confirm "+verb.toLowerCase(java.util.Locale.ROOT),()->runCatalogMutation(kind,item.archived,offset,
+            store->store.archiveAuthorizedOrdinaryCatalog(token,item.id,item.revision,!item.archived),verb+" completed."));
+        button("Cancel",()->loadCatalog(kind,item.archived,offset,""));
+    }
+    private interface CatalogMutation{void run(CatalogStore store);}
+    private void runCatalogMutation(CatalogEntry.Kind kind,boolean archived,int offset,CatalogMutation mutation,String notice){
+        int ticket=++generation;surface();status.setText("Saving protected catalog…");
+        worker.execute(()->{
+            if(!foreground||ticket!=generation)return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                mutation.run(store);
+                CatalogStore.CatalogPage page=store.authorizedOrdinaryOwnerCatalog(token,kind,archived,offset);
+                post(ticket,()->showCatalog(kind,archived,offset,page,notice));
+            }catch(RuntimeException ex){
+                // No automatic replay on an ambiguous write; reload the authenticated catalog.
+                post(ticket,()->{surface();status.setText("Change could not be confirmed. Reload the catalog before retrying.");
+                    button("Reload catalog",()->loadCatalog(kind,archived,0,""));
+                    button("Owner menu",this::showSignedIn);});
+            }
+        });
+    }
+    private void loadPricing(String id,int offset){
+        int ticket=++generation;surface();status.setText("Loading protected pricing…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.OrdinaryPricingView view=store.authorizedOrdinaryPricing(token,id);
+                post(ticket,()->showPricing(view,offset,view.profile.method,view.profile.pagesAndCopies,view.profile.tiers));
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void showPricing(CatalogStore.OrdinaryPricingView view,int offset,PricingMath.Method selected,boolean usePages,java.util.List<PricingMath.Tier> tiers){
+        surface();status.setText("Service pricing");
+        text(view.service.name+" · "+QuoteMath.display(view.service.centavos)+" base rate",16);
+        text("Billing method",16);
+        PricingMath.Method[] methods=PricingMath.Method.values();
+        String[] labels=new String[methods.length];
+        for(int i=0;i<methods.length;i++)labels[i]=PricingProfile.label(methods[i]);
+        android.widget.Spinner method=new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);method.setAdapter(adapter);
+        method.setSelection(selected.ordinal());method.setSaveEnabled(false);root.addView(method);
+        CheckBox pages=new CheckBox(this);pages.setText("Use pages × copies");pages.setChecked(usePages);pages.setSaveEnabled(false);root.addView(pages);
+        text("Bulk tiers (minimum billable quantity and rate)",16);
+        for(PricingMath.Tier tier:tiers){
+            String threshold=PricingMath.displayQuantity(tier.minQuantityHundredths);
+            text(threshold+" · "+QuoteMath.display(tier.rateCentavos),16);
+            button("Remove tier "+threshold,()->{
+                java.util.List<PricingMath.Tier> next=new java.util.ArrayList<>(tiers);next.remove(tier);
+                showPricing(view,offset,methods[method.getSelectedItemPosition()],pages.isChecked(),next);
+            });
+        }
+        EditText threshold=catalogField("Tier minimum quantity","",9,true);
+        EditText rate=catalogField("Tier rate (PHP)","",16,true);
+        button("Add bulk tier",()->{
+            try{
+                PricingMath.Method choice=methods[method.getSelectedItemPosition()];
+                java.util.List<PricingMath.Tier> next=TrainingForms.addTier(choice,pages.isChecked(),tiers,threshold.getText().toString(),rate.getText().toString());
+                showPricing(view,offset,choice,pages.isChecked(),next);
+            }catch(IllegalArgumentException ex){status.setText("Invalid tier or incompatible pricing method.");}
+        });
+        button("Save pricing",()->{
+            try{
+                PricingProfile candidate=new PricingProfile(view.profile.revision,methods[method.getSelectedItemPosition()],pages.isChecked(),tiers);
+                if(view.profile.sameConfiguration(candidate)){status.setText("No pricing changes.");return;}
+                runCatalogMutation(CatalogEntry.Kind.SERVICE,false,offset,store->store.saveAuthorizedOrdinaryPricing(token,view.service.id,
+                    view.service.revision,view.profile.revision,candidate.method,candidate.pagesAndCopies,candidate.tiers),"Pricing saved.");
+            }catch(IllegalArgumentException ex){status.setText("Pages and copies require a document billing method.");}
+        });
+        button("Cancel",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,offset,""));
+    }
+    private void loadRecipe(String id,int serviceOffset,int materialOffset,String notice){
+        int ticket=++generation;surface();status.setText("Loading material recipe…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.OrdinaryRecipeView view=store.authorizedOrdinaryRecipe(token,id,materialOffset);
+                post(ticket,()->showRecipe(view,serviceOffset,materialOffset,notice));
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void showRecipe(CatalogStore.OrdinaryRecipeView view,int serviceOffset,int materialOffset,String notice){
+        surface();status.setText(notice.isEmpty()?"Service materials":notice);text(view.service.name,20);
+        text("Set material usage per recipe unit. This is an estimate, not a stock deduction.",16);
+        if(view.estimate==null)text("Material estimate unavailable. Review linked materials.",16);
+        else{
+            text("Estimated material cost: "+QuoteMath.display(view.estimate.costCentavos),18);
+            text(view.estimate.stockSufficient?"Stock sufficient for one recipe unit.":"Insufficient stock for one recipe unit.",16);
+        }
+        text("Linked materials: "+view.bindings.size(),16);
+        for(CatalogEntry material:view.materials.entries){
+            long usage=view.usage(material.id);
+            text(material.name+" · "+StockMath.display(usage)+" "+material.unit+" per recipe unit",16);
+            button("Set usage "+material.name,()->showRecipeUsage(view,material,serviceOffset,materialOffset));
+        }
+        if(view.materials.entries.isEmpty())text("No active materials on this page.",16);
+        if(materialOffset>0)button("Previous materials",()->loadRecipe(view.service.id,serviceOffset,materialOffset-TrainingForms.PAGE_SIZE,""));
+        if(view.materials.more)button("Next materials",()->loadRecipe(view.service.id,serviceOffset,materialOffset+TrainingForms.PAGE_SIZE,""));
+        button("Back to services",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,serviceOffset,""));
+    }
+    private void showRecipeUsage(CatalogStore.OrdinaryRecipeView view,CatalogEntry material,int serviceOffset,int materialOffset){
+        surface();status.setText("Material usage");
+        text(view.service.name+" · "+material.name+" ("+material.unit+")",16);
+        text("Enter the amount used per recipe unit. Enter zero to remove the link.",16);
+        EditText amount=catalogField("Material quantity",StockMath.display(view.usage(material.id)),13,true);
+        button("Save material usage",()->{
+            final long quantity;
+            try{quantity=StockMath.parse(amount.getText().toString());}
+            catch(IllegalArgumentException ex){status.setText("Enter a quantity with up to three decimal places.");return;}
+            if(quantity==view.usage(material.id)){status.setText("No material usage change.");return;}
+            int ticket=++generation;surface();status.setText("Saving material recipe…");
+            worker.execute(()->{
+                if(!foreground||ticket!=generation)return;
+                try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                    store.setAuthorizedOrdinaryMaterialUsage(token,view.service.id,view.service.revision,material.id,material.revision,view.revision,quantity);
+                    CatalogStore.OrdinaryRecipeView updated=store.authorizedOrdinaryRecipe(token,view.service.id,materialOffset);
+                    post(ticket,()->showRecipe(updated,serviceOffset,materialOffset,"Material usage saved."));
+                }catch(RuntimeException ex){post(ticket,()->{surface();status.setText("Recipe change could not be confirmed. Reload before retrying.");
+                    button("Reload recipe",()->loadRecipe(view.service.id,serviceOffset,materialOffset,""));button("Owner menu",this::showSignedIn);});}
+            });
+        });
+        button("Cancel",()->loadRecipe(view.service.id,serviceOffset,materialOffset,""));
+    }
+    private void loadStock(String id,int offset,String notice){
+        int ticket=++generation;surface();status.setText("Loading protected inventory…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.InventoryItem item=store.authorizedOrdinaryInventoryItem(token,id);
+                post(ticket,()->showStock(item,offset,notice));
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void showStock(CatalogStore.InventoryItem item,int offset,String notice){
+        surface();status.setText(notice.isEmpty()?"Material stock":notice);
+        text(item.material.name,20);
+        text("On hand: "+StockMath.display(item.balance.quantity)+" "+item.material.unit,18);
+        if(item.pending!=null){
+            CatalogStore.StockRequest request=item.pending;
+            text("Pending movement: "+StockMath.display(request.delta)+" "+item.material.unit,16);
+            text("Reason: "+request.reason,16);
+            text("Review the pending adjustment. Stock is unchanged until confirmed.",16);
+            button("Apply stock adjustment",()->stockAction(item.material.id,offset,
+                store->store.applyAuthorizedOrdinaryStock(token,request.id),"Stock adjustment applied."));
+            button("Cancel pending adjustment",()->stockAction(item.material.id,offset,
+                store->store.cancelAuthorizedOrdinaryStock(token,request.id),"Stock adjustment cancelled."));
+        }else{
+            button("Receive stock",()->showStockInput(item,offset,true));
+            button("Remove stock",()->showStockInput(item,offset,false));
+        }
+        button("Back to materials",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,offset,""));
+    }
+    private void showStockInput(CatalogStore.InventoryItem item,int offset,boolean receive){
+        surface();status.setText(receive?"Receive stock":"Remove stock");
+        text(item.material.name+" · "+item.material.unit,16);
+        text("Current stock: "+StockMath.display(item.balance.quantity),16);
+        EditText amount=catalogField("Stock quantity","",13,true);
+        EditText reason=catalogField("Movement reason","",160,false);
+        String request=java.util.UUID.randomUUID().toString();
+        button("Review stock adjustment",()->{
+            final long delta;final String note;
+            try{
+                long qty=StockMath.parse(amount.getText().toString());
+                delta=receive?qty:-qty;StockMath.apply(item.balance.quantity,delta);
+                note=StockMath.reason(reason.getText().toString());
+            }catch(IllegalArgumentException ex){status.setText("Enter a valid quantity and reason. Stock cannot become negative.");return;}
+            stockAction(item.material.id,offset,store->store.stageAuthorizedOrdinaryStock(token,request,item.material.id,
+                item.material.revision,item.balance.revision,delta,note),"Stock adjustment awaiting confirmation.");
+        });
+        button("Cancel",()->loadStock(item.material.id,offset,""));
+    }
+    private void stockAction(String id,int offset,CatalogMutation mutation,String notice){
+        int ticket=++generation;surface();status.setText("Saving protected inventory…");
+        worker.execute(()->{
+            if(!foreground||ticket!=generation)return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                mutation.run(store);
+                CatalogStore.InventoryItem item=store.authorizedOrdinaryInventoryItem(token,id);
+                post(ticket,()->showStock(item,offset,notice));
+            }catch(RuntimeException ex){
+                post(ticket,()->{surface();status.setText("Stock change could not be confirmed. Reload and review before retrying.");
+                    button("Reload stock",()->loadStock(id,offset,""));
+                    button("Owner menu",this::showSignedIn);});
+            }
+        });
+    }
+    private void revoke(){
+        String previous=token;token=null;
+        if(previous!=null)try(CatalogStore store=new CatalogStore(getApplicationContext())){store.signOutOrdinaryOwner(previous);}
+        catch(RuntimeException ignored){/* Local token is discarded even if storage is unavailable. */}
+    }
+    @Override protected void onPause(){
+        foreground=false;generation++;clearFields();worker.execute(this::revoke);super.onPause();
+    }
+    @Override protected void onDestroy(){worker.shutdown();super.onDestroy();}
+}

@@ -14,8 +14,16 @@ final class NativePreRestoreRecovery {
                        char[] currentPassword,char[] archivePassword)throws IOException{
         StockMath.validateRequestId(fixtureId);
         Path live=context.getDatabasePath("checkout-fixture-"+fixtureId+".db").toPath();
+        return createScoped(context,live,lease,token,currentPassword,archivePassword,fixtureId);
+    }
+    static Path createOrdinary(Context context,String filename,DatabaseLifecycleLease lease,String token,
+                               char[] currentPassword,char[] archivePassword)throws IOException{
+        return createScoped(context,NativeRestoreCoordinator.ordinaryPath(context,filename),lease,token,currentPassword,archivePassword,null);
+    }
+    private static Path createScoped(Context context,Path live,DatabaseLifecycleLease lease,String token,
+                       char[] currentPassword,char[] archivePassword,String fixtureId)throws IOException{
         lease.requireExclusive(live);
-        if(!Files.isRegularFile(live,LinkOption.NOFOLLOW_LINKS))throw new IOException("Training database missing");
+        if(!Files.isRegularFile(live,LinkOption.NOFOLLOW_LINKS))throw new IOException("Database missing");
         if(RestoreJournal.hasArtifacts(live))throw new IOException("Database has unresolved restore state");
         CashierSecurity.validatePassword(archivePassword);
         if(Arrays.equals(currentPassword,archivePassword))throw new IllegalArgumentException("Use an independent archive passphrase");
@@ -45,7 +53,9 @@ final class NativePreRestoreRecovery {
                 }finally{db.endTransaction();}
             }
             lease.requireExclusive(live);
-            return RecoveryArchive.persist(RecoveryArchive.fixtureDirectory(context.getFilesDir().toPath(),fixtureId,true),archive,CatalogStore.SCHEMA_VERSION,archivePassword);
+            Path directory=fixtureId==null?RecoveryArchive.ordinaryDirectory(context.getFilesDir().toPath(),live):
+                RecoveryArchive.fixtureDirectory(context.getFilesDir().toPath(),fixtureId,true);
+            return RecoveryArchive.persist(directory,archive,CatalogStore.SCHEMA_VERSION,archivePassword);
         }finally{if(archive!=null)Arrays.fill(archive,(byte)0);}
     }
 }

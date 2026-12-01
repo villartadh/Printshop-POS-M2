@@ -32,6 +32,9 @@ public final class MainActivity extends Activity {
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        if(NativeRestoreCoordinator.hasArtifacts(NativeRestoreCoordinator.ordinaryPath(this,"preview-catalog.db"))){
+            showRecovery();return;
+        }
         store=new CatalogStore(this);
         selectedServiceId=state==null?null:state.getString("serviceId");
         selectedPricingRevision=state==null?-1:state.getLong("pricingRevision",-1);
@@ -48,6 +51,8 @@ public final class MainActivity extends Activity {
         cashier.setOnClickListener(v->startActivity(new Intent(this,CashierPreviewActivity.class)));
         Button sync=new Button(this);sync.setId(R.id.open_sync_pairing);sync.setText("Connect to desktop POS");sync.setMinHeight(dp(48));root.addView(sync);
         sync.setOnClickListener(v->startActivity(new Intent(this,SyncPairingActivity.class)));
+        Button owner=new Button(this);owner.setText("Local owner account");owner.setMinHeight(dp(48));root.addView(owner);
+        owner.setOnClickListener(v->startActivity(new Intent(this,OrdinaryOwnerActivity.class)));
         linkedService=label(root,"No service linked",16);
         price=field(root,"Base unit price (PHP)",R.id.quote_price,true);
         countSection=section(root);
@@ -82,6 +87,50 @@ public final class MainActivity extends Activity {
         };
         dimensionUnit.setOnItemSelectedListener(selection);materialBasis.setOnItemSelectedListener(selection);
         ready=true;calculate();
+    }
+    /** No database handle is opened while unresolved recovery artifacts are present. */
+    private void showRecovery(){
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20),dp(20),dp(20),dp(20));scroll.addView(root);setContentView(scroll);
+        label(root,"Database recovery required",26);
+        label(root,"A previous restore was interrupted. The catalog is locked until its recorded recovery state is verified. No new backup will be restored.",16);
+        TextView status=label(root,"No recovery action has been taken.",16);
+        Button recover=new Button(this);recover.setText("Verify and recover");root.addView(recover);
+        Button exit=new Button(this);exit.setText("Close app");root.addView(exit);exit.setOnClickListener(v->finish());
+        android.widget.CheckBox consent=new android.widget.CheckBox(this);
+        consent.setText("I confirm recovery of the original database or retention of an already accepted restore.");
+        root.addView(consent,root.indexOfChild(recover));consent.setSaveEnabled(false);
+        recover.setEnabled(false);
+        consent.setOnCheckedChangeListener((button,checked)->recover.setEnabled(checked));
+        recover.setOnClickListener(v->{
+                if(!consent.isChecked())return;
+                consent.setEnabled(false);recover.setEnabled(false);exit.setEnabled(false);status.setText("Verifying recovery records…");
+                android.content.Context context=getApplicationContext();
+                new Thread(()->{
+                    String result;boolean cleared;
+                    try{
+                        RestoreJournal.OrdinaryRecovery disposition=NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,"preview-catalog.db",true);
+                        switch(disposition){
+                            case ORIGINAL_PRESERVED:result="Original catalog preserved. Interrupted staging cleared.";break;
+                            case ROLLED_BACK:result="Original catalog restored.";break;
+                            case ACCEPTED_PRESERVED:result="Previously accepted restore preserved.";break;
+                            default:result="No interrupted restore remains.";break;
+                        }
+                        cleared=true;
+                    }catch(java.io.IOException|RuntimeException ex){
+                        result="Recovery could not be verified. Catalog remains locked. Close the app and contact support before modifying recovery files.";cleared=false;
+                    }
+                    final String message=result;final boolean success=cleared;
+                    runOnUiThread(()->{
+                        if(isDestroyed()||isFinishing())return;
+                        status.setText(message);exit.setEnabled(true);
+                        if(success){
+                            consent.setVisibility(View.GONE);recover.setText("Reopen catalog");recover.setEnabled(true);recover.setOnClickListener(button->recreate());
+                        }else{consent.setChecked(false);consent.setEnabled(true);recover.setEnabled(false);}
+                    });
+                },"ordinary-restore-recovery").start();
+            });
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
@@ -135,7 +184,7 @@ public final class MainActivity extends Activity {
         }
     }
     private void calculate(){
-        if(!ready||updating)return;
+        if(!ready||updating||store==null)return;
         change.setText("Change —");pricingSummary.setText("Billable —");
         PricingProfile profile=PricingProfile.defaults();
         if(selectedServiceId!=null){
@@ -208,9 +257,20 @@ public final class MainActivity extends Activity {
                 "Material cost: "+QuoteMath.display(estimate.costCentavos)+(estimate.stockSufficient?" · Stock sufficient":" · Insufficient stock"));
         }catch(RuntimeException ex){materialCost.setText("Material cost — estimate unavailable");}
     }
-    @Override protected void onResume(){super.onResume();calculate();}
+    @Override protected void onResume(){
+        super.onResume();
+        if(!ready)return;
+        if(NativeRestoreCoordinator.hasArtifacts(NativeRestoreCoordinator.ordinaryPath(this,"preview-catalog.db"))){
+            closeCatalog();ready=false;showRecovery();return;
+        }
+        try{if(store==null)store=new CatalogStore(this);}
+        catch(RuntimeException unavailable){ready=false;closeCatalog();showRecovery();return;}
+        calculate();
+    }
+    private void closeCatalog(){if(store!=null){CatalogStore previous=store;store=null;previous.close();}}
+    @Override protected void onPause(){closeCatalog();super.onPause();}
     @Override protected void onSaveInstanceState(Bundle state){
         state.putString("serviceId",selectedServiceId);state.putLong("pricingRevision",selectedPricingRevision);super.onSaveInstanceState(state);
     }
-    @Override protected void onDestroy(){if(store!=null)store.close();super.onDestroy();}
+    @Override protected void onDestroy(){closeCatalog();super.onDestroy();}
 }

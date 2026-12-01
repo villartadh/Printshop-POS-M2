@@ -109,13 +109,16 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase = "native cashier training UI"; verifyCashierTrainingScreen(screen);
             phase = "native receipt PDF"; verifyReceiptPdf();
             phase = "native encrypted backup snapshot"; verifyNativeBackupSnapshot();
-            phase = "native database lifecycle fence"; verifyDatabaseLifecycleFence(); verifyOrdinaryDatabaseLifecycleFence();
+            phase = "native database lifecycle fence"; verifyDatabaseLifecycleFence(); verifyOrdinaryDatabaseLifecycleFence(); verifyOrdinaryOwnerMigration(); verifyOrdinaryRestoration();
             phase = "native pre-restore recovery"; verifyPreRestoreRecovery();
             phase = "native SQLite fixture restoration"; verifyNativeRestoreCoordinator();
             phase = "native synchronization outbox"; NativeSyncOutboxSmoke.verify();
             phase = "native synchronization archive migration"; NativeSyncOutboxSmoke.verifyMigration(getTargetContext().getCacheDir());
             NativeSyncOutboxSmoke.verifyV25Migration(getTargetContext().getCacheDir());
-            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
+            phase="installed ordinary recovery screen";
+            runOnMainChecked(screen::finish);waitForIdleSync();activity=null;
+            verifyOrdinaryRecoveryScreen();
+            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_ORDINARY_RECOVERY_SCREEN_PASS\nNATIVE_ORDINARY_OWNER_UI_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
             result = Activity.RESULT_OK;
         } catch (Throwable error) {
             evidence.putString("stream", failureDetails(phase, error));
@@ -130,6 +133,520 @@ public final class NativeQuoteSmoke extends Instrumentation {
             }
             finish(result, evidence);
         }
+    }
+
+    private Activity launchRecoveryMain(){
+        Intent intent=new Intent(Intent.ACTION_MAIN);
+        intent.setClassName(getTargetContext().getPackageName(),MainActivity.class.getName());
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return startActivitySync(intent);
+    }
+    /** CompoundButton toggles its checked state even when View.performClick reports
+     * no OnClickListener. Assert the actual checkbox and dependent action state. */
+    private void toggleRecoveryConsent(Activity activity,String label,boolean expected){
+        runOnMainChecked(()->{
+            View root=activity.getWindow().getDecorView();
+            View view=findText(root,label);
+            require(view instanceof android.widget.CheckBox&&view.isEnabled(),"Recovery consent checkbox missing or disabled");
+            android.widget.CheckBox checkbox=(android.widget.CheckBox)view;
+            require(checkbox.isChecked()!=expected,"Unexpected initial recovery consent state");
+            checkbox.performClick();
+            require(checkbox.isChecked()==expected,"Recovery consent did not toggle");
+            View action=findText(root,"Verify and recover");
+            require(action!=null&&action.isEnabled()==expected,"Recovery action did not reflect consent");
+        });
+    }
+    /** The hosted installed app is disposable; use its actual synthetic preview catalog. */
+    private void verifyOrdinaryRecoveryScreen()throws java.io.IOException{
+        android.content.Context context=getTargetContext();
+        java.nio.file.Path live=context.getDatabasePath("preview-catalog.db").toPath();
+        java.nio.file.Path orphan=live.resolveSibling(live.getFileName()+".restore-candidate");
+        java.nio.file.Path marker=live.resolveSibling(live.getFileName()+".restore-pending");
+        java.nio.file.Path intent=live.resolveSibling(live.getFileName()+".restore-marker-stage");
+        java.nio.file.Path previous=live.resolveSibling(live.getFileName()+".restore-previous");
+        String consent="I confirm recovery of the original database or retention of an already accepted restore.";
+        Activity current=null;
+        require(!RestoreJournal.hasArtifacts(live),"Unexpected initial preview recovery artifacts");
+        try{
+            java.nio.file.Files.write(orphan,new byte[]{1,2,3},java.nio.file.StandardOpenOption.CREATE_NEW);
+            current=launchRecoveryMain();final Activity blocked=current;
+            runOnMainChecked(()->{
+                View root=blocked.getWindow().getDecorView();
+                require(hasText(root,"Database recovery required")&&blocked.findViewById(R.id.quote_price)==null,"Recovery screen did not block quote");
+                require(!findText(root,"Verify and recover").isEnabled(),"Recovery enabled without consent");
+            });
+            try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){lease.requireExclusive(live);}
+            toggleRecoveryConsent(blocked,consent,true);toggleRecoveryConsent(blocked,consent,false);
+            runOnMainChecked(()->require(!findText(blocked.getWindow().getDecorView(),"Verify and recover").isEnabled(),"Withdrawn consent enabled recovery"));
+            require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(orphan),new byte[]{1,2,3}),"Unconfirmed recovery changed artifacts");
+            toggleRecoveryConsent(blocked,consent,true);trainingSelect(blocked,"Verify and recover");
+            awaitText(blocked,"Recovery could not be verified. Catalog remains locked. Close the app and contact support before modifying recovery files.","Damaged recovery not refused");
+            require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(orphan),new byte[]{1,2,3}),"Damaged artifacts were changed");
+            runOnMainChecked(()->{
+                require(!findText(blocked.getWindow().getDecorView(),"Verify and recover").isEnabled(),"Failed recovery retained consent");
+                blocked.finish();
+            });waitForIdleSync();current=null;
+            java.nio.file.Files.delete(orphan);
+            byte[] original;
+            try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
+                try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(live.toString(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                    NativeRestoreCoordinator.checkpoint(db);
+                }
+                original=java.nio.file.Files.readAllBytes(live);
+                new RestoreJournal(live,lease).prepareOrdinary(original);
+                java.nio.file.Files.move(marker,intent,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            }
+            current=launchRecoveryMain();final Activity recovering=current;
+            toggleRecoveryConsent(recovering,consent,true);trainingSelect(recovering,"Verify and recover");
+            awaitText(recovering,"Original catalog preserved. Interrupted staging cleared.","Verified recovery did not complete");
+            require(!RestoreJournal.hasArtifacts(live)&&java.util.Arrays.equals(original,java.nio.file.Files.readAllBytes(live)),"Recovery altered original preview bytes");
+            runOnMainChecked(()->require(findText(recovering.getWindow().getDecorView(),"Reopen catalog").isEnabled(),"Reopen not offered"));
+            runOnMainChecked(recovering::finish);waitForIdleSync();current=null;
+            current=launchRecoveryMain();final Activity reopened=current;
+            runOnMainChecked(()->require(reopened.findViewById(R.id.quote_price)!=null,"Clean startup did not reopen quote"));
+            verifyOrdinaryOwnerEntry(reopened);
+        }finally{
+            if(current!=null){final Activity closing=current;runOnMainChecked(closing::finish);waitForIdleSync();}
+            // Only artifacts created in this disposable installed acceptance test.
+            for(java.nio.file.Path path:new java.nio.file.Path[]{orphan,marker,intent,previous})java.nio.file.Files.deleteIfExists(path);
+        }
+    }
+
+    private static EditText ownerField(View view,String hint){
+        if(view instanceof EditText&&hint.contentEquals(((EditText)view).getHint()))return (EditText)view;
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int n=0;n<group.getChildCount();n++){EditText found=ownerField(group.getChildAt(n),hint);if(found!=null)return found;}
+        }
+        return null;
+    }
+    private void ownerInput(Activity screen,String hint,String value){
+        runOnMainChecked(()->{
+            EditText field=ownerField(screen.getWindow().getDecorView(),hint);
+            require(field!=null&&field.isEnabled()&&!field.isSaveEnabled(),"Owner input unavailable or saved");
+            field.setText(value);
+        });
+    }
+    private void ownerMigrationInputs(Activity screen,String user,String password,String recovery,String confirmation){
+        ownerInput(screen,"Owner username",user);ownerInput(screen,"Owner password",password);
+        ownerInput(screen,"Confirm owner password",confirmation);
+        ownerInput(screen,"Recovery passphrase",recovery);ownerInput(screen,"Confirm recovery passphrase",recovery);
+    }
+    private int ordinaryActiveSessions(){
+        try(CatalogStore store=new CatalogStore(getTargetContext());
+            android.database.Cursor rows=store.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM cashier_sessions WHERE revoked_ms IS NULL",null)){
+            require(rows.moveToFirst(),"Owner sessions unavailable");return rows.getInt(0);
+        }
+    }
+    private void awaitOrdinaryLogout() {
+        long deadline=android.os.SystemClock.elapsedRealtime()+15000;
+        do{if(ordinaryActiveSessions()==0)return;android.os.SystemClock.sleep(50);}
+        while(android.os.SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError("Ordinary owner session not revoked");
+    }
+    /** Run last in disposable installed acceptance; no production database is used. */
+    private void verifyOrdinaryOwnerEntry(Activity main){
+        Activity owner=null;
+        ActivityMonitor monitor=addMonitor(OrdinaryOwnerActivity.class.getName(),null,false);
+        String user="synthetic-ui-owner",pass="Synthetic-UI-Owner-01",archive="Synthetic-UI-Recovery-02";
+        String migration="Existing catalog detected. Setup requires an encrypted recovery copy. After setup, old unauthenticated editing is disabled.";
+        try{
+            trainingSelect(main,"Local owner account");
+            owner=waitForMonitorWithTimeout(monitor,10000);
+            require(owner!=null,"Owner account Activity missing");
+            final Activity shown=owner;
+            awaitText(shown,migration,"Owner setup state unavailable");
+            // Once the foreground owner read completes, the paused quote Activity
+            // must not retain a shared database lease. Retry only the short-lived
+            // owner startup read, not restoration or a database mutation.
+            long leaseDeadline=android.os.SystemClock.elapsedRealtime()+5000;
+            boolean exclusive=false;
+            do{
+                try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(NativeRestoreCoordinator.ordinaryPath(getTargetContext(),"preview-catalog.db"),true)){
+                    lease.requireExclusive(NativeRestoreCoordinator.ordinaryPath(getTargetContext(),"preview-catalog.db"));exclusive=true;
+                }catch(java.io.IOException|IllegalStateException busy){android.os.SystemClock.sleep(50);}
+            }while(!exclusive&&android.os.SystemClock.elapsedRealtime()<leaseDeadline);
+            require(exclusive,"Paused quote Activity retained ordinary database lease");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                require((shown.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"Owner account capture protection missing");
+                require(!findText(root,"Protect existing catalog").isEnabled(),"Migration allowed without confirmation");
+            });
+            int entries;
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                entries=store.list(true).size();
+                require(entries>0&&store.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.EXISTING_CATALOG,"Synthetic populated preview required");
+            }
+            ownerMigrationInputs(shown,user,pass,archive,"Mismatch-Secret-01");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                View checkbox=findText(root,"I confirm owner setup and encrypted pre-setup recovery.");
+                require(checkbox instanceof android.widget.CheckBox&&!((android.widget.CheckBox)checkbox).isChecked(),"Setup consent missing");
+                checkbox.performClick();
+                require(findText(root,"Protect existing catalog").isEnabled(),"Setup consent did not enable action");
+            });
+            trainingSelect(shown,"Protect existing catalog");
+            awaitText(shown,"Check username, password length and matching confirmations; recovery must use a different passphrase.","Mismatch not rejected");
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                require(store.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.EXISTING_CATALOG,"Invalid setup altered account state");
+            }
+            ownerMigrationInputs(shown,user,pass,archive,pass);
+            trainingSelect(shown,"Protect existing catalog");
+            awaitText(shown,"Owner setup completed. Sign in with your new password.","Owner migration did not complete",60000);
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                require(store.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.CONFIGURED&&store.list(true).size()==entries,"Migration changed catalog");
+                rejectStock(()->store.create(CatalogEntry.Kind.SERVICE,"Unauthorized service","page","1.00"));
+            }
+            ownerInput(shown,"Owner username",user);ownerInput(shown,"Owner password","Invalid-Synthetic-Password");
+            trainingSelect(shown,"Sign in");
+            awaitText(shown,"Sign in denied. Check credentials or wait before retrying.","Wrong password not refused",30000);
+            require(ordinaryActiveSessions()==0,"Denied sign-in created a session");
+            ownerInput(shown,"Owner username",user);ownerInput(shown,"Owner password",pass);
+            trainingSelect(shown,"Sign in");
+            awaitText(shown,"Owner signed in.","Owner sign-in failed",30000);
+            require(ordinaryActiveSessions()==1,"Expected one active owner session");
+            verifyOrdinaryCatalogUi(shown);
+            trainingSelect(shown,"Sign out");
+            awaitText(shown,"Sign in as the local owner.","Sign-out did not return to account form",30000);
+            awaitOrdinaryLogout();
+            ownerInput(shown,"Owner username",user);ownerInput(shown,"Owner password",pass);
+            trainingSelect(shown,"Sign in");
+            awaitText(shown,"Owner signed in.","Second owner sign-in failed",30000);
+            trainingSelect(shown,"Close");waitForIdleSync();owner=null;
+            awaitOrdinaryLogout();
+        }finally{
+            removeMonitor(monitor);
+            if(owner!=null){final Activity closing=owner;runOnMainChecked(closing::finish);waitForIdleSync();}
+        }
+    }
+
+    private static android.widget.Spinner ownerPricingSpinner(View view){
+        if(view instanceof android.widget.Spinner)return (android.widget.Spinner)view;
+        if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++){
+            android.widget.Spinner found=ownerPricingSpinner(group.getChildAt(i));if(found!=null)return found;
+        }}
+        return null;
+    }
+    private void verifyOrdinaryCatalogUi(Activity screen){
+        trainingSelect(screen,"Manage services");
+        awaitText(screen,"Service catalog · Active","Protected service catalog missing");
+        trainingSelect(screen,"Add service");
+        ownerInput(screen,"Catalog name","AAA Synthetic owner service");
+        ownerInput(screen,"Catalog unit","page");ownerInput(screen,"Amount (PHP)","2.50");
+        trainingSelect(screen,"Save catalog entry");
+        awaitText(screen,"Catalog entry saved.","Owner catalog create failed");
+        trainingSelect(screen,"Edit AAA Synthetic owner service");
+        ownerInput(screen,"Amount (PHP)","3.25");
+        trainingSelect(screen,"Save catalog entry");
+        awaitText(screen,"Catalog entry saved.","Owner catalog edit failed");
+        trainingSelect(screen,"Archive AAA Synthetic owner service");
+        trainingSelect(screen,"Cancel");
+        awaitText(screen,"Service catalog · Active","Archive cancellation failed");
+        trainingSelect(screen,"Archive AAA Synthetic owner service");
+        trainingSelect(screen,"Confirm archive");
+        awaitText(screen,"Archive completed.","Owner archive failed");
+        trainingSelect(screen,"Show archived");
+        awaitText(screen,"Service catalog · Archived","Archived catalog missing");
+        trainingSelect(screen,"Restore AAA Synthetic owner service");
+        trainingSelect(screen,"Confirm restore");
+        awaitText(screen,"Restore completed.","Owner restore failed");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry found=null;
+            for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner service"))found=item;
+            require(found!=null&&found.centavos==325&&found.revision==4&&!found.archived,"Owner service data mismatch");
+        }
+        trainingSelect(screen,"Show active");
+        awaitText(screen,"Service catalog · Active","Active service catalog missing");
+        trainingSelect(screen,"Pricing AAA Synthetic owner service");
+        awaitText(screen,"Service pricing","Pricing form missing");
+        runOnMainChecked(()->{
+            android.widget.Spinner spinner=ownerPricingSpinner(screen.getWindow().getDecorView());
+            require(spinner!=null,"Pricing method selector missing");spinner.setSelection(PricingMath.Method.PER_PAGE.ordinal());
+            View check=findText(screen.getWindow().getDecorView(),"Use pages × copies");
+            require(check instanceof android.widget.CheckBox,"Document input toggle missing");check.performClick();
+        });
+        ownerInput(screen,"Tier minimum quantity","10");ownerInput(screen,"Tier rate (PHP)","2.75");
+        trainingSelect(screen,"Add bulk tier");
+        awaitText(screen,"Service pricing","Tier form not rebuilt");
+        trainingSelect(screen,"Save pricing");
+        awaitText(screen,"Pricing saved.","Owner pricing save failed");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry found=null;
+            for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner service"))found=item;
+            require(found!=null,"Pricing service missing");
+            PricingProfile profile=store.pricing(found.id);
+            require(profile.revision==1&&profile.method==PricingMath.Method.PER_PAGE&&profile.pagesAndCopies&&profile.tiers.size()==1&&profile.tiers.get(0).minQuantityHundredths==1000&&profile.tiers.get(0).rateCentavos==275,"Saved pricing mismatch");
+        }
+        trainingSelect(screen,"Owner menu");
+        awaitText(screen,"Owner signed in.","Owner menu unavailable");
+        trainingSelect(screen,"Manage materials");
+        awaitText(screen,"Material catalog · Active","Protected material catalog missing");
+        trainingSelect(screen,"Add material");
+        ownerInput(screen,"Catalog name","AAA Synthetic owner material");ownerInput(screen,"Catalog unit","sheet");ownerInput(screen,"Amount (PHP)","0.75");
+        trainingSelect(screen,"Save catalog entry");
+        awaitText(screen,"Catalog entry saved.","Owner material create failed");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry found=null;
+            for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner material"))found=item;
+            require(found!=null&&found.kind==CatalogEntry.Kind.MATERIAL&&found.centavos==75,"Owner material data mismatch");
+        }
+        trainingSelect(screen,"Stock AAA Synthetic owner material");
+        awaitText(screen,"On hand: 0 sheet","Initial stock missing");
+        trainingSelect(screen,"Receive stock");
+        ownerInput(screen,"Stock quantity","2.125");ownerInput(screen,"Movement reason","Synthetic owner receipt");
+        trainingSelect(screen,"Review stock adjustment");
+        awaitText(screen,"Stock adjustment awaiting confirmation.","Stage failed");
+        awaitText(screen,"On hand: 0 sheet","Stage changed stock before consent");
+        trainingSelect(screen,"Back to materials");
+        awaitText(screen,"Material catalog · Active","Return to materials failed");
+        trainingSelect(screen,"Stock AAA Synthetic owner material");
+        awaitText(screen,"Pending movement: 2.125 sheet","Pending movement not recovered");
+        trainingSelect(screen,"Apply stock adjustment");
+        awaitText(screen,"Stock adjustment applied.","Stock application failed");
+        awaitText(screen,"On hand: 2.125 sheet","Applied stock mismatch");
+        trainingSelect(screen,"Remove stock");
+        ownerInput(screen,"Stock quantity","3");ownerInput(screen,"Movement reason","Synthetic excessive removal");
+        trainingSelect(screen,"Review stock adjustment");
+        awaitText(screen,"Enter a valid quantity and reason. Stock cannot become negative.","Excessive removal accepted");
+        ownerInput(screen,"Stock quantity","0.125");
+        trainingSelect(screen,"Review stock adjustment");
+        awaitText(screen,"Stock adjustment awaiting confirmation.","Removal stage failed");
+        trainingSelect(screen,"Cancel pending adjustment");
+        awaitText(screen,"Stock adjustment cancelled.","Stock cancellation failed");
+        awaitText(screen,"On hand: 2.125 sheet","Cancelled movement changed stock");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry found=null;
+            for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner material"))found=item;
+            require(found!=null&&store.stockBalance(found.id).quantity==2125&&store.stockBalance(found.id).revision==1&&store.pendingStock(found.id)==null,"Durable owner stock mismatch");
+        }
+        trainingSelect(screen,"Back to materials");
+        awaitText(screen,"Material catalog · Active","Back after stock failed");
+        trainingSelect(screen,"Owner menu");
+        awaitText(screen,"Owner signed in.","Owner menu unavailable after material create");
+        trainingSelect(screen,"Manage services");
+        awaitText(screen,"Service catalog · Active","Service list unavailable for recipe");
+        trainingSelect(screen,"Materials AAA Synthetic owner service");
+        awaitText(screen,"Service materials","Recipe form missing");
+        trainingSelect(screen,"Set usage AAA Synthetic owner material");
+        ownerInput(screen,"Material quantity","0.5");
+        trainingSelect(screen,"Save material usage");
+        awaitText(screen,"Material usage saved.","Recipe save failed");
+        awaitText(screen,"Estimated material cost: "+QuoteMath.display(38),"Recipe cost mismatch");
+        awaitText(screen,"Stock sufficient for one recipe unit.","Recipe stock indication mismatch");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry service=null,material=null;
+            for(CatalogEntry item:store.list(true)){
+                if(item.name.equals("AAA Synthetic owner service"))service=item;
+                if(item.name.equals("AAA Synthetic owner material"))material=item;
+            }
+            require(service!=null&&material!=null&&store.recipeRevision(service.id)==1,"Recipe revision missing");
+            require(store.recipeBindings(service.id).size()==1&&store.recipeBindings(service.id).get(0).quantityMilli==500,"Recipe quantity mismatch");
+            require(store.stockBalance(material.id).quantity==2125,"Recipe editing consumed inventory");
+        }
+        trainingSelect(screen,"Back to services");
+        awaitText(screen,"Service catalog · Active","Back from recipe failed");
+        trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable after recipe");
+        trainingSelect(screen,"Local backups");
+        awaitText(screen,"Encrypted local backups","Backup list unavailable");
+        trainingSelect(screen,"Create encrypted backup");
+        ownerInput(screen,"Backup passphrase","Synthetic-Backup-UI-01");
+        ownerInput(screen,"Confirm backup passphrase","Synthetic-Backup-UI-02");
+        trainingSelect(screen,"Save encrypted backup");
+        awaitText(screen,"Check passphrase length and confirmation.","Backup confirmation not enforced");
+        ownerInput(screen,"Backup passphrase","Synthetic-Backup-UI-01");
+        ownerInput(screen,"Confirm backup passphrase","Synthetic-Backup-UI-01");
+        trainingSelect(screen,"Save encrypted backup");
+        awaitBackupOutcome(screen,"Encrypted backup saved and verified.","Backup retention failed");
+        trainingSelect(screen,"Review saved backup");
+        ownerInput(screen,"Backup passphrase","Synthetic-Backup-UI-01");
+        trainingSelect(screen,"Inspect encrypted backup");
+        awaitBackupOutcome(screen,"Encrypted backup verified. Live data unchanged.","Backup review failed");
+        trainingSelect(screen,"Back to backups");
+        awaitText(screen,"Encrypted local backups","Backup list unavailable after review");
+        java.io.File exported=new java.io.File(getTargetContext().getCacheDir(),"ordinary-owner-ui-export.psbak");
+        android.net.Uri target=android.net.Uri.fromFile(exported);
+        android.content.IntentFilter exportFilter=new android.content.IntentFilter(Intent.ACTION_CREATE_DOCUMENT);
+        exportFilter.addCategory(Intent.CATEGORY_OPENABLE);
+        try{exportFilter.addDataType("application/octet-stream");}catch(android.content.IntentFilter.MalformedMimeTypeException ex){throw new AssertionError(ex);}
+        ActivityMonitor picker=addMonitor(exportFilter,new ActivityResult(Activity.RESULT_OK,new Intent().setData(target)),true);
+        try{
+            trainingSelect(screen,"Export encrypted backup");
+            awaitText(screen,"Sign in as the local owner.","Export picker did not require sign-in",30000);
+            require(picker.getHits()==1,"Export picker filter did not match");
+            awaitOrdinaryLogout();
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Export encrypted backup","Export form missing after reauthentication",30000);
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            ownerInput(screen,"Confirm backup passphrase","Synthetic-External-Backup-01");
+            trainingSelect(screen,"Export and verify");
+            awaitText(screen,"Encrypted backup exported and verified.","Export did not verify",60000);
+            require(exported.length()>0,"Export output empty");
+        }finally{removeMonitor(picker);}
+        // Add a post-backup record through the authenticated owner API, so a
+        // successful replacement is distinguishable from a no-op.
+        String laterId=java.util.UUID.randomUUID().toString();
+        int recoveryCount;
+        java.util.Set<String> priorRecoveryNames=new java.util.HashSet<>();
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            String proof=store.signInOrdinaryOwner("synthetic-ui-owner","Synthetic-UI-Owner-01".toCharArray());
+            try{
+                store.createAuthorizedOrdinaryCatalog(proof,laterId,CatalogEntry.Kind.SERVICE,"Synthetic post-backup record","page","1.00");
+                recoveryCount=store.listOrdinaryBackups(proof).size();
+                for(RecoveryArchive.Entry entry:store.listOrdinaryBackups(proof))priorRecoveryNames.add(entry.name);
+            }finally{store.signOutOrdinaryOwner(proof);}
+        }
+        android.content.IntentFilter reviewFilter=new android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        reviewFilter.addCategory(Intent.CATEGORY_OPENABLE);
+        try{reviewFilter.addDataType("application/octet-stream");}catch(android.content.IntentFilter.MalformedMimeTypeException ex){throw new AssertionError(ex);}
+        ActivityMonitor importPicker=addMonitor(reviewFilter,new ActivityResult(Activity.RESULT_OK,new Intent().setData(target)),true);
+        try{
+            trainingSelect(screen,"Inspect external backup");
+            awaitText(screen,"Sign in as the local owner.","Import picker did not require sign-in",30000);
+            require(importPicker.getHits()==1,"Import picker filter did not match");
+            awaitOrdinaryLogout();
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Inspect selected encrypted backup","Import form missing after reauthentication",30000);
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            trainingSelect(screen,"Inspect selected backup");
+            awaitText(screen,"Selected backup verified. Live data unchanged.","External review failed",60000);
+            awaitText(screen,"Restore readiness: preliminary checks passed.","Restore readiness check missing",60000);
+            trainingSelect(screen,"Prepare reviewed restore");
+            awaitText(screen,"Confirm reviewed database restoration","Restore confirmation missing");
+            runOnMainChecked(()->{
+                View root=screen.getWindow().getDecorView();
+                View execute=findText(root,"Restore reviewed database");
+                View check=findText(root,"I confirm replacement of the current local database.");
+                require(execute!=null&&!execute.isEnabled()&&check instanceof android.widget.CheckBox,"Restore enabled without consent");
+                check.performClick();require(execute.isEnabled(),"Restore consent not recognized");
+                check.performClick();require(!execute.isEnabled(),"Withdrawn consent did not disable restore");
+            });
+            trainingSelect(screen,"Cancel");
+            awaitText(screen,"Encrypted local backups","Restore cancellation return failed");
+            // Reinspect after cancel; no retained implicit consent.
+            trainingSelect(screen,"Inspect external backup");
+            awaitText(screen,"Sign in as the local owner.","Second restore sign-in missing",30000);
+            awaitOrdinaryLogout();
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Inspect selected encrypted backup","Second review form missing",30000);
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            trainingSelect(screen,"Inspect selected backup");
+            awaitText(screen,"Restore readiness: preliminary checks passed.","Second restore readiness missing",60000);
+            trainingSelect(screen,"Prepare reviewed restore");
+            awaitText(screen,"Confirm reviewed database restoration","Second confirmation missing");
+            ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            ownerInput(screen,"Recovery passphrase","Synthetic-Restore-Recovery-03");
+            ownerInput(screen,"Confirm recovery passphrase","Synthetic-Restore-Recovery-03");
+            runOnMainChecked(()->{
+                View check=findText(screen.getWindow().getDecorView(),"I confirm replacement of the current local database.");
+                require(check instanceof android.widget.CheckBox&&!((android.widget.CheckBox)check).isChecked(),"Restore consent carried across review");
+                check.performClick();
+            });
+            // A provider may change bytes after review. The exact reviewed digest
+            // must reject this even before creating a recovery archive.
+            byte[] originalCiphertext;
+            try{
+                originalCiphertext=java.nio.file.Files.readAllBytes(exported.toPath());
+                byte[] changed=originalCiphertext.clone();changed[changed.length-1]^=1;
+                java.nio.file.Files.write(exported.toPath(),changed);
+                java.util.Arrays.fill(changed,(byte)0);
+            }catch(java.io.IOException ex){throw new AssertionError(ex);}
+            try{
+                trainingSelect(screen,"Restore reviewed database");
+                awaitText(screen,"Restore not confirmed. Reopen the app to verify current database state.","Changed file not refused",120000);
+                awaitOrdinaryLogout();
+                try(CatalogStore store=new CatalogStore(getTargetContext())){
+                    require(store.get(laterId).id.equals(laterId),"Changed source modified live catalog");
+                    String proof=store.signInOrdinaryOwner("synthetic-ui-owner","Synthetic-UI-Owner-01".toCharArray());
+                    try{require(store.listOrdinaryBackups(proof).size()==recoveryCount,"Changed source created recovery archive");}
+                    finally{store.signOutOrdinaryOwner(proof);}
+                }
+            }finally{
+                try{java.nio.file.Files.write(exported.toPath(),originalCiphertext);}
+                catch(java.io.IOException ex){throw new AssertionError(ex);}
+                finally{java.util.Arrays.fill(originalCiphertext,(byte)0);}
+            }
+            trainingSelect(screen,"Return to sign-in");
+            awaitText(screen,"Sign in as the local owner.","Changed source did not lock session",30000);
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Owner signed in.","Sign-in after changed source failed",30000);
+            trainingSelect(screen,"Local backups");
+            awaitText(screen,"Encrypted local backups","Backup list unavailable after refusal");
+            trainingSelect(screen,"Inspect external backup");
+            awaitText(screen,"Sign in as the local owner.","Third restore sign-in missing",30000);
+            awaitOrdinaryLogout();
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Inspect selected encrypted backup","Third review form missing",30000);
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            trainingSelect(screen,"Inspect selected backup");
+            awaitText(screen,"Restore readiness: preliminary checks passed.","Third readiness missing",60000);
+            trainingSelect(screen,"Prepare reviewed restore");
+            awaitText(screen,"Confirm reviewed database restoration","Third confirmation missing");
+            ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            ownerInput(screen,"Recovery passphrase","Synthetic-Restore-Recovery-03");
+            ownerInput(screen,"Confirm recovery passphrase","Synthetic-Restore-Recovery-03");
+            runOnMainChecked(()->{
+                View check=findText(screen.getWindow().getDecorView(),"I confirm replacement of the current local database.");
+                require(check instanceof android.widget.CheckBox&&!((android.widget.CheckBox)check).isChecked(),"Consent reused after refusal");
+                check.performClick();
+            });
+            trainingSelect(screen,"Restore reviewed database");
+            awaitText(screen,"Database restored. Encrypted recovery retained. Sign in again.","Operator restore failed",120000);
+            awaitOrdinaryLogout();
+            require(!NativeRestoreCoordinator.hasArtifacts(NativeRestoreCoordinator.ordinaryPath(getTargetContext(),"preview-catalog.db")),"Successful restore left unresolved artifacts");
+            trainingSelect(screen,"Return to sign-in");
+            awaitText(screen,"Sign in as the local owner.","Restore did not require fresh sign-in",30000);
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Owner signed in.","Fresh owner sign-in failed",30000);
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                boolean later=false,original=false;
+                for(CatalogEntry entry:store.list(true)){
+                    if(entry.id.equals(laterId))later=true;
+                    if(entry.name.equals("AAA Synthetic owner material"))original=store.stockBalance(entry.id).quantity==2125;
+                }
+                require(!later&&original,"Restored database did not match reviewed backup");
+                String proof=store.signInOrdinaryOwner("synthetic-ui-owner","Synthetic-UI-Owner-01".toCharArray());
+                try{
+                    java.util.List<RecoveryArchive.Entry> retained=store.listOrdinaryBackups(proof);
+                    require(retained.size()==recoveryCount+1,"Pre-restore recovery not retained exactly once");
+                    String newName=null;
+                    for(RecoveryArchive.Entry entry:retained)if(!priorRecoveryNames.contains(entry.name)){
+                        require(newName==null,"Multiple new recovery archives");newName=entry.name;
+                    }
+                    require(newName!=null,"Recovery archive identity missing");
+                    store.reviewRetainedOrdinaryBackup(proof,newName,"Synthetic-Restore-Recovery-03".toCharArray());
+                    byte[] encrypted=null;
+                    java.io.File isolated=null;
+                    try{
+                        encrypted=RecoveryArchive.read(RecoveryArchive.ordinaryDirectory(getTargetContext().getFilesDir().toPath(),NativeRestoreCoordinator.ordinaryPath(getTargetContext(),"preview-catalog.db")),newName);
+                        try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(encrypted,CatalogStore.SCHEMA_VERSION,"Synthetic-Restore-Recovery-03".toCharArray())){
+                            isolated=java.io.File.createTempFile("synthetic-recovery-check-", ".db",getTargetContext().getCacheDir());
+                            java.nio.file.Files.write(isolated.toPath(),decoded.snapshot);
+                            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(isolated.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                                android.database.Cursor rows=db.rawQuery("SELECT COUNT(*) FROM catalog WHERE id=?",new String[]{laterId})){
+                                require(rows.moveToFirst()&&rows.getInt(0)==1,"Recovery omitted post-backup record");
+                            }
+                        }
+                    }catch(java.io.IOException ex){throw new AssertionError(ex);}
+                    finally{
+                        if(encrypted!=null)java.util.Arrays.fill(encrypted,(byte)0);
+                        if(isolated!=null)require(isolated.delete(),"Synthetic recovery inspection cleanup failed");
+                    }
+                }finally{store.signOutOrdinaryOwner(proof);}
+            }
+            trainingSelect(screen,"Local backups");
+            awaitText(screen,"Encrypted local backups","Restored backup list unavailable");
+        }finally{removeMonitor(importPicker);}
+        if(!exported.delete())require(!exported.exists(),"Synthetic external backup cleanup failed");
+        trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable after backup");
+
     }
 
     private void trainingClick(Activity activity,int id){
@@ -1718,9 +2235,220 @@ public final class NativeQuoteSmoke extends Instrumentation {
             try(CatalogStore reopened=new CatalogStore(context,filename)){
                 require(reopened.getReadableDatabase().getVersion()==25,"Ordinary database reopen after lifecycle exclusion");
                 rejectStock(()->reopened.bootstrapDemoFixtureOwner("ordinary-owner","Synthetic-Ordinary-Owner-01".toCharArray()));
+                char[] password="Synthetic-Ordinary-Owner-01".toCharArray();
+                char[] archivePassword="Synthetic-Ordinary-Archive-02".toCharArray();
+                require(reopened.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.EMPTY,"Empty owner state");
+                reopened.bootstrapOrdinaryOwner("ordinary-owner",password);
+                require(reopened.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.CONFIGURED,"Configured owner state");
+                rejectStock(()->reopened.bootstrapOrdinaryOwner("another-owner",password));
+                rejectStock(()->reopened.create(CatalogEntry.Kind.SERVICE,"Unauthenticated service","page","1.00"));
+                rejectStock(()->reopened.signInOrdinaryOwner("ordinary-owner","wrong-password".toCharArray()));
+                String token=reopened.signInOrdinaryOwner("ordinary-owner",password);
+                rejectStock(()->reopened.encryptedFixtureBackup(token,archivePassword));
+                byte[] archive=reopened.encryptedOrdinaryBackup(token,archivePassword);
+                require(reopened.reviewEncryptedOrdinaryBackup(token,archive,archivePassword).schema==25,"Ordinary authenticated backup review");
+                reopened.signOutOrdinaryOwner(token);
+                rejectStock(()->reopened.reviewEncryptedOrdinaryBackup(token,archive,archivePassword));
+                java.util.Arrays.fill(archive,(byte)0);
+                java.util.Arrays.fill(password,'\0');
+                java.util.Arrays.fill(archivePassword,'\0');
             }
         }finally{
             for(String suffix:suffixes)java.nio.file.Files.deleteIfExists(path.resolveSibling(path.getFileName()+suffix));
+            context.deleteDatabase(filename);
+        }
+    }
+
+    private void verifyOrdinaryOwnerMigration() throws java.io.IOException{
+        android.content.Context context=getTargetContext();
+        String filename="ordinary-migration-"+stockId()+".db";
+        java.nio.file.Path live=context.getDatabasePath(filename).toPath(),recovery=null;
+        char[] password="Synthetic-Migration-Owner-01".toCharArray();
+        char[] recoveryPassword="Synthetic-Migration-Recovery-02".toCharArray();
+        try(CatalogStore store=new CatalogStore(context,filename)){
+            CatalogEntry paper=store.create(CatalogEntry.Kind.MATERIAL,"Synthetic migration paper","sheet","1.25");
+            store.moveStock(stockId(),paper.id,1,0,1500,"Synthetic receipt");
+            require(store.ordinaryOwnerState()==CatalogStore.OrdinaryOwnerState.EXISTING_CATALOG,"Populated owner state");
+            rejectStock(()->store.bootstrapOrdinaryOwner("migration-owner",password));
+            rejectStock(()->store.migrateOrdinaryOwner("migration-owner",password,recoveryPassword,false));
+            rejectStock(()->store.migrateOrdinaryOwner("migration-owner",password,password,true));
+            require(!CashierJournal.initialized(store.getReadableDatabase()),"Refused migration initialized owner");
+            recovery=store.migrateOrdinaryOwner("migration-owner",password,recoveryPassword,true);
+            require(java.nio.file.Files.isRegularFile(recovery),"Missing pre-setup encrypted recovery");
+            require(store.get(paper.id).centavos==125&&store.stockBalance(paper.id).quantity==1500,"Migration changed catalog or stock");
+            rejectStock(()->store.migrateOrdinaryOwner("another-owner",password,recoveryPassword,true));
+            String token=store.signInOrdinaryOwner("migration-owner",password);
+            byte[] archived=RecoveryArchive.read(recovery.getParent(),recovery.getFileName().toString());
+            try{
+                require(store.reviewEncryptedOrdinaryBackup(token,archived,recoveryPassword).schema==25,"Recovery archive review refused");
+                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archived,25,recoveryPassword)){
+                    java.io.File copy=java.io.File.createTempFile("migration-proof-",".db",context.getCacheDir());
+                    try{
+                        java.nio.file.Files.write(copy.toPath(),decoded.snapshot);
+                        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(copy.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)){
+                            require(!CashierJournal.initialized(db),"Pre-setup archive contains owner");
+                            try(android.database.Cursor row=db.rawQuery("SELECT after_quantity FROM stock_movements WHERE material_id=?",new String[]{paper.id})){
+                                require(row.moveToFirst()&&row.getLong(0)==1500&&!row.moveToNext(),"Pre-setup stock proof differs");
+                            }
+                        }
+                    }finally{android.database.sqlite.SQLiteDatabase.deleteDatabase(copy);}
+                }
+            }finally{java.util.Arrays.fill(archived,(byte)0);}
+            // Authorized writes use the same audited transaction and replay contracts as training.
+            String serviceId=stockId();
+            rejectStock(()->store.createAuthorizedOrdinaryCatalog(null,serviceId,CatalogEntry.Kind.SERVICE,"Denied","page","2.50"));
+            rejectStock(()->store.createAuthorizedFixtureCatalog(token,serviceId,CatalogEntry.Kind.SERVICE,"Denied","page","2.50"));
+            CatalogEntry service=store.createAuthorizedOrdinaryCatalog(token,serviceId,CatalogEntry.Kind.SERVICE,"Migration print","page","2.50");
+            require(store.createAuthorizedOrdinaryCatalog(token,serviceId,CatalogEntry.Kind.SERVICE,"Migration print","page","2.50").id.equals(service.id),"Ordinary create replay changed identity");
+            CatalogEntry edited=store.editAuthorizedOrdinaryCatalog(token,serviceId,1,"Migration document","page","3.00");
+            rejectStock(()->store.editAuthorizedOrdinaryCatalog(token,serviceId,1,"Stale","page","3.00"));
+            require(store.saveAuthorizedOrdinaryPricing(token,serviceId,edited.revision,0,PricingMath.Method.PER_PAGE,true,java.util.Collections.singletonList(new PricingMath.Tier(500,350))).revision==1,"Ordinary pricing");
+            require(store.setAuthorizedOrdinaryMaterialUsage(token,serviceId,edited.revision,paper.id,1,0,1000)==1,"Ordinary recipe");
+            String request=stockId(),cancel=stockId();
+            store.stageAuthorizedOrdinaryStock(token,request,paper.id,1,1,500,"Synthetic migration addition");
+            rejectStock(()->store.applyStagedStock(request));
+            require(store.applyAuthorizedOrdinaryStock(token,request).quantity==2000,"Ordinary stock apply");
+            require(store.applyAuthorizedOrdinaryStock(token,request).quantity==2000,"Ordinary stock replay");
+            store.stageAuthorizedOrdinaryStock(token,cancel,paper.id,1,2,-500,"Synthetic migration cancellation");
+            store.cancelAuthorizedOrdinaryStock(token,cancel);
+            require(store.stockBalance(paper.id).quantity==2000,"Cancellation changed stock");
+            CatalogEntry unused=store.createAuthorizedOrdinaryCatalog(token,CatalogEntry.Kind.SERVICE,"Unused service","page","1.00");
+            require(store.archiveAuthorizedOrdinaryCatalog(token,unused.id,1,true).archived,"Ordinary archive");
+            require(!store.archiveAuthorizedOrdinaryCatalog(token,unused.id,2,false).archived,"Ordinary unarchive");
+            try(android.database.Cursor audit=store.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM cashier_admin_events WHERE subject_id=? AND actor_id IS NOT NULL",new String[]{serviceId})){
+                require(audit.moveToFirst()&&audit.getLong(0)>=4,"Ordinary catalog audit missing");
+            }
+            store.signOutOrdinaryOwner(token);
+            rejectStock(()->store.editAuthorizedOrdinaryCatalog(token,serviceId,edited.revision,"Revoked","page","3.00"));
+        }finally{
+            java.util.Arrays.fill(password,'\0');java.util.Arrays.fill(recoveryPassword,'\0');
+            if(recovery!=null){java.nio.file.Files.deleteIfExists(recovery);java.nio.file.Files.deleteIfExists(recovery.getParent());}
+            context.deleteDatabase(filename);
+        }
+    }
+
+    private void verifyOrdinaryRestoration() throws java.io.IOException{
+        android.content.Context context=getTargetContext();
+        String filename="ordinary-restore-"+stockId()+".db";
+        java.nio.file.Path live=context.getDatabasePath(filename).toPath(),recovery=null;
+        char[] owner="Synthetic-Restore-Owner-01".toCharArray(),archivePassword="Synthetic-Restore-Archive-02".toCharArray(),
+            recoveryPassword="Synthetic-Restore-Recovery-03".toCharArray();
+        byte[] archive=null;
+        try{
+            String token,id;
+            try(CatalogStore store=new CatalogStore(context,filename)){
+                store.bootstrapOrdinaryOwner("restore-owner",owner);
+                token=store.signInOrdinaryOwner("restore-owner",owner);
+                CatalogEntry service=store.createAuthorizedOrdinaryCatalog(token,CatalogEntry.Kind.SERVICE,"Original service","page","2.50");
+                id=service.id;
+                archive=store.encryptedOrdinaryBackup(token,archivePassword);
+                store.editAuthorizedOrdinaryCatalog(token,id,1,"Changed service","page","3.00");
+                try{
+                    NativeRestoreCoordinator.restoreOrdinary(context,filename,token,owner,archive,archivePassword,recoveryPassword,true);
+                    throw new AssertionError("Restore allowed while catalog open");
+                }catch(java.io.IOException expected){}
+                require(store.get(id).centavos==300,"Refused restore changed catalog");
+            }
+            try{
+                NativeRestoreCoordinator.restoreOrdinary(context,filename,token,owner,archive,archivePassword,recoveryPassword,false);
+                throw new AssertionError("Restore accepted without consent");
+            }catch(IllegalArgumentException expected){}
+            recovery=NativeRestoreCoordinator.restoreOrdinary(context,filename,token,owner,archive,archivePassword,recoveryPassword,true);
+            require(java.nio.file.Files.isRegularFile(recovery)&&!NativeRestoreCoordinator.hasArtifacts(live),"Ordinary restore recovery missing or journal remained");
+            try(CatalogStore reopened=new CatalogStore(context,filename)){
+                require(reopened.get(id).centavos==250&&reopened.get(id).revision==1,"Ordinary restoration did not restore original");
+                rejectStock(()->reopened.editAuthorizedOrdinaryCatalog(token,id,1,"Stale session","page","2.50"));
+                String fresh=reopened.signInOrdinaryOwner("restore-owner",owner);
+                byte[] saved=RecoveryArchive.read(recovery.getParent(),recovery.getFileName().toString());
+                try{
+                    require(reopened.reviewEncryptedOrdinaryBackup(fresh,saved,recoveryPassword).schema==25,"Ordinary recovery verification");
+                }finally{java.util.Arrays.fill(saved,(byte)0);}
+                reopened.editAuthorizedOrdinaryCatalog(fresh,id,1,"Pre-interruption service","page","4.00");
+                reopened.signOutOrdinaryOwner(fresh);
+            }
+            // Simulate process loss after journaled replacement but before acceptance.
+            java.nio.file.Path marker=live.resolveSibling(live.getFileName()+".restore-pending");
+            try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
+                try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(live.toString(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                    NativeRestoreCoordinator.checkpoint(db);
+                }
+                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,25,archivePassword)){
+                    RestoreJournal journal=new RestoreJournal(live,lease);
+                    journal.prepareOrdinary(decoded.snapshot);journal.replace();
+                }
+            }
+            try(CatalogStore blocked=new CatalogStore(context,filename)){rejectStock(blocked::getReadableDatabase);}
+            rejectStock(()->{
+                try{NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,false);}
+                catch(java.io.IOException ex){throw new AssertionError(ex);}
+            });
+            byte[] proof=java.nio.file.Files.readAllBytes(marker),bad=proof.clone();
+            bad[0]=0;
+            java.nio.file.Files.write(marker,bad);
+            try{
+                NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true);
+                throw new AssertionError("Invalid marker was accepted");
+            }catch(java.io.IOException expected){}
+            require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(marker),bad),"Unknown marker was changed");
+            java.nio.file.Files.write(marker,proof);
+            require(NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true)==RestoreJournal.OrdinaryRecovery.ROLLED_BACK,"Rollback disposition");
+            require(!NativeRestoreCoordinator.hasArtifacts(live),"Ordinary rollback journal remained");
+            try(CatalogStore rolledBack=new CatalogStore(context,filename)){
+                require(rolledBack.get(id).centavos==400&&rolledBack.get(id).revision==2,"Rollback promoted the interrupted archive");
+                String fresh=rolledBack.signInOrdinaryOwner("restore-owner",owner);
+                rolledBack.signOutOrdinaryOwner(fresh);
+            }
+            java.nio.file.Path orphan=live.resolveSibling(live.getFileName()+".restore-candidate");
+            java.nio.file.Files.write(orphan,new byte[]{1,2,3});
+            try{
+                NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true);
+                throw new AssertionError("Markerless artifact was accepted");
+            }catch(java.io.IOException expected){}
+            require(java.util.Arrays.equals(java.nio.file.Files.readAllBytes(orphan),new byte[]{1,2,3}),"Markerless artifact was changed");
+            java.nio.file.Files.delete(orphan);
+            // A complete intent permits cleanup before replacement, even if the staged copy was interrupted.
+            java.nio.file.Path intent=live.resolveSibling(live.getFileName()+".restore-marker-stage");
+            java.nio.file.Path staged=live.resolveSibling(live.getFileName()+".restore-candidate");
+            java.nio.file.Path previous=live.resolveSibling(live.getFileName()+".restore-previous");
+            try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
+                try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(live.toString(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                    NativeRestoreCoordinator.checkpoint(db);
+                }
+                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,25,archivePassword)){
+                    RestoreJournal journal=new RestoreJournal(live,lease);
+                    journal.prepareOrdinary(decoded.snapshot);
+                    java.nio.file.Files.move(marker,intent,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    java.nio.file.Files.write(staged,new byte[]{1,2,3});
+                }
+            }
+            require(NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true)==RestoreJournal.OrdinaryRecovery.ORIGINAL_PRESERVED,"Intent recovery disposition");
+            require(!NativeRestoreCoordinator.hasArtifacts(live),"Pre-replacement intent cleanup remained");
+            try(CatalogStore retained=new CatalogStore(context,filename)){
+                require(retained.get(id).centavos==400,"Intent cleanup altered live catalog");
+            }
+            // A terminal accepted marker survives interruption during final cleanup.
+            java.nio.file.Path accepted=live.resolveSibling(live.getFileName()+".restore-accepted");
+            try(DatabaseLifecycleLease lease=DatabaseLifecycleLease.open(live,true)){
+                try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(live.toString(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                    NativeRestoreCoordinator.checkpoint(db);
+                }
+                try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(archive,25,archivePassword)){
+                    RestoreJournal journal=new RestoreJournal(live,lease);
+                    journal.prepareOrdinary(decoded.snapshot);journal.replace();
+                    java.nio.file.Files.move(marker,accepted,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    java.nio.file.Files.delete(previous);
+                }
+            }
+            require(NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true)==RestoreJournal.OrdinaryRecovery.ACCEPTED_PRESERVED,"Accepted recovery disposition");
+            require(NativeRestoreCoordinator.rollbackInterruptedOrdinary(context,filename,true)==RestoreJournal.OrdinaryRecovery.NO_INTERRUPTION,"Clean recovery disposition");
+            require(!NativeRestoreCoordinator.hasArtifacts(live),"Accepted cleanup journal remained");
+            try(CatalogStore retained=new CatalogStore(context,filename)){
+                require(retained.get(id).centavos==250,"Accepted image changed during cleanup");
+            }
+        }finally{
+            if(archive!=null)java.util.Arrays.fill(archive,(byte)0);
+            java.util.Arrays.fill(owner,'\0');java.util.Arrays.fill(archivePassword,'\0');java.util.Arrays.fill(recoveryPassword,'\0');
+            if(recovery!=null){java.nio.file.Files.deleteIfExists(recovery);java.nio.file.Files.deleteIfExists(recovery.getParent());}
             context.deleteDatabase(filename);
         }
     }
@@ -3392,6 +4120,26 @@ public final class NativeQuoteSmoke extends Instrumentation {
     }
     private static void require(boolean ok, String description) {
         if (!ok) throw new AssertionError(description);
+    }
+    // Crypto, SQLite snapshot/review and durable fsync run on a background worker.
+    // Match the existing bounded 60-second encrypted workflow budget; distinguish
+    // a reported operation failure from an emulator scheduling timeout.
+    private void awaitBackupOutcome(Activity activity,String expected,String failure){
+        long deadline=android.os.SystemClock.elapsedRealtime()+60000;
+        java.util.concurrent.atomic.AtomicBoolean success=new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean refused=new java.util.concurrent.atomic.AtomicBoolean();
+        do{
+            waitForIdleSync();
+            runOnMainChecked(()->{
+                View root=activity.getWindow().getDecorView();
+                success.set(hasText(root,expected));
+                refused.set(hasText(root,"Backup could not be confirmed. Check passphrase or reload the list before retrying."));
+            });
+            require(!refused.get(),failure+": operation reported failure");
+            if(success.get())return;
+            android.os.SystemClock.sleep(50);
+        }while(android.os.SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError(failure+": timed out waiting for "+expected);
     }
     private void awaitText(Activity activity,String expected,String failure){
         awaitText(activity,expected,failure,10000);
