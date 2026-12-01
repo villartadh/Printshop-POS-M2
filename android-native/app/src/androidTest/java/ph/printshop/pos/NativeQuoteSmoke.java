@@ -500,7 +500,17 @@ public final class NativeQuoteSmoke extends Instrumentation {
             trainingSelect(shown,"Collect customer balance");awaitText(shown,"Select customer balance","Cancelled balance disappeared");
             trainingSelect(shown,"Synthetic UI revised customer · PHP 2.50");awaitText(shown,"Collect balance: Synthetic UI revised customer","Cancelled debt changed");
             trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Debt lookup changed cash");
-            ownerInput(shown,"Counted cash (PHP)","17.34");
+            trainingSelect(shown,"Record expense");awaitText(shown,"Expected cash: PHP 17.34","Expense screen unavailable");
+            ownerInput(shown,"Expense amount (PHP)","1.00");ownerInput(shown,"Expense category","Supplies");ownerInput(shown,"Expense reason","Synthetic purchase");
+            trainingSelect(shown,"Review expense");awaitText(shown,"Cash after: PHP 16.34","Expense review incorrect");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the reviewed expense.")).performClick());
+            trainingSelect(shown,"Save pending expense");awaitText(shown,"Expense: PENDING","Expense stage failed");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Pending expense changed cash");
+            trainingSelect(shown,"Recover pending expense");awaitText(shown,"Expense: PENDING","Expense recovery failed");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the cash expense.")).performClick());
+            trainingSelect(shown,"Apply expense");awaitText(shown,"Expense: APPLIED","Expense apply failed");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 16.34","Expense cash incorrect");
+            ownerInput(shown,"Counted cash (PHP)","16.34");
 
             runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the counted cash and reviewed expected balance.")).performClick());
             trainingSelect(shown,"Close shift");awaitText(shown,"Shift closed.","Shift close failed",30000);
@@ -2546,7 +2556,14 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require("CANCELLED".equals(reopened.cancelAuthorizedOrdinaryCheckout(cashier,cancelSale.requestId,cancelSale.fingerprint(),"Synthetic cancellation").state),"Ordinary cancellation");
                     rejectStock(()->reopened.applyAuthorizedOrdinaryCheckout(cashier,cancelSale.requestId,cancelSale.fingerprint()));
                     require(reopened.stockBalance(salePaper.id).quantity==2000&&reopened.expectedOrdinaryCash(cashier,saleShift)==1250,"Cancelled sale changed stock or cash");
-                    reopened.closeOrdinaryShift(cashier,saleShift,1250,1250);
+                    String expense=stockId();
+                    DrawerJournal.Request expenseRequest=reopened.stageOrdinaryDrawer(cashier,saleShift,expense,ShiftMath.DrawerKind.EXPENSE,100,"Supplies","Synthetic expense",1250);
+                    require("PENDING".equals(expenseRequest.state)&&reopened.expectedOrdinaryCash(cashier,saleShift)==1250,"Pending expense changed cash");
+                    require("APPLIED".equals(reopened.resolveOrdinaryDrawer(cashier,expense,true,null).state),"Expense not applied");
+                    require("APPLIED".equals(reopened.resolveOrdinaryDrawer(cashier,expense,true,null).state)&&reopened.expectedOrdinaryCash(cashier,saleShift)==1150,"Expense replay changed cash");
+                    require(reopened.authorizedOrdinarySalesReport(token,ReportMath.Period.DAY).totals.expenses.equals(java.math.BigInteger.valueOf(100)),"Report missing expense");
+                    rejectStock(()->reopened.authorizedOrdinarySalesReport(cashier,ReportMath.Period.DAY));
+                    reopened.closeOrdinaryShift(cashier,saleShift,1150,1150);
                     require(reopened.authorizedOrdinaryReceiptPage(cashier,0).size()==1,"Cancelled receipt leaked or closed shift history lost");
                     rejectStock(()->reopened.authorizedOrdinaryReceiptDocument(cashier,cancelSale.requestId,false));
 

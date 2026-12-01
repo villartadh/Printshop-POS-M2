@@ -1365,34 +1365,44 @@ public final class CatalogStore extends SQLiteOpenHelper {
     CashierJournal.Shift activeFixtureShift(String token){
         return fixtureTransaction(db->CashierJournal.activeShift(db,CashierJournal.requireSession(db,token,System.currentTimeMillis())));
     }
-    DrawerJournal.Request pendingFixtureDrawer(String token,String shiftId){
-        return fixtureTransaction(db->{
+    DrawerJournal.Request pendingFixtureDrawer(String token,String shiftId){return pendingScopedDrawer(true,token,shiftId);}
+    DrawerJournal.Request pendingOrdinaryDrawer(String token,String shiftId){return pendingScopedDrawer(false,token,shiftId);}
+    private DrawerJournal.Request pendingScopedDrawer(boolean fixture,String token,String shiftId){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             CashierJournal.requireShift(db,actor,shiftId,false);return DrawerJournal.pending(db,shiftId);
         });
     }
-    DrawerJournal.Request stageFixtureDrawer(String token,String shiftId,String id,ShiftMath.DrawerKind kind,long amount,String category,String reason,long before){
-        return fixtureTransaction(db->{
+    DrawerJournal.Request stageFixtureDrawer(String token,String shiftId,String id,ShiftMath.DrawerKind kind,long amount,String category,String reason,long before){return stageScopedDrawer(true,token,shiftId,id,kind,amount,category,reason,before);}
+    DrawerJournal.Request stageOrdinaryDrawer(String token,String shiftId,String id,ShiftMath.DrawerKind kind,long amount,String category,String reason,long before){return stageScopedDrawer(false,token,shiftId,id,kind,amount,category,reason,before);}
+    private DrawerJournal.Request stageScopedDrawer(boolean fixture,String token,String shiftId,String id,ShiftMath.DrawerKind kind,long amount,String category,String reason,long before){
+        return creditScope(fixture,db->{
             long now=System.currentTimeMillis();CashierJournal.Principal actor=CashierJournal.requireSession(db,token,now);
             return DrawerJournal.stage(db,actor,shiftId,id,kind,amount,category,reason,before,now);
         });
     }
-    DrawerJournal.Request resolveFixtureDrawer(String token,String id,boolean apply,String cancelReason){
-        return fixtureTransaction(db->{
+    DrawerJournal.Request resolveFixtureDrawer(String token,String id,boolean apply,String cancelReason){return resolveScopedDrawer(true,token,id,apply,cancelReason);}
+    DrawerJournal.Request resolveOrdinaryDrawer(String token,String id,boolean apply,String cancelReason){return resolveScopedDrawer(false,token,id,apply,cancelReason);}
+    private DrawerJournal.Request resolveScopedDrawer(boolean fixture,String token,String id,boolean apply,String cancelReason){
+        return creditScope(fixture,db->{
             long now=System.currentTimeMillis();CashierJournal.Principal actor=CashierJournal.requireSession(db,token,now);
             return DrawerJournal.resolve(db,actor,id,apply,cancelReason,now);
         });
     }
-    DrawerJournal.Request authorizedFixtureDrawer(String token,String id){
-        return fixtureTransaction(db->{
+    DrawerJournal.Request authorizedFixtureDrawer(String token,String id){return authorizedScopedDrawer(true,token,id);}
+    DrawerJournal.Request authorizedOrdinaryDrawer(String token,String id){return authorizedScopedDrawer(false,token,id);}
+    private DrawerJournal.Request authorizedScopedDrawer(boolean fixture,String token,String id){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             if(RefundJournal.linked(db,id))throw new IllegalStateException("Use receipt compensation review");
             if(RecurringJournal.linked(db,id))throw new IllegalStateException("Use recurring expense review");
             return DrawerJournal.requireRequest(db,actor,id);
         });
     }
-    List<DrawerJournal.Request> authorizedFixtureDrawerHistory(String token,int offset,int limit){
-        return fixtureTransaction(db->DrawerJournal.history(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),offset,limit));
+    List<DrawerJournal.Request> authorizedFixtureDrawerHistory(String token,int offset,int limit){return authorizedScopedDrawerHistory(true,token,offset,limit);}
+    List<DrawerJournal.Request> authorizedOrdinaryDrawerHistory(String token,int offset,int limit){return authorizedScopedDrawerHistory(false,token,offset,limit);}
+    private List<DrawerJournal.Request> authorizedScopedDrawerHistory(boolean fixture,String token,int offset,int limit){
+        return creditScope(fixture,db->DrawerJournal.history(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),offset,limit));
     }
     boolean isFixtureRecurring(String token,String id){
         return fixtureTransaction(db->{
@@ -1439,6 +1449,9 @@ public final class CatalogStore extends SQLiteOpenHelper {
     }
     ReportJournal.Report authorizedFixtureSalesReport(String token,ReportMath.Range range){
         return fixtureTransaction(db->ReportJournal.read(db,requireFixtureOwner(db,token),range));
+    }
+    ReportJournal.Report authorizedOrdinarySalesReport(String token,ReportMath.Period period){
+        return ordinaryOwnerTransaction(db->ReportJournal.read(db,requireOrdinaryOwner(db,token),ReportMath.range(period,System.currentTimeMillis()),period));
     }
     ReportJournal.Report authorizedFixtureSalesReport(String token,ReportMath.Period period){
         return fixtureTransaction(db->ReportJournal.read(db,requireFixtureOwner(db,token),ReportMath.range(period,System.currentTimeMillis()),period));

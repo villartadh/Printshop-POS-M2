@@ -140,9 +140,40 @@ public final class OrdinaryOwnerActivity extends Activity {
         button("Manage materials",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,0,""));
         button("Add cashier account",this::showCashierSetup);
         button("Manage customers",()->loadCustomers(true,"",0,""));
+        button("Sales and expenses report",()->loadOrdinaryReport(ReportMath.Period.DAY));
         button("Local backups",()->loadBackups(0,""));
         button("Sign out",()->{surface();status.setText("Signing out…");worker.execute(this::revoke);loadState();});
         button("Close",this::finish);
+    }
+    private void label(String value){text(value,16);}
+    private static String reportMoney(java.math.BigInteger value){return "PHP "+new java.math.BigDecimal(value,2).toPlainString();}
+    private void loadOrdinaryReport(ReportMath.Period period){
+        int ticket=++generation;surface();status.setText("Loading sales report…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                ReportJournal.Report r=store.authorizedOrdinarySalesReport(token,period);
+                post(ticket,()->ordinaryReport(period,r,0));
+            }catch(RuntimeException ex){post(ticket,()->{surface();status.setText("Report unavailable.");button("Owner menu",this::showSignedIn);});}
+        });
+    }
+    private void ordinaryReport(ReportMath.Period period,ReportJournal.Report r,int offset){
+        surface();status.setText("Sales and expenses · "+period.name());
+        java.text.SimpleDateFormat date=new java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT);
+        date.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Manila"));
+        label(date.format(new java.util.Date(r.range.start))+" to "+date.format(new java.util.Date(r.range.end-1)));
+        button("Today",()->loadOrdinaryReport(ReportMath.Period.DAY));button("This week",()->loadOrdinaryReport(ReportMath.Period.WEEK));button("This month",()->loadOrdinaryReport(ReportMath.Period.MONTH));
+        ReportMath.Totals t=r.totals;
+        label("Gross sales: "+reportMoney(t.gross));label("Net sales: "+reportMoney(t.net())+" (not profit)");
+        label("Receipts: "+t.sales);label("Refunds: "+reportMoney(t.refunds));label("Voids: "+reportMoney(t.voids));
+        label("Cash collected: "+reportMoney(t.cashCollected()));label("Debt created: "+reportMoney(t.debtCreated));label("Debt collected: "+reportMoney(t.debtCollected));
+        label("Expenses: "+reportMoney(t.expenses));label("Other cash in: "+reportMoney(t.cashIn));label("Other cash out: "+reportMoney(t.cashOut));label("Net drawer movement: "+reportMoney(t.movement()));
+        label("Closed shifts: "+r.closedShifts+" · Variance: "+reportMoney(r.closedVariance));
+        label("Sales by original service name");
+        for(int i=offset;i<Math.min(offset+8,r.services.size());i++){ReportJournal.Service service=r.services.get(i);label(service.name+" · "+reportMoney(service.totals.net()));}
+        if(offset>0)button("Previous services",()->ordinaryReport(period,r,offset-8));
+        if(offset+8<r.services.size())button("Next services",()->ordinaryReport(period,r,offset+8));
+        button("Refresh report",()->loadOrdinaryReport(period));button("Owner menu",this::showSignedIn);
     }
     private static final int CUSTOMER_PAGE=10;
     private void loadCustomers(boolean active,String search,int offset,String notice){

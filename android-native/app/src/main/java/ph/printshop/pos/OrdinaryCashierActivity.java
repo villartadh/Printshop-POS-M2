@@ -74,6 +74,8 @@ public final class OrdinaryCashierActivity extends Activity {
             });
         }else{
             label("Open shift",20);label("Expected cash: "+money(expected),18);
+            button("Record expense",()->expenseEntry(shift.id,expected));
+            button("Recover pending expense",()->expenseRecover(shift.id));
             button("Cash checkout",()->loadServices(shift.id,0));
             button("Credit checkout",()->loadCreditCustomers(shift.id,"",0));
             button("Collect customer balance",()->loadDebtors(shift.id,"",0));
@@ -86,6 +88,7 @@ public final class OrdinaryCashierActivity extends Activity {
                 mutate(store->store.closeOrdinaryShift(token,shift.id,value,expected),"Shift closed.");
             });
         }
+        button("Expense history",()->expenseHistory(0));
         button("Production jobs",()->jobList(0));
         button("Recorded cash receipts",()->receiptHistory(false,0));
         button("Recorded credit receipts",()->receiptHistory(true,0));
@@ -152,6 +155,58 @@ public final class OrdinaryCashierActivity extends Activity {
             });
             button("Production job",()->jobOpen(id));
             button("Back",back);
+        });
+    }
+    private void expenseEntry(String shift,long expected){
+        receiptRead(store->store.pendingOrdinaryDrawer(token,shift),pending->{
+            if(pending!=null){expenseRecord(pending);return;}
+            surface("Record expense");label("Expected cash: "+money(expected),18);
+            EditText value=field("Expense amount (PHP)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,18);
+            EditText category=field("Expense category",InputType.TYPE_CLASS_TEXT,80);
+            EditText reason=field("Expense reason",InputType.TYPE_CLASS_TEXT,160);
+            button("Review expense",()->{
+                final long cents,after;final String cat,why;
+                try{cents=QuoteMath.parseCentavos(value.getText().toString());cat=ShiftMath.category(ShiftMath.DrawerKind.EXPENSE,category.getText().toString());why=StockMath.reason(reason.getText().toString());after=ShiftMath.drawerAfter(expected,ShiftMath.DrawerKind.EXPENSE,cents);}
+                catch(RuntimeException ex){status.setText("Check amount, category, reason and available cash.");return;}
+                String id=java.util.UUID.randomUUID().toString();surface("Review expense");
+                label(cat+" · "+money(cents),18);label(why,16);label("Cash before: "+money(expected),16);label("Cash after: "+money(after),16);
+                confirm("I confirm the reviewed expense.","Save pending expense",()->expenseMutation(id,store->store.stageOrdinaryDrawer(token,shift,id,ShiftMath.DrawerKind.EXPENSE,cents,cat,why,expected)));
+                button("Back to shift",this::reload);
+            });button("Back to shift",this::reload);
+        });
+    }
+    private void expenseRecover(String shift){
+        receiptRead(store->store.pendingOrdinaryDrawer(token,shift),r->{if(r!=null)expenseRecord(r);else{surface("No pending expense.");button("Back to shift",this::reload);}});
+    }
+    private void expenseMutation(String id,java.util.function.Function<CatalogStore,DrawerJournal.Request> task){
+        int ticket=++generation;surface("Checking saved expense…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                DrawerJournal.Request r=task.apply(store);post(ticket,()->expenseRecord(r));
+            }catch(RuntimeException ex){post(ticket,()->{surface("Expense not confirmed. Recover the original request before retrying.");
+                button("Check exact expense",()->receiptRead(store->store.authorizedOrdinaryDrawer(token,id),this::expenseRecord));button("Back to shift",this::reload);});}
+        });
+    }
+    private void expenseRecord(DrawerJournal.Request r){
+        surface("Expense: "+r.state);label(r.kind+" · "+money(r.amount),18);label("Category: "+r.category,16);label("Reason: "+r.reason,16);
+        label("Cash before: "+money(r.before),16);label("Proposed cash after: "+money(r.after),16);label("Reference: "+r.id,14);
+        if(r.cancelReason!=null)label("Cancellation reason: "+r.cancelReason,16);
+        if("PENDING".equals(r.state)&&r.kind==ShiftMath.DrawerKind.EXPENSE){
+            confirm("I confirm the cash expense.","Apply expense",()->expenseMutation(r.id,store->store.resolveOrdinaryDrawer(token,r.id,true,null)));
+            EditText reason=field("Cancellation reason",InputType.TYPE_CLASS_TEXT,160);
+            button("Cancel expense",()->{String note;try{note=StockMath.reason(reason.getText().toString());}catch(RuntimeException ex){status.setText("Enter a cancellation reason.");return;}expenseMutation(r.id,store->store.resolveOrdinaryDrawer(token,r.id,false,note));});
+        }
+        button("Expense history",()->expenseHistory(0));button("Back to shift",this::reload);
+    }
+    private void expenseHistory(int offset){
+        receiptRead(store->store.authorizedOrdinaryDrawerHistory(token,offset,9),rows->{
+            surface("Expense and drawer history");
+            if(rows.isEmpty())label("No records",16);
+            for(int i=0;i<Math.min(8,rows.size());i++){DrawerJournal.Request r=rows.get(i);
+                button(r.kind+" · "+r.state+" · "+money(r.amount),()->receiptRead(store->store.authorizedOrdinaryDrawer(token,r.id),this::expenseRecord));}
+            if(offset>0)button("Previous expenses",()->expenseHistory(offset-8));
+            if(rows.size()>8)button("Next expenses",()->expenseHistory(offset+8));button("Back to shift",this::reload);
         });
     }
     private static String jobLabel(ProductionWorkflow.Status status){
