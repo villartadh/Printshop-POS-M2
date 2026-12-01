@@ -53,6 +53,8 @@ public final class MainActivity extends Activity {
         sync.setOnClickListener(v->startActivity(new Intent(this,SyncPairingActivity.class)));
         Button owner=new Button(this);owner.setText("Local owner account");owner.setMinHeight(dp(48));root.addView(owner);
         owner.setOnClickListener(v->startActivity(new Intent(this,OrdinaryOwnerActivity.class)));
+        Button localCashier=new Button(this);localCashier.setText("Local cashier");localCashier.setMinHeight(dp(48));root.addView(localCashier);
+        localCashier.setOnClickListener(v->startActivity(new Intent(this,OrdinaryCashierActivity.class)));
         linkedService=label(root,"No service linked",16);
         price=field(root,"Base unit price (PHP)",R.id.quote_price,true);
         countSection=section(root);

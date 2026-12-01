@@ -1,4 +1,20 @@
-# Printshop POS 0.9.6 — software pilot feature and acceptance matrix
+# Printshop POS M2 — operational product roadmap
+
+Owner-approved 2026-12-01. This is the current completion matrix; historical acceptance notes below are not the definition of product completion. Scope includes native Android, Windows and web/PWA. Evidence is recorded in issue #14 and Git history. A milestone is integrated only when the ordinary authenticated workflow (not training alone), applicable regression and required exact integration gates pass; physical and fiscal acceptance are separate.
+
+| Milestone | Current state | Exit criteria |
+| --- | --- | --- |
+| 1. Functional native POS | In progress | Ordinary owner/cashier accounts, catalog, inventory, cash/credit checkout, collections, quotations, receipts/reprint, jobs, expenses, reports and recovery are usable with synthetic ordinary database on installed Android; authenticated boundaries, transaction replay, ledger and stock correctness verified. |
+| 2. Cross-platform integration | Partial | Authenticated inventory sync established; sales, customers, financial and other agreed shared data reconcile reliably across Windows/Android/web; offline, conflict, restart and backup recovery tested; no duplicate financial effect. |
+| 3. Original feature parity | Pending refreshed audit | Compare original Printshop-POS and owner requirements; implement or explicitly disposition every missing feature including service configuration, demand tracking, equipment/supply, expenses and reports. |
+| 4. Professional unified UI/UX | Pending | Touch-first minimal native screens, accessibility, adaptive sizing and supported kiosk behavior; no unsupported always-on-top claims; verify target viewports and real-device limitations. |
+| 5. Consolidated acceptance | Pending | Exact integrated source and packaged Windows/APK/web acceptance, install/upgrade/restart/restore, security, privacy, financial concurrency, LDC evidence and regression matrix. |
+| 6. Release and shop acceptance | Pending external evidence | Versioned checksummed candidate, rollback and operator guide, physical Windows DPI/device/tablet/printer tests, fiscal review and separate authorized promotion. |
+
+Current ordinary owner management and encrypted restore integrated at 9fa707b; cashier cash/shift/cancellation engineering verified at d9141e6 on feature PR #23 (not merged). Customer management, credit/collections and other operational parity remain under milestone 1. Retain tested training components without calling them production features. No invented overall percentage.
+
+## Historical engineering evidence
+
 
 Engineering checkpoint: commit 22918376a973538ab0bc8815a5103e4c24954d68, CI runs 45732402008 and 45732394799. The final release commit must pass independently.
 

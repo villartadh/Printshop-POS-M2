@@ -138,9 +138,119 @@ public final class OrdinaryOwnerActivity extends Activity {
         surface();status.setText("Owner signed in.");
         button("Manage services",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,0,""));
         button("Manage materials",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,0,""));
+        button("Add cashier account",this::showCashierSetup);
+        button("Manage customers",()->loadCustomers(true,"",0,""));
         button("Local backups",()->loadBackups(0,""));
         button("Sign out",()->{surface();status.setText("Signing out…");worker.execute(this::revoke);loadState();});
         button("Close",this::finish);
+    }
+    private static final int CUSTOMER_PAGE=10;
+    private void loadCustomers(boolean active,String search,int offset,String notice){
+        int ticket=++generation;surface();status.setText("Loading protected customers…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                java.util.List<CustomerJournal.Customer> rows=store.authorizedOrdinaryCustomers(token,active,search,offset,CUSTOMER_PAGE+1);
+                post(ticket,()->showCustomers(active,search,offset,rows,notice));
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void showCustomers(boolean active,String search,int offset,java.util.List<CustomerJournal.Customer> rows,String notice){
+        surface();status.setText(notice.isEmpty()?"Customers · "+(active?"Active":"Archived"):notice);
+        button("Owner menu",this::showSignedIn);
+        EditText query=catalogField("Customer search",search,80,false);
+        button("Search customers",()->loadCustomers(active,query.getText().toString(),0,""));
+        button(active?"Show archived customers":"Show active customers",()->loadCustomers(!active,search,0,""));
+        if(active)button("Add customer",()->editCustomer(null));
+        if(rows.isEmpty())text("No matching customers.",16);
+        for(int n=0;n<Math.min(CUSTOMER_PAGE,rows.size());n++){
+            CustomerJournal.Customer row=rows.get(n);
+            text(row.name+" · revision "+row.revision,16);
+            if(active)button("Edit customer "+row.name,()->editCustomer(row));
+            button((active?"Archive customer ":"Restore customer ")+row.name,()->confirmCustomerState(row));
+            button("History "+row.name,()->loadCustomerHistory(row,0));
+        }
+        if(offset>0)button("Previous customers",()->loadCustomers(active,search,Math.max(0,offset-CUSTOMER_PAGE),""));
+        if(rows.size()>CUSTOMER_PAGE)button("Next customers",()->loadCustomers(active,search,offset+CUSTOMER_PAGE,""));
+    }
+    private void editCustomer(CustomerJournal.Customer row){
+        surface();status.setText(row==null?"Add customer":"Edit customer");
+        EditText name=catalogField("Customer name",row==null?"":row.name,80,false);
+        EditText contact=catalogField("Customer contact (optional)",row==null?"":row.contact,120,false);
+        if(android.os.Build.VERSION.SDK_INT>=26){name.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);contact.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);}
+        String id=row==null?java.util.UUID.randomUUID().toString():row.id;
+        button("Save customer",()->{
+            String n,c;
+            try{n=CustomerJournal.text(name.getText().toString(),80,true);c=CustomerJournal.text(contact.getText().toString(),120,false);}
+            catch(IllegalArgumentException ex){status.setText("Enter valid customer details.");return;}
+            name.getText().clear();contact.getText().clear();
+            saveCustomer(id,row==null?0:row.revision,n,c,true,true,"Customer saved.");
+        });
+        button("Cancel",()->loadCustomers(true,"",0,""));
+    }
+    private void confirmCustomerState(CustomerJournal.Customer row){
+        surface();status.setText((row.active?"Archive ":"Restore ")+row.name+"? History is retained.");
+        button(row.active?"Confirm customer archive":"Confirm customer restore",()->saveCustomer(row.id,row.revision,row.name,row.contact,!row.active,row.active,row.active?"Customer archived.":"Customer restored."));
+        button("Cancel",()->loadCustomers(row.active,"",0,""));
+    }
+    private void saveCustomer(String id,long revision,String name,String contact,boolean active,boolean listActive,String notice){
+        int ticket=++generation;surface();status.setText("Saving protected customer…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                store.saveOrdinaryCustomer(token,id,revision,name,contact,active);
+                java.util.List<CustomerJournal.Customer> rows=store.authorizedOrdinaryCustomers(token,listActive,"",0,CUSTOMER_PAGE+1);
+                post(ticket,()->showCustomers(listActive,"",0,rows,notice));
+            }catch(RuntimeException ex){post(ticket,()->{surface();status.setText("Customer change could not be confirmed. Reload before retrying.");button("Reload customers",()->loadCustomers(listActive,"",0,""));button("Owner menu",this::showSignedIn);});}
+        });
+    }
+    private void loadCustomerHistory(CustomerJournal.Customer row,int offset){
+        int ticket=++generation;surface();status.setText("Loading customer history…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                java.util.List<CustomerJournal.Customer> rows=store.authorizedOrdinaryCustomerHistory(token,row.id,offset,CUSTOMER_PAGE+1);
+                post(ticket,()->{
+                    surface();status.setText("Customer revision history");
+                    for(int n=0;n<Math.min(CUSTOMER_PAGE,rows.size());n++){
+                        CustomerJournal.Customer version=rows.get(n);text("Revision "+version.revision+" · "+version.name+" · "+(version.active?"Active":"Archived"),16);
+                    }
+                    if(offset>0)button("Previous revisions",()->loadCustomerHistory(row,offset-CUSTOMER_PAGE));
+                    if(rows.size()>CUSTOMER_PAGE)button("Next revisions",()->loadCustomerHistory(row,offset+CUSTOMER_PAGE));
+                    button("Back to customers",()->loadCustomers(row.active,"",0,""));
+                });
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void showCashierSetup(){
+        surface();status.setText("Create a local cashier account");
+        text("Cashiers can operate their own shifts. Owner management remains restricted.",16);
+        username=field("Cashier username",false);
+        password=field("Cashier password",true);repeat=field("Confirm cashier password",true);
+        consent=new CheckBox(this);consent.setText("I authorize creation of this cashier account.");consent.setSaveEnabled(false);root.addView(consent);
+        action=button("Create cashier",this::submitCashierSetup);action.setEnabled(false);
+        consent.setOnCheckedChangeListener((v,checked)->action.setEnabled(checked));
+        button("Cancel",()->{clearFields();showSignedIn();});
+    }
+    private void submitCashierSetup(){
+        if(!foreground||action==null||!action.isEnabled()||consent==null||!consent.isChecked())return;
+        String user=username.getText().toString();char[] pass=secret(password),confirmation=secret(repeat);
+        boolean valid=true;
+        try{CashierSecurity.username(user);CashierSecurity.validatePassword(pass);if(!Arrays.equals(pass,confirmation))valid=false;}
+        catch(IllegalArgumentException ex){valid=false;}
+        finally{Arrays.fill(confirmation,(char)0);}
+        if(!valid){Arrays.fill(pass,(char)0);status.setText("Check cashier username, password length and matching confirmations.");return;}
+        int ticket=++generation;clearFields();surface();status.setText("Creating protected cashier account…");
+        worker.execute(()->{
+            try{
+                if(!foreground||ticket!=generation)return;
+                try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                    store.createOrdinaryCashier(token,user,pass);
+                    post(ticket,()->{showSignedIn();status.setText("Cashier account created.");});
+                }
+            }catch(RuntimeException ex){post(ticket,()->{surface();status.setText("Cashier creation could not be confirmed. Check account state before trying again.");button("Owner menu",this::showSignedIn);});}
+            finally{Arrays.fill(pass,(char)0);}
+        });
     }
     private static final int EXPORT_DOCUMENT=8121, REVIEW_DOCUMENT=8122;
     private android.net.Uri selectedDocument;

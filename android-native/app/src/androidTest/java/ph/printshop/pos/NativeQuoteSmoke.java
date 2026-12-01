@@ -205,6 +205,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             current=launchRecoveryMain();final Activity reopened=current;
             runOnMainChecked(()->require(reopened.findViewById(R.id.quote_price)!=null,"Clean startup did not reopen quote"));
             verifyOrdinaryOwnerEntry(reopened);
+            verifyOrdinaryCashierEntry(reopened);
         }finally{
             if(current!=null){final Activity closing=current;runOnMainChecked(closing::finish);waitForIdleSync();}
             // Only artifacts created in this disposable installed acceptance test.
@@ -305,7 +306,33 @@ public final class NativeQuoteSmoke extends Instrumentation {
             trainingSelect(shown,"Sign in");
             awaitText(shown,"Owner signed in.","Owner sign-in failed",30000);
             require(ordinaryActiveSessions()==1,"Expected one active owner session");
+            trainingSelect(shown,"Add cashier account");
+            awaitText(shown,"Create a local cashier account","Cashier setup form missing");
+            ownerInput(shown,"Cashier username","synthetic-ui-cashier");
+            ownerInput(shown,"Cashier password","Synthetic-Cashier-UI-01");
+            ownerInput(shown,"Confirm cashier password","Mismatch-Cashier-UI-02");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                require(!findText(root,"Create cashier").isEnabled(),"Cashier creation enabled without consent");
+                ((android.widget.CheckBox)findText(root,"I authorize creation of this cashier account.")).performClick();
+                require(findText(root,"Create cashier").isEnabled(),"Cashier consent missing");
+            });
+            trainingSelect(shown,"Create cashier");
+            awaitText(shown,"Check cashier username, password length and matching confirmations.","Cashier mismatch not refused");
+            ownerInput(shown,"Cashier password","Synthetic-Cashier-UI-01");
+            ownerInput(shown,"Confirm cashier password","Synthetic-Cashier-UI-01");
+            trainingSelect(shown,"Create cashier");
+            awaitText(shown,"Cashier account created.","Cashier setup failed",60000);
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                char[] proof="Synthetic-Cashier-UI-01".toCharArray();
+                try{
+                    String cashierSession=store.signInOrdinaryOperator("synthetic-ui-cashier",proof);
+                    require(store.ordinaryOperator(cashierSession).role==CashierSecurity.Role.CASHIER,"UI created incorrect role");
+                    store.signOutOrdinaryOperator(cashierSession);
+                }finally{java.util.Arrays.fill(proof,(char)0);}
+            }
             verifyOrdinaryCatalogUi(shown);
+            verifyOrdinaryCustomerUi(shown);
             trainingSelect(shown,"Sign out");
             awaitText(shown,"Sign in as the local owner.","Sign-out did not return to account form",30000);
             awaitOrdinaryLogout();
@@ -320,12 +347,155 @@ public final class NativeQuoteSmoke extends Instrumentation {
         }
     }
 
+    private static View findTextPrefix(View view,String prefix){
+        if(view instanceof android.widget.TextView&&((android.widget.TextView)view).getText().toString().startsWith(prefix))return view;
+        if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++){View x=findTextPrefix(group.getChildAt(i),prefix);if(x!=null)return x;}}
+        return null;
+    }
+    private void verifyOrdinaryCashierEntry(Activity main){
+        Activity screen=null;ActivityMonitor monitor=addMonitor(OrdinaryCashierActivity.class.getName(),null,false);
+        try{
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                char[] proof="Synthetic-UI-Owner-01".toCharArray();
+                try{
+                    String owner=store.signInOrdinaryOwner("synthetic-ui-owner",proof);
+                    store.createAuthorizedOrdinaryCatalog(owner,CatalogEntry.Kind.SERVICE,"00 Synthetic cash service","page","2.50");
+                    store.signOutOrdinaryOwner(owner);
+                }finally{java.util.Arrays.fill(proof,(char)0);}
+            }
+            trainingSelect(main,"Local cashier");
+            screen=waitForMonitorWithTimeout(monitor,10000);require(screen!=null,"Ordinary cashier not launched");
+            final Activity shown=screen;
+            ownerInput(shown,"Cashier username","synthetic-ui-cashier");ownerInput(shown,"Cashier password","Synthetic-Cashier-UI-01");
+            trainingSelect(shown,"Sign in cashier");awaitText(shown,"No open shift","Cashier sign-in failed",30000);
+            ownerInput(shown,"Opening cash (PHP)","12.34");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                require(!findText(root,"Open shift").isEnabled(),"Open shift without consent");
+                ((android.widget.CheckBox)findText(root,"I confirm the opening cash.")).performClick();
+            });
+            trainingSelect(shown,"Open shift");awaitText(shown,"Expected cash: PHP 12.34","Shift opening failed",30000);
+            trainingSelect(shown,"Cash checkout");awaitText(shown,"Select a service","Cashier service list missing");
+            trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Service selection missing");
+            ownerInput(shown,"Cash received (PHP)","5.00");
+            trainingSelect(shown,"Review cash checkout");awaitText(shown,"Change: PHP 2.50","Checkout change incorrect");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                require(!findText(root,"Save pending checkout").isEnabled(),"Pending save enabled without consent");
+                ((android.widget.CheckBox)findText(root,"I confirm the reviewed checkout.")).performClick();
+            });
+            trainingSelect(shown,"Save pending checkout");awaitText(shown,"Checkout: PENDING","Pending checkout not saved");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 12.34","Pending checkout changed cash");
+            trainingSelect(shown,"Recover pending checkout");awaitText(shown,"Resolve saved pending checkout","Pending recovery absent");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                View pending=findTextPrefix(root,"00 Synthetic cash service · PHP 2.50 · ");
+                require(pending!=null&&pending.performClick(),"Pending checkout selection failed");
+            });
+            awaitText(shown,"Checkout: PENDING","Pending record not recovered");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm receipt of cash and authorize the recorded sale.")).performClick());
+            trainingSelect(shown,"Record cash sale");awaitText(shown,"Checkout: APPLIED","Ordinary cash sale not recorded",30000);
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 14.84","Ordinary sale cash mismatch");
+            // A second reviewed sale is deliberately cancelled rather than applied.
+            trainingSelect(shown,"Cash checkout");awaitText(shown,"Select a service","Second service list missing");
+            trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Second service selection missing");
+            ownerInput(shown,"Cash received (PHP)","5.00");
+            trainingSelect(shown,"Review cash checkout");awaitText(shown,"Change: PHP 2.50","Second checkout change incorrect");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the reviewed checkout.")).performClick());
+            trainingSelect(shown,"Save pending checkout");awaitText(shown,"Checkout: PENDING","Second checkout not saved");
+            trainingSelect(shown,"Cancel pending checkout");
+            awaitText(shown,"Enter a cancellation reason.","Empty cancellation reason accepted");
+            ownerInput(shown,"Cancellation reason","Synthetic customer changed mind");
+            trainingSelect(shown,"Cancel pending checkout");awaitText(shown,"Checkout: CANCELLED","Pending checkout cancellation failed",30000);
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                require(findText(root,"Record cash sale")==null,"Cancelled checkout can still be recorded");
+                require(findText(root,"Cancel pending checkout")==null,"Cancelled checkout can still be cancelled");
+            });
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 14.84","Cancellation changed cash balance");
+            trainingSelect(shown,"Recover pending checkout");awaitText(shown,"No pending checkout.","Cancelled checkout remained pending");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 14.84","Recovery changed cash balance");
+            trainingSelect(shown,"Credit checkout");awaitText(shown,"Select credit customer","Credit customers unavailable");
+            trainingSelect(shown,"Synthetic UI revised customer");awaitText(shown,"Select a service","Credit service list missing");
+            trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Credit service missing");
+            ownerInput(shown,"Cash received (PHP)","1.00");trainingSelect(shown,"Review credit checkout");
+            awaitText(shown,"Balance: PHP 1.50","Partial credit balance incorrect");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the reviewed credit sale.")).performClick());
+            trainingSelect(shown,"Save pending credit");awaitText(shown,"Credit checkout: PENDING","Credit stage failed");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 14.84","Pending credit changed cash");
+            trainingSelect(shown,"Recover credit or collection");awaitText(shown,"Credit checkout: PENDING","Credit recovery failed");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the payment and customer balance.")).performClick());
+            trainingSelect(shown,"Record credit sale");awaitText(shown,"Credit checkout: APPLIED","Credit apply failed",30000);
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 15.84","Credit tender incorrect");
+            trainingSelect(shown,"Collect customer balance");awaitText(shown,"Select customer balance","Debtor list missing");
+            trainingSelect(shown,"Synthetic UI revised customer · PHP 1.50");awaitText(shown,"Collect balance: Synthetic UI revised customer","Customer debt missing");
+            ownerInput(shown,"Collection amount (PHP)","1.50");trainingSelect(shown,"Review collection");awaitText(shown,"Remaining: PHP 0.00","Collection remaining incorrect");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the reviewed collection.")).performClick());
+            trainingSelect(shown,"Save pending collection");awaitText(shown,"Collection: PENDING","Collection stage failed");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 15.84","Pending collection changed cash");
+            trainingSelect(shown,"Recover credit or collection");awaitText(shown,"Collection: PENDING","Collection recovery failed");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm receipt of the collection.")).performClick());
+            trainingSelect(shown,"Record collection");awaitText(shown,"Collection: APPLIED","Collection apply failed",30000);
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Collection cash mismatch");
+            trainingSelect(shown,"Collect customer balance");awaitText(shown,"No outstanding balances.","Settled customer still owes balance");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Collection recovery changed balance");
+            trainingSelect(shown,"Credit checkout");awaitText(shown,"Select credit customer","Unpaid customer list missing");
+            trainingSelect(shown,"Synthetic UI revised customer");awaitText(shown,"Select a service","Unpaid service list missing");
+            trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Unpaid service missing");
+            ownerInput(shown,"Cash received (PHP)","0");trainingSelect(shown,"Review credit checkout");awaitText(shown,"Balance: PHP 2.50","Unpaid review incorrect");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the reviewed credit sale.")).performClick());
+            trainingSelect(shown,"Save pending credit");awaitText(shown,"Credit checkout: PENDING","Unpaid stage failed");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the payment and customer balance.")).performClick());
+            trainingSelect(shown,"Record credit sale");awaitText(shown,"Credit checkout: APPLIED","Unpaid sale failed",30000);
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Unpaid sale changed cash");
+            trainingSelect(shown,"Collect customer balance");awaitText(shown,"Select customer balance","Unpaid debt missing");
+            trainingSelect(shown,"Synthetic UI revised customer · PHP 2.50");awaitText(shown,"Collect balance: Synthetic UI revised customer","Unpaid collection unavailable");
+            ownerInput(shown,"Collection amount (PHP)","2.50");trainingSelect(shown,"Review collection");awaitText(shown,"Remaining: PHP 0.00","Unpaid collection review incorrect");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the reviewed collection.")).performClick());
+            trainingSelect(shown,"Save pending collection");awaitText(shown,"Collection: PENDING","Unpaid collection stage failed");
+            ownerInput(shown,"Cancellation reason","Synthetic cancellation");trainingSelect(shown,"Cancel pending collection");awaitText(shown,"Collection: CANCELLED","Collection cancellation failed");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Cancelled collection changed cash");
+            trainingSelect(shown,"Collect customer balance");awaitText(shown,"Select customer balance","Cancelled balance disappeared");
+            trainingSelect(shown,"Synthetic UI revised customer · PHP 2.50");awaitText(shown,"Collect balance: Synthetic UI revised customer","Cancelled debt changed");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Debt lookup changed cash");
+            ownerInput(shown,"Counted cash (PHP)","17.34");
+
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the counted cash and reviewed expected balance.")).performClick());
+            trainingSelect(shown,"Close shift");awaitText(shown,"Shift closed.","Shift close failed",30000);
+            trainingSelect(shown,"Sign out cashier");awaitText(shown,"Signed out.","Cashier logout failed");
+            awaitOrdinaryLogout();trainingSelect(shown,"Close");waitForIdleSync();screen=null;
+        }finally{removeMonitor(monitor);if(screen!=null){final Activity closing=screen;runOnMainChecked(closing::finish);waitForIdleSync();}}
+    }
+
     private static android.widget.Spinner ownerPricingSpinner(View view){
         if(view instanceof android.widget.Spinner)return (android.widget.Spinner)view;
         if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++){
             android.widget.Spinner found=ownerPricingSpinner(group.getChildAt(i));if(found!=null)return found;
         }}
         return null;
+    }
+    private void verifyOrdinaryCustomerUi(Activity screen){
+        trainingSelect(screen,"Manage customers");awaitText(screen,"Customers · Active","Customer screen unavailable");
+        trainingSelect(screen,"Add customer");
+        trainingSelect(screen,"Save customer");awaitText(screen,"Enter valid customer details.","Empty name accepted");
+        ownerInput(screen,"Customer name","Synthetic UI 100%_ customer");
+        trainingSelect(screen,"Save customer");awaitText(screen,"Customer saved.","Customer create failed");
+        ownerInput(screen,"Customer search","100%_");trainingSelect(screen,"Search customers");
+        awaitText(screen,"Customers · Active","Customer search failed");
+        trainingSelect(screen,"Edit customer Synthetic UI 100%_ customer");
+        ownerInput(screen,"Customer name","Synthetic UI revised customer");
+        trainingSelect(screen,"Save customer");awaitText(screen,"Customer saved.","Customer edit failed");
+        trainingSelect(screen,"Archive customer Synthetic UI revised customer");
+        trainingSelect(screen,"Confirm customer archive");awaitText(screen,"Customer archived.","Customer archive failed");
+        trainingSelect(screen,"Show archived customers");awaitText(screen,"Customers · Archived","Archived customers missing");
+        trainingSelect(screen,"Restore customer Synthetic UI revised customer");
+        trainingSelect(screen,"Confirm customer restore");awaitText(screen,"Customer restored.","Customer restore failed");
+        trainingSelect(screen,"Show active customers");awaitText(screen,"Customers · Active","Restored customer list missing");
+        trainingSelect(screen,"History Synthetic UI revised customer");awaitText(screen,"Customer revision history","Customer history unavailable");
+        awaitText(screen,"Revision 4 · Synthetic UI revised customer · Active","Restoration history missing");
+        awaitText(screen,"Revision 1 · Synthetic UI 100%_ customer · Active","Original customer history missing");
+        trainingSelect(screen,"Back to customers");awaitText(screen,"Customers · Active","Back to customers failed");
+        trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable");
     }
     private void verifyOrdinaryCatalogUi(Activity screen){
         trainingSelect(screen,"Manage services");
@@ -2247,8 +2417,86 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 rejectStock(()->reopened.encryptedFixtureBackup(token,archivePassword));
                 byte[] archive=reopened.encryptedOrdinaryBackup(token,archivePassword);
                 require(reopened.reviewEncryptedOrdinaryBackup(token,archive,archivePassword).schema==25,"Ordinary authenticated backup review");
+                char[] cashierPassword="Synthetic-Ordinary-Cashier-03".toCharArray();
+                try {
+                    reopened.createOrdinaryCashier(token,"ordinary-cashier",cashierPassword);
+                    rejectStock(()->reopened.signInOrdinaryOwner("ordinary-cashier",cashierPassword));
+                    String cashier=reopened.signInOrdinaryOperator("ordinary-cashier",cashierPassword);
+                    require(reopened.ordinaryOperator(cashier).role==CashierSecurity.Role.CASHIER,"Ordinary cashier role");
+                    rejectStock(()->reopened.createOrdinaryCashier(cashier,"denied-cashier",cashierPassword));
+                    rejectStock(()->reopened.createAuthorizedOrdinaryCatalog(cashier,CatalogEntry.Kind.SERVICE,"Denied","page","1.00"));
+                    String customerId=stockId();
+                    rejectStock(()->reopened.saveOrdinaryCustomer(cashier,customerId,0,"Denied","",true));
+                    rejectStock(()->reopened.authorizedOrdinaryCustomers(cashier,true,"",0,10));
+                    rejectStock(()->reopened.authorizedOrdinaryCustomerHistory(cashier,customerId,0,10));
+                    rejectStock(()->reopened.saveFixtureCustomer(token,customerId,0,"Fixture denied","",true));
+                    CustomerJournal.Customer customer=reopened.saveOrdinaryCustomer(token,customerId,0,"Synthetic 100%_ customer","",true);
+                    require(customer.revision==1&&customer.active,"Ordinary customer creation");
+                    require(reopened.saveOrdinaryCustomer(token,customerId,0,customer.name,"",true).revision==1,"Ordinary customer replay");
+                    require(reopened.authorizedOrdinaryCustomers(token,true,"100%_",0,10).size()==1,"Ordinary literal customer search");
+                    require(reopened.saveOrdinaryCustomer(token,customerId,1,"Synthetic revised customer","",true).revision==2,"Ordinary customer revision");
+                    rejectStock(()->reopened.saveOrdinaryCustomer(token,customerId,0,"Stale","",true));
+                    require(!reopened.saveOrdinaryCustomer(token,customerId,2,"Synthetic revised customer","",false).active,"Ordinary customer archive");
+                    require(reopened.authorizedOrdinaryCustomers(token,true,"",0,10).isEmpty(),"Archived customer selectable");
+                    require(reopened.authorizedOrdinaryCustomers(token,false,"revised",0,10).size()==1,"Archived customer missing");
+                    require(reopened.saveOrdinaryCustomer(token,customerId,3,"Synthetic revised customer","",true).active,"Ordinary customer restore");
+                    require(reopened.authorizedOrdinaryCustomerHistory(token,customerId,0,10).size()==4,"Ordinary customer history incomplete");
+                    String shift=stockId();
+                    require(reopened.openOrdinaryShift(cashier,shift,12345).openingCash==12345,"Ordinary opening cash");
+                    require(reopened.openOrdinaryShift(cashier,shift,12345).id.equals(shift),"Ordinary shift replay");
+                    rejectStock(()->reopened.openOrdinaryShift(cashier,stockId(),12345));
+                    rejectStock(()->reopened.openOrdinaryShift(cashier,shift,12346));
+                    rejectStock(()->reopened.expectedOrdinaryCash(token,shift));
+                    rejectStock(()->reopened.activeFixtureShift(cashier));
+                    require(reopened.activeOrdinaryShift(cashier).id.equals(shift),"Ordinary active shift");
+                    require(reopened.expectedOrdinaryCash(cashier,shift)==12345,"Ordinary expected cash");
+                    rejectStock(()->reopened.closeOrdinaryShift(cashier,shift,12340,12344));
+                    require(reopened.activeOrdinaryShift(cashier).id.equals(shift),"Stale close changed shift");
+                    CashierJournal.Shift closed=reopened.closeOrdinaryShift(cashier,shift,12340,12345);
+                    require("CLOSED".equals(closed.state)&&closed.variance==-5,"Ordinary close reconciliation");
+                    require(reopened.closeOrdinaryShift(cashier,shift,12340,12345).id.equals(shift),"Ordinary close replay");
+                    require(reopened.activeOrdinaryShift(cashier)==null,"Ordinary closed shift still active");
+                    CatalogEntry saleService=reopened.createAuthorizedOrdinaryCatalog(token,CatalogEntry.Kind.SERVICE,"Synthetic ordinary print","page","2.50");
+                    CatalogEntry salePaper=reopened.createAuthorizedOrdinaryCatalog(token,CatalogEntry.Kind.MATERIAL,"Synthetic ordinary paper","sheet","0.75");
+                    String stockRequest=stockId();
+                    reopened.stageAuthorizedOrdinaryStock(token,stockRequest,salePaper.id,1,0,3000,"Synthetic checkout stock");
+                    reopened.applyAuthorizedOrdinaryStock(token,stockRequest);
+                    reopened.setAuthorizedOrdinaryMaterialUsage(token,saleService.id,1,salePaper.id,1,0,1000);
+                    String saleShift=stockId();
+                    reopened.openOrdinaryShift(cashier,saleShift,1000);
+                    require(reopened.authorizedOrdinaryCheckoutServices(cashier,0).entries.size()==1,"Ordinary service list");
+                    CatalogStore.CheckoutSelection selected=reopened.authorizedOrdinaryCheckoutSelection(cashier,saleService.id,1);
+                    CheckoutPlan.Inputs saleInput=new CheckoutPlan.Inputs(1,1,1,null,null,null,CheckoutPlan.UsageBasis.BILLABLE_UNIT,500);
+                    String saleId=stockId();
+                    CheckoutPlan.Proposal sale=reopened.prepareAuthorizedOrdinaryCheckout(cashier,saleShift,saleId,selected,saleInput);
+                    rejectStock(()->reopened.stageAuthorizedOrdinaryCheckout(token,saleShift,sale));
+                    require("PENDING".equals(reopened.stageAuthorizedOrdinaryCheckout(cashier,saleShift,sale).state),"Ordinary sale staged");
+                    require(reopened.stockBalance(salePaper.id).quantity==3000&&reopened.expectedOrdinaryCash(cashier,saleShift)==1000,"Pending sale changed stock or cash");
+                    require(reopened.pendingAuthorizedOrdinaryCheckouts(cashier,saleShift,10).size()==1,"Pending sale recovery");
+                    rejectStock(()->reopened.closeOrdinaryShift(cashier,saleShift,1000,1000));
+                    rejectStock(()->reopened.applyAuthorizedOrdinaryCheckout(token,saleId,sale.fingerprint()));
+                    rejectStock(()->reopened.applyAuthorizedFixtureCheckout(cashier,saleId,sale.fingerprint()));
+                    require("APPLIED".equals(reopened.applyAuthorizedOrdinaryCheckout(cashier,saleId,sale.fingerprint()).state),"Ordinary sale applied");
+                    require("APPLIED".equals(reopened.applyAuthorizedOrdinaryCheckout(cashier,saleId,sale.fingerprint()).state),"Ordinary sale replay");
+                    require(reopened.authorizedOrdinaryCheckout(cashier,saleId).total==250,"Ordinary receipt total");
+                    require(reopened.stockBalance(salePaper.id).quantity==2000&&reopened.expectedOrdinaryCash(cashier,saleShift)==1250,"Ordinary sale stock or cash incorrect");
+                    try(android.database.Cursor proof=reopened.getReadableDatabase().rawQuery(
+                        "SELECT s.reason,l.shift_id,l.operator_id FROM checkout_stock_links k JOIN stock_movements s ON s.request_id=k.movement_id JOIN cashier_shift_checkouts l ON l.request_id=k.request_id WHERE k.request_id=?",
+                        new String[]{saleId})){
+                        require(proof.moveToFirst()&&("Preview checkout "+saleId).equals(proof.getString(0))&&saleShift.equals(proof.getString(1))&&reopened.ordinaryOperator(cashier).id.equals(proof.getString(2))&&!proof.moveToNext(),"Ordinary stock audit provenance or duplicate link");
+                    }
+                    CheckoutPlan.Proposal cancelSale=reopened.prepareAuthorizedOrdinaryCheckout(cashier,saleShift,stockId(),selected,saleInput);
+                    reopened.stageAuthorizedOrdinaryCheckout(cashier,saleShift,cancelSale);
+                    require("CANCELLED".equals(reopened.cancelAuthorizedOrdinaryCheckout(cashier,cancelSale.requestId,cancelSale.fingerprint(),"Synthetic cancellation").state),"Ordinary cancellation");
+                    rejectStock(()->reopened.applyAuthorizedOrdinaryCheckout(cashier,cancelSale.requestId,cancelSale.fingerprint()));
+                    require(reopened.stockBalance(salePaper.id).quantity==2000&&reopened.expectedOrdinaryCash(cashier,saleShift)==1250,"Cancelled sale changed stock or cash");
+                    reopened.closeOrdinaryShift(cashier,saleShift,1250,1250);
+                    reopened.signOutOrdinaryOperator(cashier);
+                    rejectStock(()->reopened.activeOrdinaryShift(cashier));
+                }finally{java.util.Arrays.fill(cashierPassword,'\0');}
                 reopened.signOutOrdinaryOwner(token);
                 rejectStock(()->reopened.reviewEncryptedOrdinaryBackup(token,archive,archivePassword));
+                rejectStock(()->reopened.authorizedOrdinaryCustomers(token,true,"",0,10));
                 java.util.Arrays.fill(archive,(byte)0);
                 java.util.Arrays.fill(password,'\0');
                 java.util.Arrays.fill(archivePassword,'\0');

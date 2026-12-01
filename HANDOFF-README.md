@@ -6,6 +6,10 @@ This is the permanent continuation entry point for any developer, Codex session,
 
 Use the canonical [USDM v1.2](https://chatgpt.com/library?file_id=libfile_7ba15f0307b081918904eeb08a3cf872&account_id=personal) (Library version 2; 2026-11-30). See AGENTS.md for the POS-specific application; use DEVELOPMENT_QUEUE.md and issue #14 as the material checkpoint and live evidence, not another management document. Reconcile current exact PR/head/base and required latest attempts; distinguish candidate from last verified SHA. Continue highest-value eligible work without routine prompts, use targeted checks then required CI, maintain the incident retry budget, and prepare isolated independent work during pending runs. Retain hourly sole scheduled writer; no live event/lease claim. Do not repeat status-only commits. Keep release and physical acceptance separate.
 
+## Product delivery priority
+
+Follow the six operational milestones and exit criteria in [FEATURE-MATRIX.md](FEATURE-MATRIX.md). The 2026-12-01 correction supersedes foundation-count progress reporting. Batch connected operator screens, shared service APIs and acceptance into reachable vertical slices, preserving mandatory exact candidate gates. Historical queue checkpoints remain in Git history; the active queue is concise and issue #14 records exact run evidence. Do not start another automation project or repeat accepted work without an observable defect or missing product requirement.
+
 ## Canonical source and authority
 
 - Repository: https://github.com/villartadh/Printshop-POS-M2
