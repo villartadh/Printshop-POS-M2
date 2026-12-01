@@ -2601,6 +2601,21 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require(reopened.convertAuthorizedOrdinaryQuotationCash(cashier,quoteShift,convertId,convertedPlan).id.equals(converted.id),"Conversion replay");
                     require(reopened.expectedOrdinaryCash(cashier,quoteShift)==1250&&reopened.stockBalance(salePaper.id).quantity==1000,"Conversion duplicate stock or cash");
                     reopened.closeOrdinaryShift(cashier,quoteShift,1250,1250);
+                    String ownerShift=stockId(),schedule=stockId(),occurrence=stockId();
+                    reopened.openOrdinaryShift(token,ownerShift,1000);
+                    String due=RecurringMath.today(System.currentTimeMillis());
+                    RecurringJournal.Definition def=reopened.saveOrdinaryRecurringDefinition(token,schedule,0,"Synthetic recurring","Supplies",100,RecurringMath.Cadence.MONTHLY,due,true);
+                    rejectStock(()->reopened.authorizedOrdinaryRecurringDefinitions(cashier,0,9));
+                    RecurringJournal.Occurrence staged=reopened.stageOrdinaryRecurringExpense(token,ownerShift,occurrence,schedule,def.revision,def.nextIndex,def.nextDue,def.amount,def.category,"Synthetic due expense",1000);
+                    require("PENDING".equals(staged.drawer.state)&&reopened.expectedOrdinaryCash(token,ownerShift)==1000,"Recurring stage changed cash");
+                    rejectStock(()->reopened.resolveOrdinaryDrawer(token,occurrence,true,null));
+                    require(reopened.isOrdinaryRecurring(token,occurrence),"Recurring recovery routing");
+                    require("APPLIED".equals(reopened.resolveOrdinaryRecurringExpense(token,occurrence,true,null).drawer.state),"Recurring apply");
+                    require("APPLIED".equals(reopened.resolveOrdinaryRecurringExpense(token,occurrence,true,null).drawer.state)&&reopened.expectedOrdinaryCash(token,ownerShift)==900,"Recurring replay changed cash");
+                    require(reopened.authorizedOrdinaryRecurringHistory(token,0,9).size()==1,"Recurring history missing or duplicate");
+                    require(reopened.authorizedOrdinaryRecurringDefinitions(token,0,9).get(0).nextIndex==1,"Recurring due did not advance");
+                    reopened.closeOrdinaryShift(token,ownerShift,900,900);
+
 
 
                     reopened.signOutOrdinaryOperator(cashier);

@@ -1424,6 +1424,13 @@ public final class CatalogStore extends SQLiteOpenHelper {
     private List<DrawerJournal.Request> authorizedScopedDrawerHistory(boolean fixture,String token,int offset,int limit){
         return creditScope(fixture,db->DrawerJournal.history(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),offset,limit));
     }
+    boolean isOrdinaryRecurring(String token,String id){
+        return ordinaryOwnerTransaction(db->{
+            CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+            DrawerJournal.requireRequest(db,actor,id);
+            return RecurringJournal.linked(db,id);
+        });
+    }
     boolean isFixtureRecurring(String token,String id){
         return fixtureTransaction(db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
@@ -1448,6 +1455,24 @@ public final class CatalogStore extends SQLiteOpenHelper {
     }
     CustomerJournal.Customer saveFixtureCustomer(String token,String id,long revision,String name,String contact,boolean active){
         return fixtureTransaction(db->CustomerJournal.save(db,requireFixtureOwner(db,token),id,revision,name,contact,active,System.currentTimeMillis()));
+    }
+    List<RecurringJournal.Definition> authorizedOrdinaryRecurringDefinitions(String token,int offset,int limit){
+        return ordinaryOwnerTransaction(db->RecurringJournal.list(db,requireOrdinaryOwner(db,token),offset,limit));
+    }
+    List<RecurringJournal.Occurrence> authorizedOrdinaryRecurringHistory(String token,int offset,int limit){
+        return ordinaryOwnerTransaction(db->RecurringJournal.history(db,requireOrdinaryOwner(db,token),offset,limit));
+    }
+    RecurringJournal.Definition saveOrdinaryRecurringDefinition(String token,String id,long revision,String name,String category,long amount,RecurringMath.Cadence cadence,String firstDue,boolean active){
+        return ordinaryOwnerTransaction(db->RecurringJournal.save(db,requireOrdinaryOwner(db,token),id,revision,name,category,amount,cadence,firstDue,active,System.currentTimeMillis()));
+    }
+    RecurringJournal.Occurrence stageOrdinaryRecurringExpense(String token,String shift,String id,String schedule,long revision,long index,String date,long amount,String category,String reason,long before){
+        return ordinaryOwnerTransaction(db->RecurringJournal.stage(db,requireOrdinaryOwner(db,token),shift,id,schedule,revision,index,date,amount,category,reason,before,System.currentTimeMillis()));
+    }
+    RecurringJournal.Occurrence authorizedOrdinaryRecurringExpense(String token,String id){
+        return ordinaryOwnerTransaction(db->RecurringJournal.read(db,requireOrdinaryOwner(db,token),id));
+    }
+    RecurringJournal.Occurrence resolveOrdinaryRecurringExpense(String token,String id,boolean apply,String reason){
+        return ordinaryOwnerTransaction(db->RecurringJournal.resolve(db,requireOrdinaryOwner(db,token),id,apply,reason,System.currentTimeMillis()));
     }
     List<RecurringJournal.Definition> authorizedFixtureRecurringDefinitions(String token,int offset,int limit){
         return fixtureTransaction(db->RecurringJournal.list(db,requireFixtureOwner(db,token),offset,limit));

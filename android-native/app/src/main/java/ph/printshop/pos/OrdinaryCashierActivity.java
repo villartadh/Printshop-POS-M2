@@ -60,10 +60,11 @@ public final class OrdinaryCashierActivity extends Activity {
     private void refresh(CatalogStore store,int t,String notice){
         CashierJournal.Shift shift=store.activeOrdinaryShift(token);
         long expected=shift==null?0:store.expectedOrdinaryCash(token,shift.id);
-        post(t,()->showShift(shift,expected,notice));
+        boolean owner=store.ordinaryOperator(token).role==CashierSecurity.Role.OWNER;
+        post(t,()->showShift(shift,expected,notice,owner));
     }
     private static String money(long centavos){return String.format(java.util.Locale.ROOT,"PHP %d.%02d",centavos/100,centavos%100);}
-    private void showShift(CashierJournal.Shift shift,long expected,String notice){
+    private void showShift(CashierJournal.Shift shift,long expected,String notice,boolean owner){
         surface(notice);
         if(shift==null){
             label("No open shift",20);amount=field("Opening cash (PHP)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,18);
@@ -88,6 +89,7 @@ public final class OrdinaryCashierActivity extends Activity {
                 mutate(store->store.closeOrdinaryShift(token,shift.id,value,expected),"Shift closed.");
             });
         }
+        if(owner)button("Recurring expenses",()->recurringList(shift,expected,0));
         button("New quotation",()->quoteServices(0));
         button("Saved quotations",()->quoteHistory(0));
         button("Expense history",()->expenseHistory(0));
@@ -161,7 +163,7 @@ public final class OrdinaryCashierActivity extends Activity {
     }
     private void expenseEntry(String shift,long expected){
         receiptRead(store->store.pendingOrdinaryDrawer(token,shift),pending->{
-            if(pending!=null){expenseRecord(pending);return;}
+            if(pending!=null){openExpense(pending.id);return;}
             surface("Record expense");label("Expected cash: "+money(expected),18);
             EditText value=field("Expense amount (PHP)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,18);
             EditText category=field("Expense category",InputType.TYPE_CLASS_TEXT,80);
@@ -178,7 +180,95 @@ public final class OrdinaryCashierActivity extends Activity {
         });
     }
     private void expenseRecover(String shift){
-        receiptRead(store->store.pendingOrdinaryDrawer(token,shift),r->{if(r!=null)expenseRecord(r);else{surface("No pending expense.");button("Back to shift",this::reload);}});
+        receiptRead(store->store.pendingOrdinaryDrawer(token,shift),r->{if(r!=null)openExpense(r.id);else{surface("No pending expense.");button("Back to shift",this::reload);}});
+    }
+    private void openExpense(String id){
+        receiptRead(store->store.isOrdinaryRecurring(token,id),linked->{
+            if(linked)openRecurring(id);else receiptRead(store->store.authorizedOrdinaryDrawer(token,id),this::expenseRecord);
+        });
+    }
+    private void recurringList(CashierJournal.Shift shift,long expected,int offset){
+        receiptRead(store->store.authorizedOrdinaryRecurringDefinitions(token,offset,9),rows->{
+            surface("Recurring expenses · owner only");label("No automatic debit. Review and record each due expense.",16);
+            button("New schedule",()->recurringEditor(shift,expected,null,false));
+            if(rows.isEmpty())label("No schedules.",16);
+            for(int i=0;i<Math.min(8,rows.size());i++){
+                RecurringJournal.Definition d=rows.get(i);
+                button(d.name+" · "+money(d.amount)+" · "+(d.active?d.nextDue:"Archived"),()->recurringDetail(shift,expected,d));
+            }
+            if(offset>0)button("Previous schedules",()->recurringList(shift,expected,offset-8));
+            if(rows.size()>8)button("Next schedules",()->recurringList(shift,expected,offset+8));
+            button("Recurring expense history",()->recurringHistory(0));button("Back to shift",this::reload);
+        });
+    }
+    private void recurringDetail(CashierJournal.Shift shift,long expected,RecurringJournal.Definition d){
+        surface(d.name);label(d.category+" · "+money(d.amount)+" · "+d.cadence,18);
+        label("First due: "+d.firstDue+" · Next due: "+d.nextDue+" · Revision "+d.revision,16);
+        if(d.active&&d.nextDue!=null&&d.nextDue.compareTo(RecurringMath.today(System.currentTimeMillis()))<=0){
+            if(shift==null)label("Open your own shift first.",16);
+            else button("Prepare due expense",()->recurringEntry(shift,expected,d));
+        }
+        button(d.active?"Edit schedule":"Reactivate schedule",()->recurringEditor(shift,expected,d,false));
+        if(d.active)button("Archive schedule",()->recurringEditor(shift,expected,d,true));
+        button("Back to schedules",()->recurringList(shift,expected,0));button("Back to shift",this::reload);
+    }
+    private void recurringEditor(CashierJournal.Shift shift,long expected,RecurringJournal.Definition d,boolean archive){
+        surface(archive?"Archive schedule":d==null?"New recurring schedule":"Revise recurring schedule");
+        label("A revision supersedes unpaid dates. It must start after every paid occurrence. No cash moves.",16);
+        String id=d==null?java.util.UUID.randomUUID().toString():d.id;
+        EditText name=field("Name",InputType.TYPE_CLASS_TEXT,80),cat=field("Category",InputType.TYPE_CLASS_TEXT,80),value=field("Amount (PHP)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,18),date=field("First due (YYYY-MM-DD)",InputType.TYPE_CLASS_TEXT,10);
+        Spinner cadence=new Spinner(this);cadence.setContentDescription("Frequency");
+        cadence.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Daily","Weekly","Monthly"}));root.addView(cadence);
+        cadence.setSelection(d==null?2:d.cadence.ordinal());date.setText(d==null?RecurringMath.today(System.currentTimeMillis()):d.nextDue);
+        if(d!=null){name.setText(d.name);cat.setText(d.category);value.setText(java.math.BigDecimal.valueOf(d.amount,2).toPlainString());}
+        if(archive){name.setEnabled(false);cat.setEnabled(false);value.setEnabled(false);cadence.setEnabled(false);}
+        confirm("I confirm this schedule revision.",archive?"Archive schedule":"Save schedule",()->{
+            String n=name.getText().toString(),c=cat.getText().toString(),f=date.getText().toString();long amount;
+            try{amount=QuoteMath.parseCentavos(value.getText().toString());RecurringMath.date(f);}catch(RuntimeException ex){status.setText("Check amount and due date.");return;}
+            RecurringMath.Cadence frequency=RecurringMath.Cadence.values()[cadence.getSelectedItemPosition()];
+            receiptRead(store->store.saveOrdinaryRecurringDefinition(token,id,d==null?0:d.revision,n,c,amount,frequency,f,!archive),saved->recurringList(shift,expected,0));
+        });button("Discard changes",()->recurringList(shift,expected,0));
+    }
+    private void recurringEntry(CashierJournal.Shift shift,long expected,RecurringJournal.Definition d){
+        surface("Prepare due expense");label(d.name+" · "+d.nextDue+" · "+money(d.amount),18);
+        EditText reason=field("Payment reason",InputType.TYPE_CLASS_TEXT,160);
+        button("Review due expense",()->{
+            String why;long after;try{why=StockMath.reason(reason.getText().toString());after=ShiftMath.drawerAfter(expected,ShiftMath.DrawerKind.EXPENSE,d.amount);}catch(RuntimeException ex){status.setText("Check reason and available cash.");return;}
+            String id=java.util.UUID.randomUUID().toString();surface("Review due expense");
+            label(d.name+" · "+d.nextDue+" · "+money(d.amount),18);label("Reason: "+why,16);label("Before: "+money(expected)+" · Proposed after: "+money(after),16);
+            confirm("I confirm the reviewed occurrence.","Save pending recurring expense",()->recurringMutation(id,store->store.stageOrdinaryRecurringExpense(token,shift.id,id,d.id,d.revision,d.nextIndex,d.nextDue,d.amount,d.category,why,expected)));
+            button("Back to shift",this::reload);
+        });button("Back to schedules",()->recurringList(shift,expected,0));
+    }
+    private void recurringMutation(String id,java.util.function.Function<CatalogStore,RecurringJournal.Occurrence> task){
+        int ticket=++generation;surface("Checking saved recurring expense…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                RecurringJournal.Occurrence result=task.apply(store);post(ticket,()->recurringRecord(result));
+            }catch(RuntimeException ex){post(ticket,()->{surface("Occurrence not confirmed. Recover original reference before retrying.");button("Check exact occurrence",()->openRecurring(id));button("Back to shift",this::reload);});}
+        });
+    }
+    private void openRecurring(String id){receiptRead(store->store.authorizedOrdinaryRecurringExpense(token,id),this::recurringRecord);}
+    private void recurringRecord(RecurringJournal.Occurrence occurrence){
+        DrawerJournal.Request d=occurrence.drawer;surface("Recurring expense · "+d.state);
+        label(occurrence.name+" · "+occurrence.dueDate+" · Revision "+occurrence.revision,18);
+        label(d.category+" · "+money(d.amount),16);label("Reason: "+d.reason,16);label("Before: "+money(d.before)+" · Proposed after: "+money(d.after),16);label("Reference: "+d.id,14);
+        if(d.cancelReason!=null)label("Cancellation: "+d.cancelReason,16);
+        if("PENDING".equals(d.state)){
+            confirm("I confirm the cash payment.","Apply saved recurring expense",()->recurringMutation(d.id,store->store.resolveOrdinaryRecurringExpense(token,d.id,true,null)));
+            EditText reason=field("Cancellation reason",InputType.TYPE_CLASS_TEXT,160);
+            button("Cancel saved expense",()->{String why;try{why=StockMath.reason(reason.getText().toString());}catch(RuntimeException ex){status.setText("Enter cancellation reason.");return;}recurringMutation(d.id,store->store.resolveOrdinaryRecurringExpense(token,d.id,false,why));});
+        }
+        button("Recurring expense history",()->recurringHistory(0));button("Back to shift",this::reload);
+    }
+    private void recurringHistory(int offset){
+        receiptRead(store->store.authorizedOrdinaryRecurringHistory(token,offset,9),rows->{
+            surface("Recurring expense history");if(rows.isEmpty())label("No occurrences.",16);
+            for(int i=0;i<Math.min(8,rows.size());i++){RecurringJournal.Occurrence o=rows.get(i);button(o.name+" · "+o.dueDate+" · "+o.drawer.state,()->openRecurring(o.drawer.id));}
+            if(offset>0)button("Previous occurrences",()->recurringHistory(offset-8));
+            if(rows.size()>8)button("Next occurrences",()->recurringHistory(offset+8));button("Back to shift",this::reload);
+        });
     }
     private void expenseMutation(String id,java.util.function.Function<CatalogStore,DrawerJournal.Request> task){
         int ticket=++generation;surface("Checking saved expense…");
@@ -206,7 +296,7 @@ public final class OrdinaryCashierActivity extends Activity {
             surface("Expense and drawer history");
             if(rows.isEmpty())label("No records",16);
             for(int i=0;i<Math.min(8,rows.size());i++){DrawerJournal.Request r=rows.get(i);
-                button(r.kind+" · "+r.state+" · "+money(r.amount),()->receiptRead(store->store.authorizedOrdinaryDrawer(token,r.id),this::expenseRecord));}
+                button(r.kind+" · "+r.state+" · "+money(r.amount),()->openExpense(r.id));}
             if(offset>0)button("Previous expenses",()->expenseHistory(offset-8));
             if(rows.size()>8)button("Next expenses",()->expenseHistory(offset+8));button("Back to shift",this::reload);
         });
