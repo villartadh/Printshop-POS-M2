@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Ordinary cashier cancellation acceptance — 2026-12-01
+Exact parent a595278478f71fb9eeb7afc482c7f3719e540447 against 9fa707b0f564d7c0900ce67eb64b1012d128f935 passed software 46580785684 and Android 46580785699 (all latest jobs). Add installed synthetic acceptance of empty cancellation reason refusal, terminal cancellation, unavailable replay actions, unchanged PHP 14.84 cash and empty pending list. Host SQLite suites passed 220 checkout and 198 cashier checks; added installed assertions NOT RUN locally (no Android SDK). Fresh hosted exact gates required before integration. No production code or data changes. Hourly sole scheduled writer retained; attach only after writer ownership and exact parent reconciliation.
+
 ## Prepared ordinary cashier checkout screen — 2026-12-01
 Detached successor to d353883fe7acc8ae65b047749f5131ea62a111cd; shift UI gates 46577299050/46577298965 required before publishing. Add active service paging, pricing/recipe input, immutable review, staged confirmation, exact recorded sale, pending recovery/cancellation, cash and change display. No automatic retry or tax/physical print claim. Installed acceptance expands disposable ordinary shift through cash review, explicit consent, saved pending recovery, application and exact cash reconciliation. Hourly retained.
 

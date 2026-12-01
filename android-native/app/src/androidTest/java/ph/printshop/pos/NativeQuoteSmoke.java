@@ -395,6 +395,25 @@ public final class NativeQuoteSmoke extends Instrumentation {
             runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm receipt of cash and authorize the recorded sale.")).performClick());
             trainingSelect(shown,"Record cash sale");awaitText(shown,"Checkout: APPLIED","Ordinary cash sale not recorded",30000);
             trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 14.84","Ordinary sale cash mismatch");
+            // A second reviewed sale is deliberately cancelled rather than applied.
+            trainingSelect(shown,"Cash checkout");awaitText(shown,"Select a service","Second service list missing");
+            trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Second service selection missing");
+            ownerInput(shown,"Cash received (PHP)","5.00");
+            trainingSelect(shown,"Review cash checkout");awaitText(shown,"Change: PHP 2.50","Second checkout change incorrect");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the reviewed checkout.")).performClick());
+            trainingSelect(shown,"Save pending checkout");awaitText(shown,"Checkout: PENDING","Second checkout not saved");
+            trainingSelect(shown,"Cancel pending checkout");
+            awaitText(shown,"Enter a cancellation reason.","Empty cancellation reason accepted");
+            ownerInput(shown,"Cancellation reason","Synthetic customer changed mind");
+            trainingSelect(shown,"Cancel pending checkout");awaitText(shown,"Checkout: CANCELLED","Pending checkout cancellation failed",30000);
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                require(findText(root,"Record cash sale")==null,"Cancelled checkout can still be recorded");
+                require(findText(root,"Cancel pending checkout")==null,"Cancelled checkout can still be cancelled");
+            });
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 14.84","Cancellation changed cash balance");
+            trainingSelect(shown,"Recover pending checkout");awaitText(shown,"No pending checkout.","Cancelled checkout remained pending");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 14.84","Recovery changed cash balance");
             ownerInput(shown,"Counted cash (PHP)","14.84");
 
             runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the counted cash and reviewed expected balance.")).performClick());
