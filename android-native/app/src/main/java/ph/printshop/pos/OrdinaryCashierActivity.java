@@ -75,6 +75,9 @@ public final class OrdinaryCashierActivity extends Activity {
         }else{
             label("Open shift",20);label("Expected cash: "+money(expected),18);
             button("Cash checkout",()->loadServices(shift.id,0));
+            button("Credit checkout",()->loadCreditCustomers(shift.id,"",0));
+            button("Collect customer balance",()->loadDebtors(shift.id,"",0));
+            button("Recover credit or collection",()->recoverCredit(shift.id));
             button("Recover pending checkout",()->loadPending(shift.id));
             amount=field("Counted cash (PHP)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,18);
             confirm("I confirm the counted cash and reviewed expected balance.","Close shift",()->{
@@ -87,7 +90,8 @@ public final class OrdinaryCashierActivity extends Activity {
         button("Sign out cashier",()->{worker.execute(this::revoke);showLogin("Signed out.");});
         button("Close",this::finish);
     }
-    private void loadServices(String shift,int offset){
+    private void loadServices(String shift,int offset){loadServices(shift,offset,null);}
+    private void loadServices(String shift,int offset,CustomerLinkJournal.Selection customer){
         int ticket=++generation;surface("Loading active services…");
         worker.execute(()->{
             if(!current(ticket))return;
@@ -97,28 +101,28 @@ public final class OrdinaryCashierActivity extends Activity {
                 CatalogStore.CatalogPage page=store.authorizedOrdinaryCheckoutServices(token,offset);
                 post(ticket,()->{
                     surface("Select a service");
-                    for(CatalogEntry e:page.entries)button(e.name,()->selectService(shift,e));
-                    if(offset>0)button("Previous services",()->loadServices(shift,Math.max(0,offset-TrainingForms.PAGE_SIZE)));
-                    if(page.more)button("Next services",()->loadServices(shift,offset+TrainingForms.PAGE_SIZE));
+                    for(CatalogEntry e:page.entries)button(e.name,()->selectService(shift,e,customer));
+                    if(offset>0)button("Previous services",()->loadServices(shift,Math.max(0,offset-TrainingForms.PAGE_SIZE),customer));
+                    if(page.more)button("Next services",()->loadServices(shift,offset+TrainingForms.PAGE_SIZE,customer));
                     button("Back to shift",this::reload);
                 });
             }catch(RuntimeException ex){post(ticket,()->checkoutError(shift,null));}
         });
     }
-    private void selectService(String shift,CatalogEntry item){
+    private void selectService(String shift,CatalogEntry item,CustomerLinkJournal.Selection customer){
         int ticket=++generation;surface("Checking service…");
         worker.execute(()->{
             if(!current(ticket))return;
             try(CatalogStore store=new CatalogStore(getApplicationContext())){
                 CatalogStore.CheckoutSelection selection=store.authorizedOrdinaryCheckoutSelection(token,item.id,item.revision);
-                post(ticket,()->showSaleForm(shift,selection));
+                post(ticket,()->showSaleForm(shift,selection,customer));
             }catch(RuntimeException ex){post(ticket,()->checkoutError(shift,null));}
         });
     }
     private EditText number(String hint,String value,boolean decimal){
         EditText x=field(hint,InputType.TYPE_CLASS_NUMBER|(decimal?InputType.TYPE_NUMBER_FLAG_DECIMAL:0),18);x.setText(value);return x;
     }
-    private void showSaleForm(String shift,CatalogStore.CheckoutSelection selected){
+    private void showSaleForm(String shift,CatalogStore.CheckoutSelection selected,CustomerLinkJournal.Selection customer){
         surface("Review service: "+selected.service.name);
         label(PricingProfile.label(selected.profile.method)+" · "+money(selected.service.centavos),16);
         boolean document=selected.profile.pagesAndCopies;
@@ -131,8 +135,9 @@ public final class OrdinaryCashierActivity extends Activity {
         if(unit!=null){unit.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,PricingMath.DimensionUnit.values()));root.addView(unit);}
         Spinner basis=selected.hasMaterials&&selected.profile.needsAdvancedQuote()?new Spinner(this):null;
         if(basis!=null){label("Material usage basis",16);basis.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new CheckoutPlan.UsageBasis[]{CheckoutPlan.UsageBasis.BILLABLE_UNIT,CheckoutPlan.UsageBasis.PRODUCED_ITEM}));root.addView(basis);}
+        if(customer!=null)label("Customer: "+customer.name+" · enter 0 for unpaid",16);
         amount=number("Cash received (PHP)","",true);
-        button("Review cash checkout",()->{
+        button(customer==null?"Review cash checkout":"Review credit checkout",()->{
             final CheckoutPlan.Inputs input;
             try{
                 input=new CheckoutPlan.Inputs(count==null?1:Integer.parseInt(count.getText().toString()),pages==null?1:Integer.parseInt(pages.getText().toString()),copies==null?1:Integer.parseInt(copies.getText().toString()),
@@ -143,12 +148,101 @@ public final class OrdinaryCashierActivity extends Activity {
             worker.execute(()->{
                 if(!current(ticket))return;
                 try(CatalogStore store=new CatalogStore(getApplicationContext())){
-                    CheckoutPlan.Proposal p=store.prepareAuthorizedOrdinaryCheckout(token,shift,id,selected,input);
-                    post(ticket,()->showReview(shift,p));
-                }catch(RuntimeException ex){post(ticket,()->{showSaleForm(shift,selected);status.setText("Checkout refused. Check tender, pricing and stock.");});}
+                    if(customer==null){CheckoutPlan.Proposal p=store.prepareAuthorizedOrdinaryCheckout(token,shift,id,selected,input);post(ticket,()->showReview(shift,p));}
+                    else{CreditCheckoutPlan p=store.prepareAuthorizedOrdinaryCreditCheckout(token,shift,id,selected,customer,input);post(ticket,()->showCreditReview(shift,customer,p));}
+                }catch(RuntimeException ex){post(ticket,()->{showSaleForm(shift,selected,customer);status.setText("Checkout refused. Check tender, pricing and stock.");});}
             });
         });
-        button("Back to services",()->loadServices(shift,0));
+        button("Back to services",()->loadServices(shift,0,customer));
+    }
+    private <T> void creditWork(String shift,String message,java.util.function.Function<CatalogStore,T> task,java.util.function.Consumer<T> render){
+        creditWork(shift,message,null,false,task,render);
+    }
+    private <T> void creditWork(String shift,String message,String exactId,boolean collection,java.util.function.Function<CatalogStore,T> task,java.util.function.Consumer<T> render){
+        int ticket=++generation;surface(message);
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                T result=task.apply(store);post(ticket,()->render.accept(result));
+            }catch(RuntimeException ex){post(ticket,()->{
+                surface("Operation could not be confirmed. Check saved requests before retrying.");
+                if(exactId!=null)button("Check exact transaction",()->{
+                    if(collection)creditWork(shift,"Checking collection…",exactId,true,store->store.authorizedOrdinaryCollection(token,exactId),r->showCollectionRecord(shift,r));
+                    else creditWork(shift,"Checking credit…",exactId,false,store->store.authorizedOrdinaryCreditCheckout(token,exactId),r->showCreditRecord(shift,r));
+                });
+                button("Recover credit or collection",()->recoverCredit(shift));button("Back to shift",this::reload);
+            });}
+        });
+    }
+    private void loadCreditCustomers(String shift,String search,int offset){
+        creditWork(shift,"Loading active customers…",store->store.authorizedOrdinaryCheckoutCustomers(token,shift,search,offset,11),rows->{
+            surface("Select credit customer");
+            EditText q=field("Customer search",InputType.TYPE_CLASS_TEXT,80);q.setText(search);
+            button("Search customers",()->loadCreditCustomers(shift,q.getText().toString(),0));
+            for(int i=0;i<Math.min(10,rows.size());i++){CustomerLinkJournal.Selection c=rows.get(i);button(c.name,()->loadServices(shift,0,c));}
+            if(offset>0)button("Previous customers",()->loadCreditCustomers(shift,search,offset-10));
+            if(rows.size()>10)button("Next customers",()->loadCreditCustomers(shift,search,offset+10));
+            button("Back to shift",this::reload);
+        });
+    }
+    private void showCreditReview(String shift,CustomerLinkJournal.Selection customer,CreditCheckoutPlan p){
+        surface("Review credit checkout");label(customer.name,20);label("Total: "+money(p.total),18);label("Paid: "+money(p.paid),18);label("Balance: "+money(p.owed),18);
+        for(CheckoutPlan.Consumption m:p.materials)label(m.name+" · stock deduction "+java.math.BigDecimal.valueOf(m.quantityMilli,3).toPlainString()+" "+m.unit,14);
+        confirm("I confirm the reviewed credit sale.","Save pending credit",()->creditWork(shift,"Saving credit…",p.id,false,store->store.stageAuthorizedOrdinaryCreditCheckout(token,shift,p),r->showCreditRecord(shift,r)));
+        button("Cancel review",this::reload);
+    }
+    private void showCreditRecord(String shift,CreditCheckoutJournal.Record r){
+        surface("Credit checkout: "+r.state);label(r.customerName,20);label(r.serviceName,16);label("Transaction: "+r.id,14);label("Total: "+money(r.total),18);label("Paid: "+money(r.paid),18);label("Balance: "+money(r.total-r.paid),18);
+        if("PENDING".equals(r.state)){
+            confirm("I confirm the payment and customer balance.","Record credit sale",()->creditWork(shift,"Recording credit…",r.id,false,store->store.applyAuthorizedOrdinaryCreditCheckout(token,r.id,r.fingerprint),v->showCreditRecord(shift,v)));
+            EditText reason=field("Cancellation reason",InputType.TYPE_CLASS_TEXT,160);
+            button("Cancel pending credit",()->{String note=reason.getText().toString();try{StockMath.reason(note);}catch(RuntimeException e){status.setText("Enter a cancellation reason.");return;}creditWork(shift,"Cancelling credit…",r.id,false,store->store.cancelAuthorizedOrdinaryCreditCheckout(token,r.id,r.fingerprint,note),v->showCreditRecord(shift,v));});
+        }else if("APPLIED".equals(r.state))label("Recorded local sale · NOT A TAX DOCUMENT",16);
+        button("Back to shift",this::reload);
+    }
+    private void loadDebtors(String shift,String search,int offset){
+        creditWork(shift,"Loading balances…",store->store.authorizedOrdinaryDebtors(token,shift,search,offset,11),rows->{
+            surface("Select customer balance");
+            EditText q=field("Customer search",InputType.TYPE_CLASS_TEXT,80);q.setText(search);
+            button("Search balances",()->loadDebtors(shift,q.getText().toString(),0));
+            for(int i=0;i<Math.min(10,rows.size());i++){ReceivableJournal.Debtor d=rows.get(i);button(d.name+" · "+balance(d.outstanding),()->showCollectionForm(shift,d));}
+            if(offset>0)button("Previous balances",()->loadDebtors(shift,search,offset-10));
+            if(rows.size()>10)button("Next balances",()->loadDebtors(shift,search,offset+10));
+            if(rows.isEmpty())label("No outstanding balances.",16);
+            button("Back to shift",this::reload);
+        });
+    }
+    private static String balance(java.math.BigInteger cents){return "PHP "+new java.math.BigDecimal(cents,2).toPlainString();}
+    private void showCollectionForm(String shift,ReceivableJournal.Debtor d){
+        surface("Collect balance: "+d.name);label("Outstanding: "+balance(d.outstanding),18);
+        amount=number("Collection amount (PHP)","",true);
+        button("Review collection",()->{
+            long paid;try{paid=QuoteMath.parseCentavos(amount.getText().toString());}catch(RuntimeException e){status.setText("Enter a valid collection amount.");return;}
+            String id=java.util.UUID.randomUUID().toString();
+            creditWork(shift,"Reviewing collection…",store->store.prepareAuthorizedOrdinaryCollection(token,shift,id,d.id,d.revision,paid),p->{
+                surface("Review collection");label(d.name,20);label("Payment: "+money(p.collection.amount),18);label("Remaining: "+balance(p.collection.outstandingAfter),18);
+                label("Drawer after: "+money(p.collection.drawerAfter),16);
+                confirm("I confirm the reviewed collection.","Save pending collection",()->creditWork(shift,"Saving collection…",p.id,true,store->store.stageAuthorizedOrdinaryCollection(token,p),r->showCollectionRecord(shift,r)));
+                button("Cancel review",this::reload);
+            });
+        });button("Back to shift",this::reload);
+    }
+    private void showCollectionRecord(String shift,ReceivableJournal.Record r){
+        surface("Collection: "+r.state);label(r.customerName,20);label("Transaction: "+r.id,14);label("Payment: "+money(r.amount),18);label("Drawer after: "+money(r.after),18);
+        if("PENDING".equals(r.state)){
+            confirm("I confirm receipt of the collection.","Record collection",()->creditWork(shift,"Recording collection…",r.id,true,store->store.applyAuthorizedOrdinaryCollection(token,r.id,r.fingerprint),v->showCollectionRecord(shift,v)));
+            EditText reason=field("Cancellation reason",InputType.TYPE_CLASS_TEXT,160);
+            button("Cancel pending collection",()->{String note=reason.getText().toString();try{StockMath.reason(note);}catch(RuntimeException e){status.setText("Enter a cancellation reason.");return;}creditWork(shift,"Cancelling collection…",r.id,true,store->store.cancelAuthorizedOrdinaryCollection(token,r.id,r.fingerprint,note),v->showCollectionRecord(shift,v));});
+        }
+        button("Back to shift",this::reload);
+    }
+    private void recoverCredit(String shift){
+        creditWork(shift,"Checking pending credit…",store->store.pendingAuthorizedOrdinaryCreditCheckout(token,shift),credit->{
+            if(credit!=null){showCreditRecord(shift,credit);return;}
+            creditWork(shift,"Checking pending collection…",store->store.pendingAuthorizedOrdinaryCollection(token,shift),r->{
+                if(r!=null)showCollectionRecord(shift,r);else {surface("No pending credit or collection.");button("Back to shift",this::reload);}
+            });
+        });
     }
     private void showReview(String shift,CheckoutPlan.Proposal p){
         surface("Review cash checkout");label(p.serviceName,20);label("Total: "+money(p.totalCentavos),18);label("Cash received: "+money(p.receivedCentavos),18);label("Change: "+money(p.changeCentavos),18);

@@ -1035,6 +1035,9 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return readCheckoutPlan(db,requestId,selected.service.id,selected.service.revision,selected.profile.revision,selected.recipeRevision,inputs);
         });
     }
+    private <T> T creditScope(boolean fixture,FixtureAction<T> action){
+        return fixture?fixtureTransaction(action):ordinaryOwnerTransaction(action);
+    }
     private static CreditCheckoutPlan readCreditPlan(SQLiteDatabase db,String id,String customerId,long customerRevision,String serviceId,long serviceRevision,long pricingRevision,long expectedRecipe,CheckoutPlan.Inputs inputs){
         CustomerJournal.Customer customer=CustomerJournal.current(db,customerId);
         if(customer==null||!customer.active||customer.revision!=customerRevision)throw new IllegalStateException("Customer changed; review again");
@@ -1043,8 +1046,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
             throw new IllegalStateException("Service changed; review again");
         return CreditCheckoutPlan.prepare(id,customerId,customerRevision,inputs.receivedCentavos==0?ReceivableMath.Mode.UNPAID:ReceivableMath.Mode.PARTIAL_CASH,service,profile,recipe,inputs,readCheckoutMaterials(db,serviceId));
     }
-    CreditCheckoutPlan prepareAuthorizedFixtureCreditCheckout(String token,String shift,String id,CheckoutSelection selected,CustomerLinkJournal.Selection customer,CheckoutPlan.Inputs inputs){
-        return fixtureTransaction(db->{
+    CreditCheckoutPlan prepareAuthorizedFixtureCreditCheckout(String token,String shift,String id,CheckoutSelection selected,CustomerLinkJournal.Selection customer,CheckoutPlan.Inputs inputs){return prepareAuthorizedScopedCreditCheckout(true,token,shift,id,selected,customer,inputs);}
+    CreditCheckoutPlan prepareAuthorizedOrdinaryCreditCheckout(String token,String shift,String id,CheckoutSelection selected,CustomerLinkJournal.Selection customer,CheckoutPlan.Inputs inputs){return prepareAuthorizedScopedCreditCheckout(false,token,shift,id,selected,customer,inputs);}
+    private CreditCheckoutPlan prepareAuthorizedScopedCreditCheckout(boolean fixture,String token,String shift,String id,CheckoutSelection selected,CustomerLinkJournal.Selection customer,CheckoutPlan.Inputs inputs){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             CashierJournal.requireShift(db,actor,shift,true);DrawerJournal.requireNoPending(db,shift);
             if(selected==null||customer==null||inputs==null)throw new IllegalArgumentException("Select service and customer");
@@ -1056,8 +1061,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
         if(r==null||!actor.id.equals(r.operatorId))throw new IllegalStateException("Credit checkout unavailable");
         CashierJournal.requireShift(db,actor,r.shiftId,"PENDING".equals(r.state));return r;
     }
-    CreditCheckoutJournal.Record stageAuthorizedFixtureCreditCheckout(String token,String shift,CreditCheckoutPlan reviewed){
-        return fixtureTransaction(db->{
+    CreditCheckoutJournal.Record stageAuthorizedFixtureCreditCheckout(String token,String shift,CreditCheckoutPlan reviewed){return stageAuthorizedScopedCreditCheckout(true,token,shift,reviewed);}
+    CreditCheckoutJournal.Record stageAuthorizedOrdinaryCreditCheckout(String token,String shift,CreditCheckoutPlan reviewed){return stageAuthorizedScopedCreditCheckout(false,token,shift,reviewed);}
+    private CreditCheckoutJournal.Record stageAuthorizedScopedCreditCheckout(boolean fixture,String token,String shift,CreditCheckoutPlan reviewed){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             if(reviewed==null)throw new IllegalArgumentException("Review credit checkout first");
             reviewed.requireAuthorization(actor.id,shift);
@@ -1074,8 +1081,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return requireCreditRecord(db,actor,current.id);
         });
     }
-    CreditCheckoutJournal.Record authorizedFixtureCreditCheckout(String token,String id){
-        return fixtureTransaction(db->requireCreditRecord(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),id));
+    CreditCheckoutJournal.Record authorizedFixtureCreditCheckout(String token,String id){return authorizedScopedCreditCheckout(true,token,id);}
+    CreditCheckoutJournal.Record authorizedOrdinaryCreditCheckout(String token,String id){return authorizedScopedCreditCheckout(false,token,id);}
+    private CreditCheckoutJournal.Record authorizedScopedCreditCheckout(boolean fixture,String token,String id){
+        return creditScope(fixture,db->requireCreditRecord(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),id));
     }
     List<CreditCheckoutJournal.Record> recentAuthorizedFixtureCreditReceipts(String token,int limit){
         return fixtureTransaction(db->{
@@ -1088,8 +1097,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return records;
         });
     }
-    CreditCheckoutJournal.Record pendingAuthorizedFixtureCreditCheckout(String token,String shift){
-        return fixtureTransaction(db->{
+    CreditCheckoutJournal.Record pendingAuthorizedFixtureCreditCheckout(String token,String shift){return pendingAuthorizedScopedCreditCheckout(true,token,shift);}
+    CreditCheckoutJournal.Record pendingAuthorizedOrdinaryCreditCheckout(String token,String shift){return pendingAuthorizedScopedCreditCheckout(false,token,shift);}
+    private CreditCheckoutJournal.Record pendingAuthorizedScopedCreditCheckout(boolean fixture,String token,String shift){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             CashierJournal.requireShift(db,actor,shift,false);
             try(Cursor c=db.rawQuery("SELECT id FROM credit_checkout_requests WHERE shift_id=? AND state='PENDING'",new String[]{shift})){
@@ -1097,8 +1108,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
             }
         });
     }
-    CreditCheckoutJournal.Record applyAuthorizedFixtureCreditCheckout(String token,String id,String fingerprint){
-        return fixtureTransaction(db->{
+    CreditCheckoutJournal.Record applyAuthorizedFixtureCreditCheckout(String token,String id,String fingerprint){return applyAuthorizedScopedCreditCheckout(true,token,id,fingerprint);}
+    CreditCheckoutJournal.Record applyAuthorizedOrdinaryCreditCheckout(String token,String id,String fingerprint){return applyAuthorizedScopedCreditCheckout(false,token,id,fingerprint);}
+    private CreditCheckoutJournal.Record applyAuthorizedScopedCreditCheckout(boolean fixture,String token,String id,String fingerprint){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             CreditCheckoutJournal.Record r=requireCreditRecord(db,actor,id);r.requireIdentity(fingerprint);
             if("APPLIED".equals(r.state))return r;
@@ -1109,9 +1122,11 @@ public final class CatalogStore extends SQLiteOpenHelper {
             ProductionPolicy.onNewSale(db,actor,applied.serviceId,applied.id,System.currentTimeMillis());return applied;
         });
     }
-    CreditCheckoutJournal.Record cancelAuthorizedFixtureCreditCheckout(String token,String id,String fingerprint,String reason){
+    CreditCheckoutJournal.Record cancelAuthorizedFixtureCreditCheckout(String token,String id,String fingerprint,String reason){return cancelAuthorizedScopedCreditCheckout(true,token,id,fingerprint,reason);}
+    CreditCheckoutJournal.Record cancelAuthorizedOrdinaryCreditCheckout(String token,String id,String fingerprint,String reason){return cancelAuthorizedScopedCreditCheckout(false,token,id,fingerprint,reason);}
+    private CreditCheckoutJournal.Record cancelAuthorizedScopedCreditCheckout(boolean fixture,String token,String id,String fingerprint,String reason){
         final String clean=CustomerJournal.text(reason,160,true);
-        return fixtureTransaction(db->{
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             CreditCheckoutJournal.Record r=requireCreditRecord(db,actor,id);r.requireIdentity(fingerprint);
             if("CANCELLED".equals(r.state)&&clean.equals(r.cancelReason))return r;
@@ -1125,8 +1140,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
         if(current==null||current.revision!=revision)throw new IllegalStateException("Customer changed; review again");
         return new ReceivableJournal.Review(id,customer,revision,shift,actor.id,ReceivableMath.collect(customer,amount,DrawerJournal.expected(db,shift),ReceivableJournal.debts(db,customer)));
     }
-    List<ReceivableJournal.Debtor> authorizedFixtureDebtors(String token,String shift,String search,int offset,int limit){
-        return fixtureTransaction(db->{
+    List<ReceivableJournal.Debtor> authorizedFixtureDebtors(String token,String shift,String search,int offset,int limit){return authorizedScopedDebtors(true,token,shift,search,offset,limit);}
+    List<ReceivableJournal.Debtor> authorizedOrdinaryDebtors(String token,String shift,String search,int offset,int limit){return authorizedScopedDebtors(false,token,shift,search,offset,limit);}
+    private List<ReceivableJournal.Debtor> authorizedScopedDebtors(boolean fixture,String token,String shift,String search,int offset,int limit){
+        return creditScope(fixture,db->{
             CashierJournal.requireShift(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),shift,true);
             return ReceivableJournal.debtors(db,search,offset,limit);
         });
@@ -1142,11 +1159,15 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return rows;
         });
     }
-    ReceivableJournal.Review prepareAuthorizedFixtureCollection(String token,String shift,String id,String customer,long revision,long amount){
-        return fixtureTransaction(db->readCollectionReview(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),shift,id,customer,revision,amount));
+    ReceivableJournal.Review prepareAuthorizedFixtureCollection(String token,String shift,String id,String customer,long revision,long amount){return prepareAuthorizedScopedCollection(true,token,shift,id,customer,revision,amount);}
+    ReceivableJournal.Review prepareAuthorizedOrdinaryCollection(String token,String shift,String id,String customer,long revision,long amount){return prepareAuthorizedScopedCollection(false,token,shift,id,customer,revision,amount);}
+    private ReceivableJournal.Review prepareAuthorizedScopedCollection(boolean fixture,String token,String shift,String id,String customer,long revision,long amount){
+        return creditScope(fixture,db->readCollectionReview(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),shift,id,customer,revision,amount));
     }
-    java.math.BigInteger authorizedFixtureOutstanding(String token,String shift,String customer){
-        return fixtureTransaction(db->{
+    java.math.BigInteger authorizedFixtureOutstanding(String token,String shift,String customer){return authorizedScopedOutstanding(true,token,shift,customer);}
+    java.math.BigInteger authorizedOrdinaryOutstanding(String token,String shift,String customer){return authorizedScopedOutstanding(false,token,shift,customer);}
+    private java.math.BigInteger authorizedScopedOutstanding(boolean fixture,String token,String shift,String customer){
+        return creditScope(fixture,db->{
             CashierJournal.requireShift(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),shift,true);
             if(CustomerJournal.current(db,customer)==null)throw new IllegalStateException("Customer unavailable");
             return ReceivableJournal.outstanding(db,customer);
@@ -1157,8 +1178,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
         if(r==null||!actor.id.equals(r.operator))throw new IllegalStateException("Collection unavailable");
         CashierJournal.requireShift(db,actor,r.shift,"PENDING".equals(r.state));return r;
     }
-    ReceivableJournal.Record stageAuthorizedFixtureCollection(String token,ReceivableJournal.Review reviewed){
-        return fixtureTransaction(db->{
+    ReceivableJournal.Record stageAuthorizedFixtureCollection(String token,ReceivableJournal.Review reviewed){return stageAuthorizedScopedCollection(true,token,reviewed);}
+    ReceivableJournal.Record stageAuthorizedOrdinaryCollection(String token,ReceivableJournal.Review reviewed){return stageAuthorizedScopedCollection(false,token,reviewed);}
+    private ReceivableJournal.Record stageAuthorizedScopedCollection(boolean fixture,String token,ReceivableJournal.Review reviewed){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             if(reviewed==null||!actor.id.equals(reviewed.operator))throw new IllegalStateException("Collection review unavailable");
             ReceivableJournal.Record prior=ReceivableJournal.read(db,reviewed.id);
@@ -1170,11 +1193,15 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return requireCollectionRecord(db,actor,current.id);
         });
     }
-    ReceivableJournal.Record authorizedFixtureCollection(String token,String id){
-        return fixtureTransaction(db->requireCollectionRecord(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),id));
+    ReceivableJournal.Record authorizedFixtureCollection(String token,String id){return authorizedScopedCollection(true,token,id);}
+    ReceivableJournal.Record authorizedOrdinaryCollection(String token,String id){return authorizedScopedCollection(false,token,id);}
+    private ReceivableJournal.Record authorizedScopedCollection(boolean fixture,String token,String id){
+        return creditScope(fixture,db->requireCollectionRecord(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),id));
     }
-    ReceivableJournal.Record pendingAuthorizedFixtureCollection(String token,String shift){
-        return fixtureTransaction(db->{
+    ReceivableJournal.Record pendingAuthorizedFixtureCollection(String token,String shift){return pendingAuthorizedScopedCollection(true,token,shift);}
+    ReceivableJournal.Record pendingAuthorizedOrdinaryCollection(String token,String shift){return pendingAuthorizedScopedCollection(false,token,shift);}
+    private ReceivableJournal.Record pendingAuthorizedScopedCollection(boolean fixture,String token,String shift){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             CashierJournal.requireShift(db,actor,shift,false);
             try(Cursor c=db.rawQuery("SELECT id FROM credit_collection_requests WHERE shift_id=? AND state='PENDING'",new String[]{shift})){
@@ -1182,8 +1209,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
             }
         });
     }
-    ReceivableJournal.Record applyAuthorizedFixtureCollection(String token,String id,String fingerprint){
-        return fixtureTransaction(db->{
+    ReceivableJournal.Record applyAuthorizedFixtureCollection(String token,String id,String fingerprint){return applyAuthorizedScopedCollection(true,token,id,fingerprint);}
+    ReceivableJournal.Record applyAuthorizedOrdinaryCollection(String token,String id,String fingerprint){return applyAuthorizedScopedCollection(false,token,id,fingerprint);}
+    private ReceivableJournal.Record applyAuthorizedScopedCollection(boolean fixture,String token,String id,String fingerprint){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             ReceivableJournal.Record r=requireCollectionRecord(db,actor,id);r.requireIdentity(fingerprint);
             if("APPLIED".equals(r.state))return r;
@@ -1192,9 +1221,11 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return ReceivableJournal.resolve(db,actor,id,true,null,System.currentTimeMillis());
         });
     }
-    ReceivableJournal.Record cancelAuthorizedFixtureCollection(String token,String id,String fingerprint,String reason){
+    ReceivableJournal.Record cancelAuthorizedFixtureCollection(String token,String id,String fingerprint,String reason){return cancelAuthorizedScopedCollection(true,token,id,fingerprint,reason);}
+    ReceivableJournal.Record cancelAuthorizedOrdinaryCollection(String token,String id,String fingerprint,String reason){return cancelAuthorizedScopedCollection(false,token,id,fingerprint,reason);}
+    private ReceivableJournal.Record cancelAuthorizedScopedCollection(boolean fixture,String token,String id,String fingerprint,String reason){
         final String clean=CustomerJournal.text(reason,160,true);
-        return fixtureTransaction(db->{
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             ReceivableJournal.Record r=requireCollectionRecord(db,actor,id);r.requireIdentity(fingerprint);
             if("CANCELLED".equals(r.state)&&clean.equals(r.reason))return r;
@@ -1465,8 +1496,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
     CheckoutJournal.Record stageAuthorizedFixtureCheckout(String token,String shiftId,CheckoutPlan.Proposal reviewed){
         return stageAuthorizedFixtureCheckout(token,shiftId,reviewed,null);
     }
-    List<CustomerLinkJournal.Selection> authorizedFixtureCheckoutCustomers(String token,String shiftId,String search,int offset,int limit){
-        return fixtureTransaction(db->{
+    List<CustomerLinkJournal.Selection> authorizedFixtureCheckoutCustomers(String token,String shiftId,String search,int offset,int limit){return authorizedScopedCheckoutCustomers(true,token,shiftId,search,offset,limit);}
+    List<CustomerLinkJournal.Selection> authorizedOrdinaryCheckoutCustomers(String token,String shiftId,String search,int offset,int limit){return authorizedScopedCheckoutCustomers(false,token,shiftId,search,offset,limit);}
+    private List<CustomerLinkJournal.Selection> authorizedScopedCheckoutCustomers(boolean fixture,String token,String shiftId,String search,int offset,int limit){
+        return creditScope(fixture,db->{
             CashierJournal.Principal p=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             CashierJournal.requireShift(db,p,shiftId,true);
             return CustomerLinkJournal.list(db,search,offset,limit);
