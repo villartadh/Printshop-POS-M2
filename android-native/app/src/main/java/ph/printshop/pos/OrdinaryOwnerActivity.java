@@ -173,7 +173,65 @@ public final class OrdinaryOwnerActivity extends Activity {
         for(int i=offset;i<Math.min(offset+8,r.services.size());i++){ReportJournal.Service service=r.services.get(i);label(service.name+" · "+reportMoney(service.totals.net()));}
         if(offset>0)button("Previous services",()->ordinaryReport(period,r,offset-8));
         if(offset+8<r.services.size())button("Next services",()->ordinaryReport(period,r,offset+8));
+        button("Net sales chart",()->ordinaryReportChart(period,r,0));button("Report transactions",()->loadOrdinaryReportEvents(period,r,0));
         button("Refresh report",()->loadOrdinaryReport(period));button("Owner menu",this::showSignedIn);
+    }
+    private void ordinaryReportChart(ReportMath.Period period,ReportJournal.Report report,int offset){
+        surface();status.setText("Net sales chart · "+period.name());
+        label("Manila shop time · Negative left, positive right · Same scale on every page.");
+        ReportMath.Series series=report.chart;
+        java.math.BigInteger max=series.maxAbs();
+        label("Scale: "+reportMoney(max)+" · Period net: "+reportMoney(report.totals.net()));
+        java.text.SimpleDateFormat date=new java.text.SimpleDateFormat(period==ReportMath.Period.DAY?"HH:mm":"MMM dd, EEE",java.util.Locale.ROOT);
+        date.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Manila"));
+        for(int i=offset;i<Math.min(offset+8,series.buckets.size());i++){
+            ReportMath.Bucket bucket=series.buckets.get(i);
+            label(date.format(new java.util.Date(bucket.start))+" · Net "+reportMoney(bucket.totals.net()));
+            root.addView(new CashierPreviewActivity.ReportBar(this,ReportMath.bar(bucket.totals.net(),max)),new LinearLayout.LayoutParams(-1,Math.round(20*getResources().getDisplayMetrics().density)));
+            label("Gross "+reportMoney(bucket.totals.gross)+" · Refund "+reportMoney(bucket.totals.refunds)+" · Void "+reportMoney(bucket.totals.voids));
+        }
+        if(offset>0)button("Previous periods",()->ordinaryReportChart(period,report,offset-8));
+        if(offset+8<series.buckets.size())button("Next periods",()->ordinaryReportChart(period,report,offset+8));
+        button("Back to report",()->ordinaryReport(period,report,0));button("Owner menu",this::showSignedIn);
+    }
+    private static String reportEventDate(long at){
+        java.text.SimpleDateFormat date=new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.ROOT);
+        date.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Manila"));return date.format(new java.util.Date(at));
+    }
+    private void loadOrdinaryReportEvents(ReportMath.Period period,ReportJournal.Report report,int offset){
+        int ticket=++generation;surface();status.setText("Loading report transactions…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                java.util.List<ReportJournal.Event> rows=store.authorizedOrdinaryReportEvents(token,report.range,offset,9);
+                post(ticket,()->{
+                    surface();status.setText("Report transactions");label("Applied events only · Newest first · Live history; refresh report to reconcile new activity.");
+                    if(rows.isEmpty())label("No applied transactions on this page.");
+                    for(int i=0;i<Math.min(8,rows.size());i++){
+                        ReportJournal.Event event=rows.get(i);
+                        label(reportEventDate(event.recordedMs)+" · "+event.kind+" · "+reportMoney(java.math.BigInteger.valueOf(event.amount)));
+                        if(event.serviceName!=null)label(event.serviceName);
+                        button("Inspect "+event.kind+" "+event.id,()->ordinaryReportEvent(period,report,offset,event));
+                    }
+                    if(offset>0)button("Previous transactions",()->loadOrdinaryReportEvents(period,report,offset-8));
+                    if(rows.size()>8)button("Next transactions",()->loadOrdinaryReportEvents(period,report,offset+8));
+                    button("Back to report",()->ordinaryReport(period,report,0));button("Owner menu",this::showSignedIn);
+                });
+            }catch(RuntimeException ex){post(ticket,()->{surface();status.setText("Transactions unavailable.");button("Owner menu",this::showSignedIn);});}
+        });
+    }
+    private void ordinaryReportEvent(ReportMath.Period period,ReportJournal.Report report,int offset,ReportJournal.Event event){
+        surface();status.setText("Original applied transaction");
+        label(event.kind+" · "+reportMoney(java.math.BigInteger.valueOf(event.amount)));label("Recorded: "+reportEventDate(event.recordedMs));
+        label("Event: "+event.id);label("Shift: "+event.shiftId);label("Operator: "+event.operatorId);
+        if(event.receiptId!=null)label("Original receipt: "+event.receiptId);
+        if(event.serviceName!=null)label("Original service: "+event.serviceName+" · "+event.serviceId);
+        if(event.customerId!=null)label("Customer: "+event.customerId+" · Revision "+event.customerRevision);
+        if("CREDIT_SALE".equals(event.kind)){label("Cash paid: "+reportMoney(java.math.BigInteger.valueOf(event.upfrontCash)));label("Original debt: "+reportMoney(java.math.BigInteger.valueOf(event.amount-event.upfrontCash)));}
+        if("COLLECTION".equals(event.kind))label("Debt settlement only · Not new sales revenue");
+        if(event.reason!=null)label("Reason: "+event.reason);
+        if(event.recurringSchedule!=null){label("Recurring expense: "+event.recurringName);label("Schedule: "+event.recurringSchedule+" · Revision "+event.recurringRevision);label("Due: "+event.recurringDue);}
+        button("Back to transactions",()->loadOrdinaryReportEvents(period,report,offset));button("Back to report",()->ordinaryReport(period,report,0));button("Owner menu",this::showSignedIn);
     }
     private static final int CUSTOMER_PAGE=10;
     private void loadCustomers(boolean active,String search,int offset,String notice){

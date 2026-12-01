@@ -765,7 +765,7 @@ public final class CashierPreviewActivity extends Activity {
         catalogPages(offset,offset+8<report.services.size(),()->showSalesReport(period,report,offset-8),()->showSalesReport(period,report,offset+8));
         button("Refresh report",R.id.cashier_sales_report,()->showReportPeriod(period));back();
     }
-    private static final class ReportBar extends View {
+    static final class ReportBar extends View {
         private final int signed;
         private final android.graphics.Paint paint=new android.graphics.Paint();
         ReportBar(android.content.Context context,int signed){super(context);this.signed=signed;setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}

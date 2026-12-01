@@ -1476,6 +1476,9 @@ public final class CatalogStore extends SQLiteOpenHelper {
     ReportJournal.Report authorizedFixtureSalesReport(String token,ReportMath.Period period){
         return fixtureTransaction(db->ReportJournal.read(db,requireFixtureOwner(db,token),ReportMath.range(period,System.currentTimeMillis()),period));
     }
+    List<ReportJournal.Event> authorizedOrdinaryReportEvents(String token,ReportMath.Range range,int offset,int limit){
+        return ordinaryOwnerTransaction(db->ReportJournal.events(db,requireOrdinaryOwner(db,token),range,offset,limit));
+    }
     List<ReportJournal.Event> authorizedFixtureReportEvents(String token,ReportMath.Range range,int offset,int limit){
         return fixtureTransaction(db->ReportJournal.events(db,requireFixtureOwner(db,token),range,offset,limit));
     }

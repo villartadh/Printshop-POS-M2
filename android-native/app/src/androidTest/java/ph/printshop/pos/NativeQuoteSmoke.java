@@ -2579,6 +2579,15 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require("APPLIED".equals(reopened.resolveOrdinaryDrawer(cashier,expense,true,null).state)&&reopened.expectedOrdinaryCash(cashier,saleShift)==1150,"Expense replay changed cash");
                     require(reopened.authorizedOrdinarySalesReport(token,ReportMath.Period.DAY).totals.expenses.equals(java.math.BigInteger.valueOf(100)),"Report missing expense");
                     rejectStock(()->reopened.authorizedOrdinarySalesReport(cashier,ReportMath.Period.DAY));
+                    ReportJournal.Report ownerReport=reopened.authorizedOrdinarySalesReport(token,ReportMath.Period.DAY);
+                    java.math.BigInteger chartNet=java.math.BigInteger.ZERO;
+                    for(ReportMath.Bucket bucket:ownerReport.chart.buckets)chartNet=chartNet.add(bucket.totals.net());
+                    require(chartNet.equals(ownerReport.totals.net()),"Ordinary report chart did not reconcile");
+                    java.util.List<ReportJournal.Event> ownerEvents=reopened.authorizedOrdinaryReportEvents(token,ownerReport.range,0,51);
+                    int expenseEvents=0;
+                    for(ReportJournal.Event event:ownerEvents)if(expense.equals(event.id)&&"EXPENSE".equals(event.kind)&&event.amount==100)expenseEvents++;
+                    require(expenseEvents==1,"Ordinary expense history missing or duplicated");
+                    rejectStock(()->reopened.authorizedOrdinaryReportEvents(cashier,ownerReport.range,0,9));
                     reopened.closeOrdinaryShift(cashier,saleShift,1150,1150);
                     require(reopened.authorizedOrdinaryReceiptPage(cashier,0).size()==1,"Cancelled receipt leaked or closed shift history lost");
                     rejectStock(()->reopened.authorizedOrdinaryReceiptDocument(cashier,cancelSale.requestId,false));

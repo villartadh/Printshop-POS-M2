@@ -11,7 +11,7 @@ Owner-approved 2026-12-01. This is the current completion matrix; historical acc
 | 5. Consolidated acceptance | Pending | Exact integrated source and packaged Windows/APK/web acceptance, install/upgrade/restart/restore, security, privacy, financial concurrency, LDC evidence and regression matrix. |
 | 6. Release and shop acceptance | Pending external evidence | Versioned checksummed candidate, rollback and operator guide, physical Windows DPI/device/tablet/printer tests, fiscal review and separate authorized promotion. |
 
-Current ordinary owner management and encrypted restore integrated at 9fa707b; cashier cash/shift/cancellation engineering verified at d9141e6 on feature PR #23 (not merged). Customer management, credit/collections and other operational parity remain under milestone 1. Retain tested training components without calling them production features. No invented overall percentage.
+Current ordinary native engineering: owner management and encrypted restore (9fa707b), cash/credit/collections (PR #23), receipts (1aa7fd3), production jobs (99d8812), and expenses/report summaries (e60646c) integrated. The expense/report exact software 46754244391 and Android 46754244361 gates passed. Quotations (a3c00fd) integrated, exact gates pending. Training-only workflows do not count as ordinary functionality. Milestone 1 remains open for remaining parity, integrated tests and recovery; see DEVELOPMENT_QUEUE.md. No invented overall percentage.
 
 ## Historical engineering evidence
 
