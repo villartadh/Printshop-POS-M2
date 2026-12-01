@@ -586,6 +586,41 @@ public final class CatalogStore extends SQLiteOpenHelper {
         if(token==null)throw new IllegalStateException("Sign in denied");
         return token;
     }
+    /** Ordinary staff/shift foundation. No checkout writes or UI activation in this increment. */
+    CashierJournal.Principal createOrdinaryCashier(String ownerToken,String username,char[] password){
+        return ordinaryOwnerTransaction(db->CashierJournal.createCashier(db,requireOrdinaryOwner(db,ownerToken),username,password,System.currentTimeMillis()));
+    }
+    String signInOrdinaryOperator(String username,char[] password){
+        String token=ordinaryOwnerTransaction(db->CashierJournal.signIn(db,username,password,System.currentTimeMillis()));
+        if(token==null)throw new IllegalStateException("Sign in denied");
+        return token;
+    }
+    CashierJournal.Principal ordinaryOperator(String token){
+        return ordinaryOwnerTransaction(db->CashierJournal.requireSession(db,token,System.currentTimeMillis()));
+    }
+    void signOutOrdinaryOperator(String token){
+        ordinaryOwnerTransaction(db->{CashierJournal.signOut(db,token,System.currentTimeMillis());return null;});
+    }
+    CashierJournal.Shift openOrdinaryShift(String token,String id,long opening){
+        return ordinaryOwnerTransaction(db->CashierJournal.openShift(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),id,opening,System.currentTimeMillis()));
+    }
+    CashierJournal.Shift activeOrdinaryShift(String token){
+        return ordinaryOwnerTransaction(db->CashierJournal.activeShift(db,CashierJournal.requireSession(db,token,System.currentTimeMillis())));
+    }
+    long expectedOrdinaryCash(String token,String id){
+        return ordinaryOwnerTransaction(db->CashierJournal.expected(db,CashierJournal.requireShift(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),id,false)));
+    }
+    CashierJournal.Shift closeOrdinaryShift(String token,String id,long counted,long reviewedExpected){
+        return ordinaryOwnerTransaction(db->{
+            long now=System.currentTimeMillis();
+            CashierJournal.Principal actor=CashierJournal.requireSession(db,token,now);
+            CashierJournal.Shift shift=CashierJournal.requireShift(db,actor,id,false);
+            if(CashierJournal.expected(db,shift)!=ShiftMath.money(reviewedExpected))
+                throw new IllegalStateException("Drawer changed; reload and review again");
+            return CashierJournal.closeShift(db,actor,id,counted,now);
+        });
+    }
+
     void signOutOrdinaryOwner(String token){
         ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);CashierJournal.signOut(db,token,System.currentTimeMillis());return null;});
     }

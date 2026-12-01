@@ -2247,6 +2247,32 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 rejectStock(()->reopened.encryptedFixtureBackup(token,archivePassword));
                 byte[] archive=reopened.encryptedOrdinaryBackup(token,archivePassword);
                 require(reopened.reviewEncryptedOrdinaryBackup(token,archive,archivePassword).schema==25,"Ordinary authenticated backup review");
+                char[] cashierPassword="Synthetic-Ordinary-Cashier-03".toCharArray();
+                try {
+                    reopened.createOrdinaryCashier(token,"ordinary-cashier",cashierPassword);
+                    rejectStock(()->reopened.signInOrdinaryOwner("ordinary-cashier",cashierPassword));
+                    String cashier=reopened.signInOrdinaryOperator("ordinary-cashier",cashierPassword);
+                    require(reopened.ordinaryOperator(cashier).role==CashierSecurity.Role.CASHIER,"Ordinary cashier role");
+                    rejectStock(()->reopened.createOrdinaryCashier(cashier,"denied-cashier",cashierPassword));
+                    rejectStock(()->reopened.createAuthorizedOrdinaryCatalog(cashier,CatalogEntry.Kind.SERVICE,"Denied","page","1.00"));
+                    String shift=stockId();
+                    require(reopened.openOrdinaryShift(cashier,shift,12345).openingCash==12345,"Ordinary opening cash");
+                    require(reopened.openOrdinaryShift(cashier,shift,12345).id.equals(shift),"Ordinary shift replay");
+                    rejectStock(()->reopened.openOrdinaryShift(cashier,stockId(),12345));
+                    rejectStock(()->reopened.openOrdinaryShift(cashier,shift,12346));
+                    rejectStock(()->reopened.expectedOrdinaryCash(token,shift));
+                    rejectStock(()->reopened.activeFixtureShift(cashier));
+                    require(reopened.activeOrdinaryShift(cashier).id.equals(shift),"Ordinary active shift");
+                    require(reopened.expectedOrdinaryCash(cashier,shift)==12345,"Ordinary expected cash");
+                    rejectStock(()->reopened.closeOrdinaryShift(cashier,shift,12340,12344));
+                    require(reopened.activeOrdinaryShift(cashier).id.equals(shift),"Stale close changed shift");
+                    CashierJournal.Shift closed=reopened.closeOrdinaryShift(cashier,shift,12340,12345);
+                    require("CLOSED".equals(closed.state)&&closed.variance==-5,"Ordinary close reconciliation");
+                    require(reopened.closeOrdinaryShift(cashier,shift,12340,12345).id.equals(shift),"Ordinary close replay");
+                    require(reopened.activeOrdinaryShift(cashier)==null,"Ordinary closed shift still active");
+                    reopened.signOutOrdinaryOperator(cashier);
+                    rejectStock(()->reopened.activeOrdinaryShift(cashier));
+                }finally{java.util.Arrays.fill(cashierPassword,'\0');}
                 reopened.signOutOrdinaryOwner(token);
                 rejectStock(()->reopened.reviewEncryptedOrdinaryBackup(token,archive,archivePassword));
                 java.util.Arrays.fill(archive,(byte)0);

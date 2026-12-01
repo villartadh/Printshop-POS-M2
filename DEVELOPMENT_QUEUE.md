@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Ordinary staff and shift foundation — 2026-12-01
+PR #22 integrated into develop 9fa707b0f564d7c0900ce67eb64b1012d128f935 after exact a4094d6a592fb9e310329a4ad9b65fd67ae13e14 software 46543172043 and Android 46543172332 all passed. This isolated successor adds ordinary operator authentication, owner-only cashier creation, transactional shift open/reopen/close with exact reviewed balance, role/ownership checks and disposable tests for replay, stale count, revocation and fixture separation. No UI or ordinary checkout activation. Integrated parent gates 46551461799/46551461943 must pass before publishing this candidate; fresh full gates required thereafter. Hourly sole writer retained; no production or physical acceptance.
+
 ## Ordinary restoration rejection and recovery content acceptance — 2026-12-01
 Exact parent e6cbafce3fa8052a30ae7fd02d6f943b55346f05 passed software 46529905742 and Android 46529905745 including real disposable operator replacement. Expand installed test: mutate external ciphertext after review, require refusal, session revocation, unchanged catalog and unchanged recovery list; restore original synthetic file, reinspect and explicitly confirm again. Verify newly retained archive identity, authenticate/decrypt and inspect isolated synthetic SQLite copy for exact post-backup record; clean test scratch. Fresh gates required before scoped PR #22 integration. No production data or release; hourly USDM v1.2 retained.
 
