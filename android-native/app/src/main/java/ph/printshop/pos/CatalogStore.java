@@ -875,11 +875,15 @@ public final class CatalogStore extends SQLiteOpenHelper {
             throw new IllegalStateException("Service changed; review quotation again");
         return SavedQuotation.review(id,service,profile,recipe,inputs,readCheckoutMaterials(db,service.id));
     }
-    SavedQuotation prepareAuthorizedFixtureQuotation(String token,String id,CheckoutSelection selected,CheckoutPlan.Inputs inputs){
-        return fixtureTransaction(db->{CashierJournal.requireSession(db,token,System.currentTimeMillis());return readQuotationReview(db,id,selected,inputs);});
+    SavedQuotation prepareAuthorizedFixtureQuotation(String token,String id,CheckoutSelection selected,CheckoutPlan.Inputs inputs){return prepareAuthorizedScopedQuotation(true,token, id, selected, inputs);}
+    SavedQuotation prepareAuthorizedOrdinaryQuotation(String token,String id,CheckoutSelection selected,CheckoutPlan.Inputs inputs){return prepareAuthorizedScopedQuotation(false,token, id, selected, inputs);}
+    private SavedQuotation prepareAuthorizedScopedQuotation(boolean fixture,String token,String id,CheckoutSelection selected,CheckoutPlan.Inputs inputs){
+        return creditScope(fixture,db->{CashierJournal.requireSession(db,token,System.currentTimeMillis());return readQuotationReview(db,id,selected,inputs);});
     }
-    QuotationJournal.Record saveAuthorizedFixtureQuotation(String token,CheckoutSelection selected,SavedQuotation reviewed,CustomerLinkJournal.Selection customer){
-        return fixtureTransaction(db->{
+    QuotationJournal.Record saveAuthorizedFixtureQuotation(String token,CheckoutSelection selected,SavedQuotation reviewed,CustomerLinkJournal.Selection customer){return saveAuthorizedScopedQuotation(true,token, selected, reviewed, customer);}
+    QuotationJournal.Record saveAuthorizedOrdinaryQuotation(String token,CheckoutSelection selected,SavedQuotation reviewed,CustomerLinkJournal.Selection customer){return saveAuthorizedScopedQuotation(false,token, selected, reviewed, customer);}
+    private QuotationJournal.Record saveAuthorizedScopedQuotation(boolean fixture,String token,CheckoutSelection selected,SavedQuotation reviewed,CustomerLinkJournal.Selection customer){
+        return creditScope(fixture,db->{
             long now=System.currentTimeMillis();CashierJournal.Principal actor=CashierJournal.requireSession(db,token,now);
             if(reviewed==null)throw new IllegalArgumentException("Review quotation first");
             QuotationJournal.Record existing=QuotationJournal.read(db,reviewed.id);
@@ -906,8 +910,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
         }
         return current;
     }
-    CheckoutPlan.Proposal prepareAuthorizedFixtureQuotationCash(String token,String shiftId,String quoteId,String checkoutId,long received){
-        return fixtureTransaction(db->{
+    CheckoutPlan.Proposal prepareAuthorizedFixtureQuotationCash(String token,String shiftId,String quoteId,String checkoutId,long received){return prepareAuthorizedScopedQuotationCash(true,token, shiftId, quoteId, checkoutId, received);}
+    CheckoutPlan.Proposal prepareAuthorizedOrdinaryQuotationCash(String token,String shiftId,String quoteId,String checkoutId,long received){return prepareAuthorizedScopedQuotationCash(false,token, shiftId, quoteId, checkoutId, received);}
+    private CheckoutPlan.Proposal prepareAuthorizedScopedQuotationCash(boolean fixture,String token,String shiftId,String quoteId,String checkoutId,long received){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             CashierJournal.requireShift(db,actor,shiftId,true);DrawerJournal.requireNoPending(db,shiftId);
             QuotationJournal.Record q=requireQuotation(db,actor,quoteId);SavedQuotation current=currentQuotationForConversion(db,q);
@@ -917,8 +923,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
     }
     /** A quotation conversion has no externally visible pending phase: all sale, stock, drawer
      * and unique conversion-link writes share the existing writer transaction. */
-    CheckoutJournal.Record convertAuthorizedFixtureQuotationCash(String token,String shiftId,String quoteId,CheckoutPlan.Proposal reviewed){
-        return fixtureTransaction(db->{
+    CheckoutJournal.Record convertAuthorizedFixtureQuotationCash(String token,String shiftId,String quoteId,CheckoutPlan.Proposal reviewed){return convertAuthorizedScopedQuotationCash(true,token, shiftId, quoteId, reviewed);}
+    CheckoutJournal.Record convertAuthorizedOrdinaryQuotationCash(String token,String shiftId,String quoteId,CheckoutPlan.Proposal reviewed){return convertAuthorizedScopedQuotationCash(false,token, shiftId, quoteId, reviewed);}
+    private CheckoutJournal.Record convertAuthorizedScopedQuotationCash(boolean fixture,String token,String shiftId,String quoteId,CheckoutPlan.Proposal reviewed){
+        return creditScope(fixture,db->{
             long now=System.currentTimeMillis();CashierJournal.Principal actor=CashierJournal.requireSession(db,token,now);
             if(reviewed==null)throw new IllegalArgumentException("Review quotation conversion first");
             QuotationJournal.Record q=requireQuotation(db,actor,quoteId);
@@ -944,8 +952,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
                 ProductionPolicy.onNewSale(db,actor,applied.serviceId,applied.id,System.currentTimeMillis());return applied;
         });
     }
-    CreditCheckoutPlan prepareAuthorizedFixtureQuotationCredit(String token,String shift,String quoteId,String checkoutId,long paid){
-        return fixtureTransaction(db->{
+    CreditCheckoutPlan prepareAuthorizedFixtureQuotationCredit(String token,String shift,String quoteId,String checkoutId,long paid){return prepareAuthorizedScopedQuotationCredit(true,token, shift, quoteId, checkoutId, paid);}
+    CreditCheckoutPlan prepareAuthorizedOrdinaryQuotationCredit(String token,String shift,String quoteId,String checkoutId,long paid){return prepareAuthorizedScopedQuotationCredit(false,token, shift, quoteId, checkoutId, paid);}
+    private CreditCheckoutPlan prepareAuthorizedScopedQuotationCredit(boolean fixture,String token,String shift,String quoteId,String checkoutId,long paid){
+        return creditScope(fixture,db->{
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             CashierJournal.requireShift(db,actor,shift,true);DrawerJournal.requireNoPending(db,shift);
             QuotationJournal.Record q=requireQuotation(db,actor,quoteId);SavedQuotation current=currentQuotationForConversion(db,q);
@@ -953,8 +963,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return readCreditPlan(db,checkoutId,q.customer,q.customerRevision,current.serviceId,current.serviceRevision,current.pricingRevision,current.recipeRevision,q.historical().withTender(paid)).bind(actor.id,actor.revision,shift);
         });
     }
-    CreditCheckoutJournal.Record convertAuthorizedFixtureQuotationCredit(String token,String shift,String quoteId,CreditCheckoutPlan reviewed){
-        return fixtureTransaction(db->{
+    CreditCheckoutJournal.Record convertAuthorizedFixtureQuotationCredit(String token,String shift,String quoteId,CreditCheckoutPlan reviewed){return convertAuthorizedScopedQuotationCredit(true,token, shift, quoteId, reviewed);}
+    CreditCheckoutJournal.Record convertAuthorizedOrdinaryQuotationCredit(String token,String shift,String quoteId,CreditCheckoutPlan reviewed){return convertAuthorizedScopedQuotationCredit(false,token, shift, quoteId, reviewed);}
+    private CreditCheckoutJournal.Record convertAuthorizedScopedQuotationCredit(boolean fixture,String token,String shift,String quoteId,CreditCheckoutPlan reviewed){
+        return creditScope(fixture,db->{
             long now=System.currentTimeMillis();CashierJournal.Principal actor=CashierJournal.requireSession(db,token,now);
             if(reviewed==null)throw new IllegalArgumentException("Review credit quotation conversion first");
             reviewed.requireAuthorization(actor.id,shift);
@@ -1019,21 +1031,29 @@ public final class CatalogStore extends SQLiteOpenHelper {
         return creditScope(fixture,db->{StockMath.validateRequestId(receipt);ProductionJournal.Job job=ProductionJournal.read(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),receipt);
             if(job==null)throw new IllegalStateException("Job unavailable");return job;});
     }
-    QuotationJournal.Page authorizedFixtureQuotationHistory(String token,int offset){
-        return fixtureTransaction(db->QuotationJournal.page(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),offset));
+    QuotationJournal.Page authorizedFixtureQuotationHistory(String token,int offset){return authorizedScopedQuotationHistory(true,token, offset);}
+    QuotationJournal.Page authorizedOrdinaryQuotationHistory(String token,int offset){return authorizedScopedQuotationHistory(false,token, offset);}
+    private QuotationJournal.Page authorizedScopedQuotationHistory(boolean fixture,String token,int offset){
+        return creditScope(fixture,db->QuotationJournal.page(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),offset));
     }
-    List<CustomerLinkJournal.Selection> authorizedFixtureQuotationCustomers(String token,String search,int offset,int limit){
-        return fixtureTransaction(db->{CashierJournal.requireSession(db,token,System.currentTimeMillis());
+    List<CustomerLinkJournal.Selection> authorizedFixtureQuotationCustomers(String token,String search,int offset,int limit){return authorizedScopedQuotationCustomers(true,token, search, offset, limit);}
+    List<CustomerLinkJournal.Selection> authorizedOrdinaryQuotationCustomers(String token,String search,int offset,int limit){return authorizedScopedQuotationCustomers(false,token, search, offset, limit);}
+    private List<CustomerLinkJournal.Selection> authorizedScopedQuotationCustomers(boolean fixture,String token,String search,int offset,int limit){
+        return creditScope(fixture,db->{CashierJournal.requireSession(db,token,System.currentTimeMillis());
             return CustomerLinkJournal.list(db,search,offset,limit);});
     }
-    QuotationJournal.Record authorizedFixtureQuotation(String token,String id){
-        return fixtureTransaction(db->{CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+    QuotationJournal.Record authorizedFixtureQuotation(String token,String id){return authorizedScopedQuotation(true,token, id);}
+    QuotationJournal.Record authorizedOrdinaryQuotation(String token,String id){return authorizedScopedQuotation(false,token, id);}
+    private QuotationJournal.Record authorizedScopedQuotation(boolean fixture,String token,String id){
+        return creditScope(fixture,db->{CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             StockMath.validateRequestId(id);QuotationJournal.Record record=QuotationJournal.read(db,id);
             if(record==null||(!actor.id.equals(record.actor)&&actor.role!=CashierSecurity.Role.OWNER))throw new IllegalStateException("Quotation unavailable");
             return record;});
     }
-    QuotationJournal.Record cancelAuthorizedFixtureQuotation(String token,String id,String reason){
-        return fixtureTransaction(db->{long now=System.currentTimeMillis();StockMath.validateRequestId(id);
+    QuotationJournal.Record cancelAuthorizedFixtureQuotation(String token,String id,String reason){return cancelAuthorizedScopedQuotation(true,token, id, reason);}
+    QuotationJournal.Record cancelAuthorizedOrdinaryQuotation(String token,String id,String reason){return cancelAuthorizedScopedQuotation(false,token, id, reason);}
+    private QuotationJournal.Record cancelAuthorizedScopedQuotation(boolean fixture,String token,String id,String reason){
+        return creditScope(fixture,db->{long now=System.currentTimeMillis();StockMath.validateRequestId(id);
             return QuotationJournal.cancel(db,CashierJournal.requireSession(db,token,now),id,reason,now);});
     }
     CheckoutPlan.Proposal prepareAuthorizedFixtureCheckout(String token,String shiftId,String requestId,CheckoutSelection selected,CheckoutPlan.Inputs inputs){

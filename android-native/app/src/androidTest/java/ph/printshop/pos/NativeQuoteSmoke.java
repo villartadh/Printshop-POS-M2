@@ -384,6 +384,13 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 ((android.widget.CheckBox)findText(root,"I confirm the opening cash.")).performClick();
             });
             trainingSelect(shown,"Open shift");awaitText(shown,"Expected cash: PHP 12.34","Shift opening failed",30000);
+            trainingSelect(shown,"New quotation");awaitText(shown,"Choose quotation service","Quotation services unavailable");
+            trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Quotation form unavailable");
+            trainingSelect(shown,"Review quotation");awaitText(shown,"Total: PHP 2.50","Quotation total incorrect");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the quotation terms.")).performClick());
+            trainingSelect(shown,"Save quotation");awaitText(shown,"Saved quotation","Quotation not saved");
+            ownerInput(shown,"Cancellation reason","Synthetic cancellation");trainingSelect(shown,"Cancel quotation");awaitText(shown,"Cancelled: Synthetic cancellation","Quotation not cancelled");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 12.34","Quotation changed drawer balance");
             trainingSelect(shown,"Cash checkout");awaitText(shown,"Select a service","Cashier service list missing");
             trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Service selection missing");
             ownerInput(shown,"Cash received (PHP)","5.00");
@@ -2519,6 +2526,15 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require(reopened.authorizedOrdinaryCheckoutServices(cashier,0).entries.size()==1,"Ordinary service list");
                     CatalogStore.CheckoutSelection selected=reopened.authorizedOrdinaryCheckoutSelection(cashier,saleService.id,1);
                     CheckoutPlan.Inputs saleInput=new CheckoutPlan.Inputs(1,1,1,null,null,null,CheckoutPlan.UsageBasis.BILLABLE_UNIT,500);
+                    String quotationId=stockId();
+                    SavedQuotation ordinaryQuote=reopened.prepareAuthorizedOrdinaryQuotation(cashier,quotationId,selected,new CheckoutPlan.Inputs(1,1,1,null,null,null,CheckoutPlan.UsageBasis.BILLABLE_UNIT,0));
+                    require(reopened.saveAuthorizedOrdinaryQuotation(cashier,selected,ordinaryQuote,null).total==250,"Ordinary quote save");
+                    require(reopened.saveAuthorizedOrdinaryQuotation(cashier,selected,ordinaryQuote,null).id.equals(quotationId),"Quotation replay");
+                    require(reopened.expectedOrdinaryCash(cashier,saleShift)==1000&&reopened.stockBalance(salePaper.id).quantity==3000,"Quotation changed stock or cash");
+                    rejectStock(()->reopened.authorizedFixtureQuotation(cashier,quotationId));
+                    require(reopened.cancelAuthorizedOrdinaryQuotation(cashier,quotationId,"Synthetic cancellation").cancelled,"Ordinary quote cancellation");
+                    rejectStock(()->reopened.prepareAuthorizedOrdinaryQuotationCash(cashier,saleShift,quotationId,stockId(),500));
+
                     String saleId=stockId();
                     CheckoutPlan.Proposal sale=reopened.prepareAuthorizedOrdinaryCheckout(cashier,saleShift,saleId,selected,saleInput);
                     rejectStock(()->reopened.stageAuthorizedOrdinaryCheckout(token,saleShift,sale));
@@ -2566,6 +2582,17 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     reopened.closeOrdinaryShift(cashier,saleShift,1150,1150);
                     require(reopened.authorizedOrdinaryReceiptPage(cashier,0).size()==1,"Cancelled receipt leaked or closed shift history lost");
                     rejectStock(()->reopened.authorizedOrdinaryReceiptDocument(cashier,cancelSale.requestId,false));
+                    String quoteShift=stockId(),convertId=stockId();
+                    reopened.openOrdinaryShift(cashier,quoteShift,1000);
+                    SavedQuotation convertible=reopened.prepareAuthorizedOrdinaryQuotation(cashier,convertId,selected,new CheckoutPlan.Inputs(1,1,1,null,null,null,CheckoutPlan.UsageBasis.BILLABLE_UNIT,0));
+                    reopened.saveAuthorizedOrdinaryQuotation(cashier,selected,convertible,null);
+                    CheckoutPlan.Proposal convertedPlan=reopened.prepareAuthorizedOrdinaryQuotationCash(cashier,quoteShift,convertId,stockId(),500);
+                    CheckoutJournal.Record converted=reopened.convertAuthorizedOrdinaryQuotationCash(cashier,quoteShift,convertId,convertedPlan);
+                    require("APPLIED".equals(converted.state)&&reopened.authorizedOrdinaryQuotation(cashier,convertId).cashCheckout.equals(converted.id),"Ordinary quote conversion");
+                    require(reopened.convertAuthorizedOrdinaryQuotationCash(cashier,quoteShift,convertId,convertedPlan).id.equals(converted.id),"Conversion replay");
+                    require(reopened.expectedOrdinaryCash(cashier,quoteShift)==1250&&reopened.stockBalance(salePaper.id).quantity==1000,"Conversion duplicate stock or cash");
+                    reopened.closeOrdinaryShift(cashier,quoteShift,1250,1250);
+
 
                     reopened.signOutOrdinaryOperator(cashier);
                     rejectStock(()->reopened.activeOrdinaryShift(cashier));

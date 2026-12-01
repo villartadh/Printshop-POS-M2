@@ -88,6 +88,8 @@ public final class OrdinaryCashierActivity extends Activity {
                 mutate(store->store.closeOrdinaryShift(token,shift.id,value,expected),"Shift closed.");
             });
         }
+        button("New quotation",()->quoteServices(0));
+        button("Saved quotations",()->quoteHistory(0));
         button("Expense history",()->expenseHistory(0));
         button("Production jobs",()->jobList(0));
         button("Recorded cash receipts",()->receiptHistory(false,0));
@@ -279,6 +281,77 @@ public final class OrdinaryCashierActivity extends Activity {
             button("Back to job",()->jobOpen(id));
         });
     }
+    private void quoteServices(int offset){
+        receiptRead(store->store.authorizedOrdinaryCheckoutServices(token,offset),page->{
+            surface("Choose quotation service");
+            for(CatalogEntry e:page.entries)button(e.name,()->receiptRead(store->store.authorizedOrdinaryCheckoutSelection(token,e.id,e.revision),v->showSaleForm(null,v,null,true)));
+            if(offset>0)button("Previous services",()->quoteServices(offset-8));
+            if(page.more)button("Next services",()->quoteServices(offset+8));
+            button("Back to shift",this::reload);
+        });
+    }
+    private void quoteReview(CatalogStore.CheckoutSelection selected,SavedQuotation q,CustomerLinkJournal.Selection customer){
+        surface("Review quotation");label(q.serviceName,20);label("Total: "+money(q.totalCentavos),20);
+        label("Estimated material cost: "+money(q.materialCostCentavos),16);
+        label("Stock is not reserved. Conversion checks current terms.",14);
+        label("Customer: "+(customer==null?"Walk-in / unassigned":customer.name),16);
+        button("Choose quotation customer",()->quoteCustomers(selected,q,0));
+        if(customer!=null)button("Clear customer",()->quoteReview(selected,q,null));
+        confirm("I confirm the quotation terms.","Save quotation",()->receiptRead(store->store.saveAuthorizedOrdinaryQuotation(token,selected,q,customer),this::quoteDetail));
+        button("Check saved quotations",()->quoteHistory(0));button("Back to shift",this::reload);
+    }
+    private void quoteCustomers(CatalogStore.CheckoutSelection selected,SavedQuotation q,int offset){
+        receiptRead(store->store.authorizedOrdinaryQuotationCustomers(token,"",offset,9),rows->{
+            surface("Choose quotation customer");
+            for(int i=0;i<Math.min(8,rows.size());i++){CustomerLinkJournal.Selection c=rows.get(i);button(c.name,()->quoteReview(selected,q,c));}
+            if(offset>0)button("Previous customers",()->quoteCustomers(selected,q,offset-8));
+            if(rows.size()>8)button("Next customers",()->quoteCustomers(selected,q,offset+8));
+            button("Back to quotation",()->quoteReview(selected,q,null));
+        });
+    }
+    private void quoteHistory(int offset){
+        receiptRead(store->store.authorizedOrdinaryQuotationHistory(token,offset),page->{
+            surface("Saved quotations");
+            for(QuotationJournal.Record q:page.rows)button(q.historical().serviceName+" · "+money(q.total)+" · "+q.id,()->quoteOpen(q.id));
+            if(offset>0)button("Previous quotations",()->quoteHistory(offset-8));
+            if(page.more)button("Next quotations",()->quoteHistory(offset+8));button("Back to shift",this::reload);
+        });
+    }
+    private void quoteOpen(String id){receiptRead(store->store.authorizedOrdinaryQuotation(token,id),this::quoteDetail);}
+    private void quoteDetail(QuotationJournal.Record q){
+        SavedQuotation.Historical h=q.historical();surface("Saved quotation");label(h.serviceName,20);label("Total: "+money(q.total),18);
+        label("Reference: "+q.id,14);label("Customer: "+(q.customerName==null?"Walk-in / unassigned":q.customerName),16);
+        if(q.cancelled)label("Cancelled: "+q.cancelReason,16);
+        else if(q.cashCheckout!=null)button("Open cash receipt",()->receiptPreview(q.cashCheckout,false,()->quoteOpen(q.id)));
+        else if(q.creditCheckout!=null)button("Open credit receipt",()->receiptPreview(q.creditCheckout,true,()->quoteOpen(q.id)));
+        else{
+            if(q.convertible)button("Review quotation conversion",()->receiptRead(store->store.activeOrdinaryShift(token),shift->{if(shift==null){surface("Open a shift before conversion.");button("Back to shift",this::reload);}else quoteTender(q,shift.id);}));
+            EditText reason=field("Cancellation reason",InputType.TYPE_CLASS_TEXT,160);
+            button("Cancel quotation",()->{String note=reason.getText().toString();receiptRead(store->store.cancelAuthorizedOrdinaryQuotation(token,q.id,note),this::quoteDetail);});
+        }
+        button("Reload quotation",()->quoteOpen(q.id));button("Saved quotations",()->quoteHistory(0));button("Back to shift",this::reload);
+    }
+    private void quoteTender(QuotationJournal.Record q,String shift){
+        surface("Quotation conversion");label("Total: "+money(q.total),20);
+        EditText tender=number("Cash received (PHP)","",true);
+        button("Review cash conversion",()->{final long paid;try{paid=QuoteMath.parseCentavos(tender.getText().toString());}catch(RuntimeException ex){status.setText("Enter valid tender.");return;}
+            String id=java.util.UUID.randomUUID().toString();
+            receiptRead(store->store.prepareAuthorizedOrdinaryQuotationCash(token,shift,q.id,id,paid),plan->{
+                surface("Confirm cash conversion");label(CheckoutPreview.render(plan),16);
+                confirm("I confirm payment and conversion.","Record cash conversion",()->receiptRead(store->store.convertAuthorizedOrdinaryQuotationCash(token,shift,q.id,plan),r->quoteOpen(q.id)));
+                button("Reload quotation",()->quoteOpen(q.id));
+            });
+        });
+        if(q.customer!=null)button("Review credit conversion",()->{final long paid;try{paid=QuoteMath.parseCentavos(tender.getText().toString());}catch(RuntimeException ex){status.setText("Enter valid tender.");return;}
+            String id=java.util.UUID.randomUUID().toString();
+            receiptRead(store->store.prepareAuthorizedOrdinaryQuotationCredit(token,shift,q.id,id,paid),plan->{
+                surface("Confirm credit conversion");label("Total: "+money(plan.total),18);label("Paid: "+money(plan.paid),16);label("Balance: "+money(plan.total-plan.paid),16);
+                confirm("I confirm payment and conversion.","Record credit conversion",()->receiptRead(store->store.convertAuthorizedOrdinaryQuotationCredit(token,shift,q.id,plan),r->quoteOpen(q.id)));
+                button("Reload quotation",()->quoteOpen(q.id));
+            });
+        });
+        button("Back to quotation",()->quoteOpen(q.id));
+    }
     private void loadServices(String shift,int offset){loadServices(shift,offset,null);}
     private void loadServices(String shift,int offset,CustomerLinkJournal.Selection customer){
         int ticket=++generation;surface("Loading active services…");
@@ -311,7 +384,8 @@ public final class OrdinaryCashierActivity extends Activity {
     private EditText number(String hint,String value,boolean decimal){
         EditText x=field(hint,InputType.TYPE_CLASS_NUMBER|(decimal?InputType.TYPE_NUMBER_FLAG_DECIMAL:0),18);x.setText(value);return x;
     }
-    private void showSaleForm(String shift,CatalogStore.CheckoutSelection selected,CustomerLinkJournal.Selection customer){
+    private void showSaleForm(String shift,CatalogStore.CheckoutSelection selected,CustomerLinkJournal.Selection customer){showSaleForm(shift,selected,customer,false);}
+    private void showSaleForm(String shift,CatalogStore.CheckoutSelection selected,CustomerLinkJournal.Selection customer,boolean quotation){
         surface("Review service: "+selected.service.name);
         label(PricingProfile.label(selected.profile.method)+" · "+money(selected.service.centavos),16);
         boolean document=selected.profile.pagesAndCopies;
@@ -325,14 +399,15 @@ public final class OrdinaryCashierActivity extends Activity {
         Spinner basis=selected.hasMaterials&&selected.profile.needsAdvancedQuote()?new Spinner(this):null;
         if(basis!=null){label("Material usage basis",16);basis.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new CheckoutPlan.UsageBasis[]{CheckoutPlan.UsageBasis.BILLABLE_UNIT,CheckoutPlan.UsageBasis.PRODUCED_ITEM}));root.addView(basis);}
         if(customer!=null)label("Customer: "+customer.name+" · enter 0 for unpaid",16);
-        amount=number("Cash received (PHP)","",true);
-        button(customer==null?"Review cash checkout":"Review credit checkout",()->{
+        if(!quotation)amount=number("Cash received (PHP)","",true);
+        button(quotation?"Review quotation":customer==null?"Review cash checkout":"Review credit checkout",()->{
             final CheckoutPlan.Inputs input;
             try{
                 input=new CheckoutPlan.Inputs(count==null?1:Integer.parseInt(count.getText().toString()),pages==null?1:Integer.parseInt(pages.getText().toString()),copies==null?1:Integer.parseInt(copies.getText().toString()),
                     width==null?null:width.getText().toString(),height==null?null:height.getText().toString(),unit==null?null:(PricingMath.DimensionUnit)unit.getSelectedItem(),
-                    !selected.hasMaterials?CheckoutPlan.UsageBasis.NONE:basis==null?CheckoutPlan.UsageBasis.BILLABLE_UNIT:(CheckoutPlan.UsageBasis)basis.getSelectedItem(),QuoteMath.parseCentavos(amount.getText().toString()));
+                    !selected.hasMaterials?CheckoutPlan.UsageBasis.NONE:basis==null?CheckoutPlan.UsageBasis.BILLABLE_UNIT:(CheckoutPlan.UsageBasis)basis.getSelectedItem(),quotation?0:QuoteMath.parseCentavos(amount.getText().toString()));
             }catch(RuntimeException ex){status.setText("Check quantity, dimensions and cash received.");return;}
+            if(quotation){String id=java.util.UUID.randomUUID().toString();receiptRead(store->store.prepareAuthorizedOrdinaryQuotation(token,id,selected,input),q->quoteReview(selected,q,null));return;}
             int ticket=++generation;String id=java.util.UUID.randomUUID().toString();surface("Calculating authoritative checkout…");
             worker.execute(()->{
                 if(!current(ticket))return;
@@ -342,7 +417,7 @@ public final class OrdinaryCashierActivity extends Activity {
                 }catch(RuntimeException ex){post(ticket,()->{showSaleForm(shift,selected,customer);status.setText("Checkout refused. Check tender, pricing and stock.");});}
             });
         });
-        button("Back to services",()->loadServices(shift,0,customer));
+        button("Back to services",()->{if(quotation)quoteServices(0);else loadServices(shift,0,customer);});
     }
     private <T> void creditWork(String shift,String message,java.util.function.Function<CatalogStore,T> task,java.util.function.Consumer<T> render){
         creditWork(shift,message,null,false,task,render);
