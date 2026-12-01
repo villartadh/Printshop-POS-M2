@@ -205,6 +205,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             current=launchRecoveryMain();final Activity reopened=current;
             runOnMainChecked(()->require(reopened.findViewById(R.id.quote_price)!=null,"Clean startup did not reopen quote"));
             verifyOrdinaryOwnerEntry(reopened);
+            verifyOrdinaryCashierEntry(reopened);
         }finally{
             if(current!=null){final Activity closing=current;runOnMainChecked(closing::finish);waitForIdleSync();}
             // Only artifacts created in this disposable installed acceptance test.
@@ -343,6 +344,29 @@ public final class NativeQuoteSmoke extends Instrumentation {
             removeMonitor(monitor);
             if(owner!=null){final Activity closing=owner;runOnMainChecked(closing::finish);waitForIdleSync();}
         }
+    }
+
+    private void verifyOrdinaryCashierEntry(Activity main){
+        Activity screen=null;ActivityMonitor monitor=addMonitor(OrdinaryCashierActivity.class.getName(),null,false);
+        try{
+            trainingSelect(main,"Local cashier");
+            screen=waitForMonitorWithTimeout(monitor,10000);require(screen!=null,"Ordinary cashier not launched");
+            final Activity shown=screen;
+            ownerInput(shown,"Cashier username","synthetic-ui-cashier");ownerInput(shown,"Cashier password","Synthetic-Cashier-UI-01");
+            trainingSelect(shown,"Sign in cashier");awaitText(shown,"No open shift","Cashier sign-in failed",30000);
+            ownerInput(shown,"Opening cash (PHP)","12.34");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                require(!findText(root,"Open shift").isEnabled(),"Open shift without consent");
+                ((android.widget.CheckBox)findText(root,"I confirm the opening cash.")).performClick();
+            });
+            trainingSelect(shown,"Open shift");awaitText(shown,"Expected cash: PHP 12.34","Shift opening failed",30000);
+            ownerInput(shown,"Counted cash (PHP)","12.34");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the counted cash and reviewed expected balance.")).performClick());
+            trainingSelect(shown,"Close shift");awaitText(shown,"Shift closed.","Shift close failed",30000);
+            trainingSelect(shown,"Sign out cashier");awaitText(shown,"Signed out.","Cashier logout failed");
+            awaitOrdinaryLogout();trainingSelect(shown,"Close");waitForIdleSync();screen=null;
+        }finally{removeMonitor(monitor);if(screen!=null){final Activity closing=screen;runOnMainChecked(closing::finish);waitForIdleSync();}}
     }
 
     private static android.widget.Spinner ownerPricingSpinner(View view){

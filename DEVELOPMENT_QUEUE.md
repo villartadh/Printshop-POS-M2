@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Prepared ordinary cashier sign-in and shift UI — 2026-12-01
+Detached successor to c053a71c5f96b56fab16d17b88b198f5632be6b2; parent gates 46571904181/46571904148 must pass. Add isolated non-exported ordinary cashier screen, secure foreground sign-in, consent-bound opening/closing counted cash, reviewed balance fence, explicit reload for ambiguous results, logout/pause revocation. Installed test opens/closes shift on disposable ordinary DB using owner-created cashier. No ordinary sales UI, production or release. Hourly retained.
+
 ## Prepared owner cashier provisioning UI, rebased — 2026-12-01
 Rebase independently prepared 4b94cac onto checkout audit repair a6eeda3c46602256d437d12cdbeef06537c08918; retain all new stock audit assertions. Parent fresh gates 46565712558/46565712643 required before publishing. Owner-only account creation with explicit consent, matching credentials, secret erasure, worker lifecycle fence, installed test of mismatch refusal and cashier role. No automatic retry or ordinary checkout UI. No production acceptance; hourly retained.
 

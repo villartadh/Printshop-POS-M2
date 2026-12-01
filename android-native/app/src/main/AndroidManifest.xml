@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="Printshop POS Preview" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
         <activity android:name=".OrdinaryOwnerActivity" android:exported="false" />
+        <activity android:name=".OrdinaryCashierActivity" android:exported="false" />
         <activity android:name=".SyncPairingActivity" android:exported="false" />
         <activity android:name=".CashierPreviewActivity" android:exported="false" />
         <activity android:name=".PricingSettingsActivity" android:exported="false" />
