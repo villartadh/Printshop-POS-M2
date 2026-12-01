@@ -86,9 +86,71 @@ public final class OrdinaryCashierActivity extends Activity {
                 mutate(store->store.closeOrdinaryShift(token,shift.id,value,expected),"Shift closed.");
             });
         }
+        button("Recorded cash receipts",()->receiptHistory(false,0));
+        button("Recorded credit receipts",()->receiptHistory(true,0));
         button("Reload shift",this::reload);
         button("Sign out cashier",()->{worker.execute(this::revoke);showLogin("Signed out.");});
         button("Close",this::finish);
+    }
+    private <T> void receiptRead(java.util.function.Function<CatalogStore,T> task,java.util.function.Consumer<T> render){
+        int ticket=++generation;surface("Loading recorded receipts…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                T result=task.apply(store);post(ticket,()->render.accept(result));
+            }catch(RuntimeException ex){post(ticket,()->{surface("Receipt unavailable. Sign in again if the session expired.");button("Back to shift",this::reload);});}
+        });
+    }
+    private void receiptHistory(boolean credit,int offset){
+        if(credit)receiptRead(store->store.authorizedOrdinaryCreditReceiptPage(token,offset),rows->{
+            surface("Recorded credit receipts");
+            if(rows.isEmpty())label("No recorded receipts",16);
+            for(int i=0;i<Math.min(8,rows.size());i++){CreditCheckoutJournal.Record r=rows.get(i);
+                button(r.serviceName+" · "+money(r.total)+" · "+r.id,()->receiptPreview(r.id,true,()->receiptHistory(true,offset)));}
+            receiptPages(true,offset,rows.size()>8);
+        });
+        else receiptRead(store->store.authorizedOrdinaryReceiptPage(token,offset),rows->{
+            surface("Recorded cash receipts");
+            if(rows.isEmpty())label("No recorded receipts",16);
+            for(int i=0;i<Math.min(8,rows.size());i++){CheckoutJournal.Record r=rows.get(i);
+                button(r.serviceName+" · "+money(r.total)+" · "+r.id,()->receiptPreview(r.id,false,()->receiptHistory(false,offset)));}
+            receiptPages(false,offset,rows.size()>8);
+        });
+    }
+    private void receiptPages(boolean credit,int offset,boolean more){
+        if(offset>0)button("Previous receipts",()->receiptHistory(credit,offset-8));
+        if(more)button("Next receipts",()->receiptHistory(credit,offset+8));
+        button("Back to shift",this::reload);
+    }
+    private void receiptPreview(String id,boolean credit,Runnable back){
+        receiptRead(store->store.authorizedOrdinaryReceiptDocument(token,id,credit),doc->{
+            surface("Original recorded receipt · non-tax");
+            for(String line:doc.lines(true))label(line,16);
+            Spinner paper=new Spinner(this);
+            paper.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"58 mm thermal","80 mm thermal","A4","Letter"}));
+            paper.setSelection(1);root.addView(paper);
+            button("Open Android print dialog / save PDF",()->{
+                int choice=paper.getSelectedItemPosition();
+                receiptRead(store->store.authorizedOrdinaryReceiptDocument(token,id,credit),verified->{
+                    try{
+                        android.print.PrintAttributes.MediaSize media;
+                        switch(choice){
+                            case 0:media=new android.print.PrintAttributes.MediaSize("THERMAL_58","58 mm thermal",2283,5906);break;
+                            case 1:media=new android.print.PrintAttributes.MediaSize("THERMAL_80","80 mm thermal",3150,5906);break;
+                            case 2:media=android.print.PrintAttributes.MediaSize.ISO_A4;break;
+                            default:media=android.print.PrintAttributes.MediaSize.NA_LETTER;
+                        }
+                        android.print.PrintManager manager=(android.print.PrintManager)getSystemService(PRINT_SERVICE);
+                        if(manager==null)throw new IllegalStateException("Print service unavailable");
+                        manager.print("Receipt copy",new ReceiptPrintAdapter(verified),new android.print.PrintAttributes.Builder().setMediaSize(media).setColorMode(android.print.PrintAttributes.COLOR_MODE_MONOCHROME).build());
+                        status.setText("Print dialog requested; physical printing is not verified.");
+                    }catch(RuntimeException ex){status.setText("Print dialog unavailable.");}
+                    button("Back to receipt",()->receiptPreview(id,credit,back));
+                    button("Back to shift",this::reload);
+                });
+            });
+            button("Back",back);
+        });
     }
     private void loadServices(String shift,int offset){loadServices(shift,offset,null);}
     private void loadServices(String shift,int offset,CustomerLinkJournal.Selection customer){
@@ -197,7 +259,7 @@ public final class OrdinaryCashierActivity extends Activity {
             confirm("I confirm the payment and customer balance.","Record credit sale",()->creditWork(shift,"Recording credit…",r.id,false,store->store.applyAuthorizedOrdinaryCreditCheckout(token,r.id,r.fingerprint),v->showCreditRecord(shift,v)));
             EditText reason=field("Cancellation reason",InputType.TYPE_CLASS_TEXT,160);
             button("Cancel pending credit",()->{String note=reason.getText().toString();try{StockMath.reason(note);}catch(RuntimeException e){status.setText("Enter a cancellation reason.");return;}creditWork(shift,"Cancelling credit…",r.id,false,store->store.cancelAuthorizedOrdinaryCreditCheckout(token,r.id,r.fingerprint,note),v->showCreditRecord(shift,v));});
-        }else if("APPLIED".equals(r.state))label("Recorded local sale · NOT A TAX DOCUMENT",16);
+        }else if("APPLIED".equals(r.state)){label("Recorded local sale · NOT A TAX DOCUMENT",16);button("Preview / reprint receipt",()->receiptPreview(r.id,true,this::reload));}
         button("Back to shift",this::reload);
     }
     private void loadDebtors(String shift,String search,int offset){
@@ -284,7 +346,7 @@ public final class OrdinaryCashierActivity extends Activity {
                 String note;try{note=StockMath.reason(reason.getText().toString());}catch(RuntimeException ex){status.setText("Enter a cancellation reason.");return;}
                 resolveSale(shift,r,false,note);
             });
-        }else if("APPLIED".equals(r.state))label("Recorded local sale · NOT A TAX DOCUMENT",16);
+        }else if("APPLIED".equals(r.state)){label("Recorded local sale · NOT A TAX DOCUMENT",16);button("Preview / reprint receipt",()->receiptPreview(r.id,false,this::reload));}
         button("Back to shift",this::reload);
     }
     private void resolveSale(String shift,CheckoutJournal.Record r,boolean apply,String reason){

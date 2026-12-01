@@ -12,7 +12,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Native system print handoff for an explicitly authorized immutable synthetic receipt.
+/** Native system print handoff for an explicitly authorized immutable recorded receipt.
  * Android owns cancellation and spooler status; no money or stock changes here.
  */
 final class ReceiptPrintAdapter extends PrintDocumentAdapter {
@@ -32,7 +32,7 @@ final class ReceiptPrintAdapter extends PrintDocumentAdapter {
             if(margins!=null)margin=Math.max(margin,Math.max(Math.max(margins.getLeftMils(),margins.getRightMils()),Math.max(margins.getTopMils(),margins.getBottomMils()))*25.4/1000);
             layout=ReceiptPdf.layout(document,true,new ReceiptDocument.Geometry(width,height,margin));
             if(cancellation.isCanceled()){layout=null;callback.onLayoutCancelled();return;}
-            callback.onLayoutFinished(new PrintDocumentInfo.Builder("training-receipt.pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(layout.pages.size()).build(),!attributes.equals(oldAttributes));
+            callback.onLayoutFinished(new PrintDocumentInfo.Builder(document.training?"training-receipt.pdf":"receipt-copy.pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(layout.pages.size()).build(),!attributes.equals(oldAttributes));
         }catch(RuntimeException ex){layout=null;callback.onLayoutFailed("Unsupported paper or printer margins");}
     }
     @Override public void onWrite(PageRange[] ranges,ParcelFileDescriptor destination,CancellationSignal cancellation,WriteResultCallback callback){

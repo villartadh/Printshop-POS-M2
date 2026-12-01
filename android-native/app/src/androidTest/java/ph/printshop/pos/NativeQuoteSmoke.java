@@ -395,7 +395,11 @@ public final class NativeQuoteSmoke extends Instrumentation {
             awaitText(shown,"Checkout: PENDING","Pending record not recovered");
             runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm receipt of cash and authorize the recorded sale.")).performClick());
             trainingSelect(shown,"Record cash sale");awaitText(shown,"Checkout: APPLIED","Ordinary cash sale not recorded",30000);
-            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 14.84","Ordinary sale cash mismatch");
+            trainingSelect(shown,"Preview / reprint receipt");awaitText(shown,"ORDINARY LOCAL SALE","Ordinary receipt preview missing");
+            awaitText(shown,"Change: PHP 2.50","Receipt snapshot change missing");
+            awaitText(shown,"NON-TAX DOCUMENT - NOT A TAX INVOICE","Non-tax notice missing");
+            runOnMainChecked(()->require(findText(shown.getWindow().getDecorView(),"SYNTHETIC TRAINING ONLY")==null,"Ordinary receipt labelled training"));
+            trainingSelect(shown,"Back");awaitText(shown,"Expected cash: PHP 14.84","Ordinary sale cash mismatch");
             // A second reviewed sale is deliberately cancelled rather than applied.
             trainingSelect(shown,"Cash checkout");awaitText(shown,"Select a service","Second service list missing");
             trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Second service selection missing");
@@ -437,6 +441,15 @@ public final class NativeQuoteSmoke extends Instrumentation {
             runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm receipt of the collection.")).performClick());
             trainingSelect(shown,"Record collection");awaitText(shown,"Collection: APPLIED","Collection apply failed",30000);
             trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Collection cash mismatch");
+            trainingSelect(shown,"Recorded credit receipts");awaitText(shown,"Recorded credit receipts","Credit history missing");
+            runOnMainChecked(()->{
+                View receipt=findTextPrefix(shown.getWindow().getDecorView(),"00 Synthetic cash service · PHP 2.50 · ");
+                require(receipt!=null&&receipt.performClick(),"Credit receipt missing");
+            });
+            awaitText(shown,"Original outstanding: PHP 1.50","Later settlement altered original receipt");
+            trainingSelect(shown,"Back");awaitText(shown,"Recorded credit receipts","Receipt history not restored");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Reprint changed cash");
+
             trainingSelect(shown,"Collect customer balance");awaitText(shown,"No outstanding balances.","Settled customer still owes balance");
             trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Collection recovery changed balance");
             trainingSelect(shown,"Credit checkout");awaitText(shown,"Select credit customer","Unpaid customer list missing");
@@ -2479,6 +2492,13 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require("APPLIED".equals(reopened.applyAuthorizedOrdinaryCheckout(cashier,saleId,sale.fingerprint()).state),"Ordinary sale applied");
                     require("APPLIED".equals(reopened.applyAuthorizedOrdinaryCheckout(cashier,saleId,sale.fingerprint()).state),"Ordinary sale replay");
                     require(reopened.authorizedOrdinaryCheckout(cashier,saleId).total==250,"Ordinary receipt total");
+                    ReceiptDocument receipt=reopened.authorizedOrdinaryReceiptDocument(cashier,saleId,false);
+                    require(!receipt.training&&receipt.total==250,"Ordinary receipt snapshot");
+                    require(reopened.authorizedOrdinaryReceiptPage(cashier,0).size()==1,"Ordinary receipt history");
+                    rejectStock(()->reopened.authorizedFixtureReceiptDocument(cashier,saleId,false));
+                    rejectStock(()->reopened.authorizedOrdinaryReceiptDocument(token,saleId,false));
+                    rejectStock(()->reopened.authorizedOrdinaryReceiptDocument(cashier,saleId,true));
+
                     require(reopened.stockBalance(salePaper.id).quantity==2000&&reopened.expectedOrdinaryCash(cashier,saleShift)==1250,"Ordinary sale stock or cash incorrect");
                     try(android.database.Cursor proof=reopened.getReadableDatabase().rawQuery(
                         "SELECT s.reason,l.shift_id,l.operator_id FROM checkout_stock_links k JOIN stock_movements s ON s.request_id=k.movement_id JOIN cashier_shift_checkouts l ON l.request_id=k.request_id WHERE k.request_id=?",
@@ -2491,6 +2511,9 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     rejectStock(()->reopened.applyAuthorizedOrdinaryCheckout(cashier,cancelSale.requestId,cancelSale.fingerprint()));
                     require(reopened.stockBalance(salePaper.id).quantity==2000&&reopened.expectedOrdinaryCash(cashier,saleShift)==1250,"Cancelled sale changed stock or cash");
                     reopened.closeOrdinaryShift(cashier,saleShift,1250,1250);
+                    require(reopened.authorizedOrdinaryReceiptPage(cashier,0).size()==1,"Cancelled receipt leaked or closed shift history lost");
+                    rejectStock(()->reopened.authorizedOrdinaryReceiptDocument(cashier,cancelSale.requestId,false));
+
                     reopened.signOutOrdinaryOperator(cashier);
                     rejectStock(()->reopened.activeOrdinaryShift(cashier));
                 }finally{java.util.Arrays.fill(cashierPassword,'\0');}

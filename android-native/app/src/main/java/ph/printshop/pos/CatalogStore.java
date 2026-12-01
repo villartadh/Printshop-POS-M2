@@ -1249,24 +1249,28 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return readCheckoutPlan(db,requestId,service.id,service.revision,profile.revision,revision,input);
         });
     }
-    ReceiptDocument authorizedFixtureReceiptDocument(String token,String id,boolean credit){
-        return fixtureTransaction(db->{
+    ReceiptDocument authorizedFixtureReceiptDocument(String token,String id,boolean credit){return scopedReceiptDocument(true,token,id,credit);}
+    ReceiptDocument authorizedOrdinaryReceiptDocument(String token,String id,boolean credit){return scopedReceiptDocument(false,token,id,credit);}
+    private ReceiptDocument scopedReceiptDocument(boolean fixture,String token,String id,boolean credit){
+        return creditScope(fixture,db->{
             StockMath.validateRequestId(id);
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             if(credit){
                 CreditCheckoutJournal.Record r=requireCreditRecord(db,actor,id);
                 if(!"APPLIED".equals(r.state))throw new IllegalStateException("Receipt not recorded");
-                return ReceiptDocument.credit(r.id,r.serviceName,r.customerName,r.total,r.paid);
+                return fixture?ReceiptDocument.credit(r.id,r.serviceName,r.customerName,r.total,r.paid):ReceiptDocument.ordinaryCredit(r.id,r.serviceName,r.customerName,r.total,r.paid);
             }
             CashierJournal.requireCheckoutLink(db,actor,id,false);
             CheckoutJournal.Record r=CheckoutJournal.read(db,id);
             if(r==null||!"APPLIED".equals(r.state))throw new IllegalStateException("Receipt not recorded");
             CustomerLinkJournal.Selection customer=CustomerLinkJournal.read(db,id);
-            return ReceiptDocument.cash(r.id,r.serviceName,customer==null?null:customer.name,r.total,r.received,r.change);
+            return fixture?ReceiptDocument.cash(r.id,r.serviceName,customer==null?null:customer.name,r.total,r.received,r.change):ReceiptDocument.ordinaryCash(r.id,r.serviceName,customer==null?null:customer.name,r.total,r.received,r.change);
         });
     }
-    List<CheckoutJournal.Record> authorizedFixtureReceiptPage(String token,int offset){
-        return fixtureTransaction(db->{
+    List<CheckoutJournal.Record> authorizedFixtureReceiptPage(String token,int offset){return scopedReceiptPage(true,token,offset);}
+    List<CheckoutJournal.Record> authorizedOrdinaryReceiptPage(String token,int offset){return scopedReceiptPage(false,token,offset);}
+    private List<CheckoutJournal.Record> scopedReceiptPage(boolean fixture,String token,int offset){
+        return creditScope(fixture,db->{
             TrainingForms.validatePageOffset(offset);
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             List<CheckoutJournal.Record> rows=new ArrayList<>();
@@ -1275,8 +1279,10 @@ public final class CatalogStore extends SQLiteOpenHelper {
             }return rows;
         });
     }
-    List<CreditCheckoutJournal.Record> authorizedFixtureCreditReceiptPage(String token,int offset){
-        return fixtureTransaction(db->{
+    List<CreditCheckoutJournal.Record> authorizedFixtureCreditReceiptPage(String token,int offset){return scopedCreditReceiptPage(true,token,offset);}
+    List<CreditCheckoutJournal.Record> authorizedOrdinaryCreditReceiptPage(String token,int offset){return scopedCreditReceiptPage(false,token,offset);}
+    private List<CreditCheckoutJournal.Record> scopedCreditReceiptPage(boolean fixture,String token,int offset){
+        return creditScope(fixture,db->{
             TrainingForms.validatePageOffset(offset);
             CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
             List<CreditCheckoutJournal.Record> rows=new ArrayList<>();

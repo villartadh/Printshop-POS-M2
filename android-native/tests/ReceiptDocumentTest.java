@@ -19,6 +19,15 @@ public final class ReceiptDocumentTest {
         ReceiptDocument credit=ReceiptDocument.credit("sale-2","ID lace","Synthetic customer",12500,2500);
         check(credit.lines(false).contains("Original outstanding: PHP 100.00"));
         check(ReceiptDocument.credit("sale-3","Binding","Customer",1,0).originalDebt==1);
+        ReceiptDocument ordinary=ReceiptDocument.ordinaryCash("sale-1","Print pages",null,12500,15000,2500);
+        check(!ordinary.training&&r.training);
+        check(ordinary.lines(true).contains("ORDINARY LOCAL SALE"));
+        check(!ordinary.lines(true).contains(ReceiptDocument.TRAINING));
+        check(ordinary.lines(true).contains(ReceiptDocument.NOTICE));
+        check(ordinary.lines(true).contains("Change: PHP 25.00"));
+        ReceiptDocument ordinaryCredit=ReceiptDocument.ordinaryCredit("sale-2","ID lace","Customer",12500,2500);
+        check(ordinaryCredit.lines(true).contains("Original outstanding: PHP 100.00"));
+        check(!ordinaryCredit.lines(true).contains("Not proof of real payment."));
         reject(()->ReceiptDocument.cash("x","Print",null,500,400,0));
         reject(()->ReceiptDocument.cash("x","Print",null,500,600,99));
         reject(()->ReceiptDocument.credit("x","Print",null,500,100));

@@ -32,9 +32,11 @@ final class ReceiptDocument {
         return new Geometry(width,thermalHeight,4);
     }
     final Kind kind;
+    final boolean training;
     final String reference,service,customer;
     final long total,paid,tender,change,originalDebt;
-    private ReceiptDocument(Kind kind,String reference,String service,String customer,long total,long paid,long tender,long change){
+    private ReceiptDocument(Kind kind,String reference,String service,String customer,long total,long paid,long tender,long change,boolean training){
+        this.training=training;
         if(kind==null||total<=0||total>9999999999900000L||paid<0||paid>total||tender<paid||tender>9999999999900000L||change!=tender-paid||
             (kind==Kind.CASH&&paid!=total)||(kind==Kind.CREDIT&&(paid>=total||tender!=paid||change!=0)))
             throw new IllegalArgumentException("Invalid receipt amounts");
@@ -50,15 +52,21 @@ final class ReceiptDocument {
         return value;
     }
     static ReceiptDocument cash(String reference,String service,String customer,long total,long tender,long change){
-        return new ReceiptDocument(Kind.CASH,reference,service,customer,total,total,tender,change);
+        return new ReceiptDocument(Kind.CASH,reference,service,customer,total,total,tender,change,true);
     }
     static ReceiptDocument credit(String reference,String service,String customer,long total,long paid){
-        return new ReceiptDocument(Kind.CREDIT,reference,service,customer,total,paid,paid,0);
+        return new ReceiptDocument(Kind.CREDIT,reference,service,customer,total,paid,paid,0,true);
+    }
+    static ReceiptDocument ordinaryCash(String reference,String service,String customer,long total,long tender,long change){
+        return new ReceiptDocument(Kind.CASH,reference,service,customer,total,total,tender,change,false);
+    }
+    static ReceiptDocument ordinaryCredit(String reference,String service,String customer,long total,long paid){
+        return new ReceiptDocument(Kind.CREDIT,reference,service,customer,total,paid,paid,0,false);
     }
     /** Reprints show the original payment snapshot, not later collections or refunds. */
     List<String> lines(boolean copy){
         List<String> rows=new ArrayList<>();
-        rows.add("PRINTSHOP POS");rows.add(TRAINING);rows.add(NOTICE);
+        rows.add("PRINTSHOP POS");rows.add(training?TRAINING:"ORDINARY LOCAL SALE");rows.add(NOTICE);
         rows.add(copy?"REPRINT - ORIGINAL RECORD":"RECORDED RECEIPT");
         rows.add("Reference: "+reference);rows.add("Service: "+service);
         rows.add("Customer: "+(customer.isEmpty()?"Walk-in / unassigned":customer));
@@ -66,7 +74,7 @@ final class ReceiptDocument {
         if(kind==Kind.CASH){rows.add("Tendered: "+QuoteMath.display(tender));rows.add("Change: "+QuoteMath.display(change));}
         else rows.add("Original outstanding: "+QuoteMath.display(originalDebt));
         rows.add("Later collections or compensation not included.");
-        rows.add("Not proof of real payment.");
+        if(training)rows.add("Not proof of real payment.");
         return Collections.unmodifiableList(rows);
     }
     /** Deterministic pagination using caller-selected measured line count; renderer must measure and wrap text. */
