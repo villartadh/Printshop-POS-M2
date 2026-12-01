@@ -346,9 +346,22 @@ public final class NativeQuoteSmoke extends Instrumentation {
         }
     }
 
+    private static View findTextPrefix(View view,String prefix){
+        if(view instanceof android.widget.TextView&&((android.widget.TextView)view).getText().toString().startsWith(prefix))return view;
+        if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++){View x=findTextPrefix(group.getChildAt(i),prefix);if(x!=null)return x;}}
+        return null;
+    }
     private void verifyOrdinaryCashierEntry(Activity main){
         Activity screen=null;ActivityMonitor monitor=addMonitor(OrdinaryCashierActivity.class.getName(),null,false);
         try{
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                char[] proof="Synthetic-UI-Owner-01".toCharArray();
+                try{
+                    String owner=store.signInOrdinaryOwner("synthetic-ui-owner",proof);
+                    store.createAuthorizedOrdinaryCatalog(owner,CatalogEntry.Kind.SERVICE,"00 Synthetic cash service","page","2.50");
+                    store.signOutOrdinaryOwner(owner);
+                }finally{java.util.Arrays.fill(proof,(char)0);}
+            }
             trainingSelect(main,"Local cashier");
             screen=waitForMonitorWithTimeout(monitor,10000);require(screen!=null,"Ordinary cashier not launched");
             final Activity shown=screen;
@@ -361,7 +374,29 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 ((android.widget.CheckBox)findText(root,"I confirm the opening cash.")).performClick();
             });
             trainingSelect(shown,"Open shift");awaitText(shown,"Expected cash: PHP 12.34","Shift opening failed",30000);
-            ownerInput(shown,"Counted cash (PHP)","12.34");
+            trainingSelect(shown,"Cash checkout");awaitText(shown,"Select a service","Cashier service list missing");
+            trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Service selection missing");
+            ownerInput(shown,"Cash received (PHP)","5.00");
+            trainingSelect(shown,"Review cash checkout");awaitText(shown,"Change: PHP 2.50","Checkout change incorrect");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                require(!findText(root,"Save pending checkout").isEnabled(),"Pending save enabled without consent");
+                ((android.widget.CheckBox)findText(root,"I confirm the reviewed checkout.")).performClick();
+            });
+            trainingSelect(shown,"Save pending checkout");awaitText(shown,"Checkout: PENDING","Pending checkout not saved");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 12.34","Pending checkout changed cash");
+            trainingSelect(shown,"Recover pending checkout");awaitText(shown,"Resolve saved pending checkout","Pending recovery absent");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                View pending=findTextPrefix(root,"00 Synthetic cash service · PHP 2.50 · ");
+                require(pending!=null&&pending.performClick(),"Pending checkout selection failed");
+            });
+            awaitText(shown,"Checkout: PENDING","Pending record not recovered");
+            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm receipt of cash and authorize the recorded sale.")).performClick());
+            trainingSelect(shown,"Record cash sale");awaitText(shown,"Checkout: APPLIED","Ordinary cash sale not recorded",30000);
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 14.84","Ordinary sale cash mismatch");
+            ownerInput(shown,"Counted cash (PHP)","14.84");
+
             runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the counted cash and reviewed expected balance.")).performClick());
             trainingSelect(shown,"Close shift");awaitText(shown,"Shift closed.","Shift close failed",30000);
             trainingSelect(shown,"Sign out cashier");awaitText(shown,"Signed out.","Cashier logout failed");

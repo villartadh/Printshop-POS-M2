@@ -36,7 +36,7 @@ public final class OrdinaryCashierActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         int p=Math.round(20*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);scroll.addView(root);setContentView(scroll);
-        label("Local cashier",24);label("Ordinary local database · shift controls · no sales screen yet",14);status=label(message,16);
+        label("Local cashier",24);label("Ordinary local database · shift and cash checkout · non-tax records",14);status=label(message,16);
     }
     private void showLogin(String notice){
         generation++;surface(notice.isEmpty()?"Sign in to your local cashier account.":notice);
@@ -74,6 +74,8 @@ public final class OrdinaryCashierActivity extends Activity {
             });
         }else{
             label("Open shift",20);label("Expected cash: "+money(expected),18);
+            button("Cash checkout",()->loadServices(shift.id,0));
+            button("Recover pending checkout",()->loadPending(shift.id));
             amount=field("Counted cash (PHP)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,18);
             confirm("I confirm the counted cash and reviewed expected balance.","Close shift",()->{
                 long value;try{value=ShiftMath.money(QuoteMath.parseCentavos(amount.getText().toString()));}
@@ -83,6 +85,137 @@ public final class OrdinaryCashierActivity extends Activity {
         }
         button("Reload shift",this::reload);
         button("Sign out cashier",()->{worker.execute(this::revoke);showLogin("Signed out.");});
+        button("Close",this::finish);
+    }
+    private void loadServices(String shift,int offset){
+        int ticket=++generation;surface("Loading active services…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                java.util.List<CheckoutJournal.Record> pending=store.pendingAuthorizedOrdinaryCheckouts(token,shift,50);
+                if(!pending.isEmpty()){post(ticket,()->showPending(shift,pending));return;}
+                CatalogStore.CatalogPage page=store.authorizedOrdinaryCheckoutServices(token,offset);
+                post(ticket,()->{
+                    surface("Select a service");
+                    for(CatalogEntry e:page.entries)button(e.name,()->selectService(shift,e));
+                    if(offset>0)button("Previous services",()->loadServices(shift,Math.max(0,offset-TrainingForms.PAGE_SIZE)));
+                    if(page.more)button("Next services",()->loadServices(shift,offset+TrainingForms.PAGE_SIZE));
+                    button("Back to shift",this::reload);
+                });
+            }catch(RuntimeException ex){post(ticket,()->checkoutError(shift,null));}
+        });
+    }
+    private void selectService(String shift,CatalogEntry item){
+        int ticket=++generation;surface("Checking service…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.CheckoutSelection selection=store.authorizedOrdinaryCheckoutSelection(token,item.id,item.revision);
+                post(ticket,()->showSaleForm(shift,selection));
+            }catch(RuntimeException ex){post(ticket,()->checkoutError(shift,null));}
+        });
+    }
+    private EditText number(String hint,String value,boolean decimal){
+        EditText x=field(hint,InputType.TYPE_CLASS_NUMBER|(decimal?InputType.TYPE_NUMBER_FLAG_DECIMAL:0),18);x.setText(value);return x;
+    }
+    private void showSaleForm(String shift,CatalogStore.CheckoutSelection selected){
+        surface("Review service: "+selected.service.name);
+        label(PricingProfile.label(selected.profile.method)+" · "+money(selected.service.centavos),16);
+        boolean document=selected.profile.pagesAndCopies;
+        PricingMath.Method method=selected.profile.method;
+        boolean measured=method==PricingMath.Method.PER_SQFT||method==PricingMath.Method.PER_LINEAR_FT||method==PricingMath.Method.PER_METER;
+        EditText count=document?null:number("Quantity","1",false);
+        EditText pages=document?number("Pages per copy","1",false):null,copies=document?number("Copies","1",false):null;
+        EditText width=measured?number("Width / length","",true):null,height=method==PricingMath.Method.PER_SQFT?number("Height","",true):null;
+        Spinner unit=measured?new Spinner(this):null;
+        if(unit!=null){unit.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,PricingMath.DimensionUnit.values()));root.addView(unit);}
+        Spinner basis=selected.hasMaterials&&selected.profile.needsAdvancedQuote()?new Spinner(this):null;
+        if(basis!=null){label("Material usage basis",16);basis.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new CheckoutPlan.UsageBasis[]{CheckoutPlan.UsageBasis.BILLABLE_UNIT,CheckoutPlan.UsageBasis.PRODUCED_ITEM}));root.addView(basis);}
+        amount=number("Cash received (PHP)","",true);
+        button("Review cash checkout",()->{
+            final CheckoutPlan.Inputs input;
+            try{
+                input=new CheckoutPlan.Inputs(count==null?1:Integer.parseInt(count.getText().toString()),pages==null?1:Integer.parseInt(pages.getText().toString()),copies==null?1:Integer.parseInt(copies.getText().toString()),
+                    width==null?null:width.getText().toString(),height==null?null:height.getText().toString(),unit==null?null:(PricingMath.DimensionUnit)unit.getSelectedItem(),
+                    !selected.hasMaterials?CheckoutPlan.UsageBasis.NONE:basis==null?CheckoutPlan.UsageBasis.BILLABLE_UNIT:(CheckoutPlan.UsageBasis)basis.getSelectedItem(),QuoteMath.parseCentavos(amount.getText().toString()));
+            }catch(RuntimeException ex){status.setText("Check quantity, dimensions and cash received.");return;}
+            int ticket=++generation;String id=java.util.UUID.randomUUID().toString();surface("Calculating authoritative checkout…");
+            worker.execute(()->{
+                if(!current(ticket))return;
+                try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                    CheckoutPlan.Proposal p=store.prepareAuthorizedOrdinaryCheckout(token,shift,id,selected,input);
+                    post(ticket,()->showReview(shift,p));
+                }catch(RuntimeException ex){post(ticket,()->{showSaleForm(shift,selected);status.setText("Checkout refused. Check tender, pricing and stock.");});}
+            });
+        });
+        button("Back to services",()->loadServices(shift,0));
+    }
+    private void showReview(String shift,CheckoutPlan.Proposal p){
+        surface("Review cash checkout");label(p.serviceName,20);label("Total: "+money(p.totalCentavos),18);label("Cash received: "+money(p.receivedCentavos),18);label("Change: "+money(p.changeCentavos),18);
+        for(CheckoutPlan.Consumption m:p.materials)label(m.name+" · stock deduction "+java.math.BigDecimal.valueOf(m.quantityMilli,3).toPlainString()+" "+m.unit,14);
+        confirm("I confirm the reviewed checkout.","Save pending checkout",()->{
+            int ticket=++generation;surface("Saving pending checkout…");
+            worker.execute(()->{
+                if(!current(ticket))return;
+                try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                    CheckoutJournal.Record record=store.stageAuthorizedOrdinaryCheckout(token,shift,p);
+                    post(ticket,()->showRecord(shift,record));
+                }catch(RuntimeException ex){post(ticket,()->checkoutError(shift,p.requestId));}
+            });
+        });
+        button("Cancel review",()->loadServices(shift,0));
+    }
+    private void loadPending(String shift){
+        int ticket=++generation;surface("Checking saved pending transactions…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                java.util.List<CheckoutJournal.Record> records=store.pendingAuthorizedOrdinaryCheckouts(token,shift,50);
+                post(ticket,()->showPending(shift,records));
+            }catch(RuntimeException ex){post(ticket,()->checkoutError(shift,null));}
+        });
+    }
+    private void showPending(String shift,java.util.List<CheckoutJournal.Record> records){
+        surface(records.isEmpty()?"No pending checkout.":"Resolve saved pending checkout");
+        for(CheckoutJournal.Record r:records)button(r.serviceName+" · "+money(r.total)+" · "+r.id,()->showRecord(shift,r));
+        button("Back to shift",this::reload);
+    }
+    private void showRecord(String shift,CheckoutJournal.Record r){
+        surface("Checkout: "+r.state);label(r.serviceName,20);label("Transaction: "+r.id,14);
+        label("Total: "+money(r.total),18);label("Cash received: "+money(r.received),18);label("Change: "+money(r.change),18);
+        if("PENDING".equals(r.state)){
+            confirm("I confirm receipt of cash and authorize the recorded sale.","Record cash sale",()->resolveSale(shift,r,true,null));
+            EditText reason=field("Cancellation reason",InputType.TYPE_CLASS_TEXT,160);
+            button("Cancel pending checkout",()->{
+                String note;try{note=StockMath.reason(reason.getText().toString());}catch(RuntimeException ex){status.setText("Enter a cancellation reason.");return;}
+                resolveSale(shift,r,false,note);
+            });
+        }else if("APPLIED".equals(r.state))label("Recorded local sale · NOT A TAX DOCUMENT",16);
+        button("Back to shift",this::reload);
+    }
+    private void resolveSale(String shift,CheckoutJournal.Record r,boolean apply,String reason){
+        int ticket=++generation;surface("Resolving exact saved transaction…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CheckoutJournal.Record result=apply?store.applyAuthorizedOrdinaryCheckout(token,r.id,r.fingerprint):store.cancelAuthorizedOrdinaryCheckout(token,r.id,r.fingerprint,reason);
+                post(ticket,()->showRecord(shift,result));
+            }catch(RuntimeException ex){post(ticket,()->checkoutError(shift,r.id));}
+        });
+    }
+    private void checkoutError(String shift,String request){
+        surface("Checkout outcome unavailable. Review saved transaction before retrying.");
+        if(request!=null)button("Check exact transaction",()->{
+            int ticket=++generation;surface("Checking transaction…");
+            worker.execute(()->{
+                if(!current(ticket))return;
+                try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                    CheckoutJournal.Record record=store.authorizedOrdinaryCheckout(token,request);
+                    post(ticket,()->{if(record==null)checkoutError(shift,null);else showRecord(shift,record);});
+                }catch(RuntimeException ex){post(ticket,()->checkoutError(shift,request));}
+            });
+        });
+        else button("Recover pending checkout",()->loadPending(shift));
         button("Close",this::finish);
     }
     private void confirm(String message,String action,Runnable work){

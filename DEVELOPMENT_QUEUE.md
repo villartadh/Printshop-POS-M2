@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Prepared ordinary cashier checkout screen — 2026-12-01
+Detached successor to d353883fe7acc8ae65b047749f5131ea62a111cd; shift UI gates 46577299050/46577298965 required before publishing. Add active service paging, pricing/recipe input, immutable review, staged confirmation, exact recorded sale, pending recovery/cancellation, cash and change display. No automatic retry or tax/physical print claim. Installed acceptance expands disposable ordinary shift through cash review, explicit consent, saved pending recovery, application and exact cash reconciliation. Hourly retained.
+
 ## Prepared ordinary cashier sign-in and shift UI — 2026-12-01
 Detached successor to c053a71c5f96b56fab16d17b88b198f5632be6b2; parent gates 46571904181/46571904148 must pass. Add isolated non-exported ordinary cashier screen, secure foreground sign-in, consent-bound opening/closing counted cash, reviewed balance fence, explicit reload for ambiguous results, logout/pause revocation. Installed test opens/closes shift on disposable ordinary DB using owner-created cashier. No ordinary sales UI, production or release. Hourly retained.
 
