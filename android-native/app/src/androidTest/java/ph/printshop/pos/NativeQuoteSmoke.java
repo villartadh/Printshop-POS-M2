@@ -352,6 +352,15 @@ public final class NativeQuoteSmoke extends Instrumentation {
         if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++){View x=findTextPrefix(group.getChildAt(i),prefix);if(x!=null)return x;}}
         return null;
     }
+    private void ordinaryJobConfirm(Activity shown,String action,String note){
+        ownerInput(shown,"Production note",note);
+        runOnMainChecked(()->{
+            View root=shown.getWindow().getDecorView();
+            require(!findText(root,action).isEnabled(),"Production change enabled without consent");
+            ((android.widget.CheckBox)findText(root,"I confirm this production change.")).performClick();
+        });
+        trainingSelect(shown,action);
+    }
     private void verifyOrdinaryCashierEntry(Activity main){
         Activity screen=null;ActivityMonitor monitor=addMonitor(OrdinaryCashierActivity.class.getName(),null,false);
         try{
@@ -430,6 +439,18 @@ public final class NativeQuoteSmoke extends Instrumentation {
             trainingSelect(shown,"Recover credit or collection");awaitText(shown,"Credit checkout: PENDING","Credit recovery failed");
             runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the payment and customer balance.")).performClick());
             trainingSelect(shown,"Record credit sale");awaitText(shown,"Credit checkout: APPLIED","Credit apply failed",30000);
+            trainingSelect(shown,"Preview / reprint receipt");awaitText(shown,"ORDINARY LOCAL SALE","Credit receipt unavailable");
+            trainingSelect(shown,"Production job");awaitText(shown,"Create production job","Job creation missing");
+            ordinaryJobConfirm(shown,"Create job","Synthetic job created");
+            awaitText(shown,"Production job: pending","Job not created");
+            for(String stage:new String[]{"in production","quality checking","ready for pickup"}){
+                trainingSelect(shown,"Move to "+stage);awaitText(shown,"Confirm production transition","Job review missing");
+                ordinaryJobConfirm(shown,"Confirm transition","Synthetic "+stage);
+                awaitText(shown,"Production job: "+stage,"Job transition failed");
+            }
+            awaitText(shown,"Release blocked: collect outstanding payment first.","Unpaid release not blocked");
+            runOnMainChecked(()->require(findText(shown.getWindow().getDecorView(),"Move to completed")==null,"Unpaid release available"));
+
             trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 15.84","Credit tender incorrect");
             trainingSelect(shown,"Collect customer balance");awaitText(shown,"Select customer balance","Debtor list missing");
             trainingSelect(shown,"Synthetic UI revised customer · PHP 1.50");awaitText(shown,"Collect balance: Synthetic UI revised customer","Customer debt missing");
@@ -447,8 +468,16 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 require(receipt!=null&&receipt.performClick(),"Credit receipt missing");
             });
             awaitText(shown,"Original outstanding: PHP 1.50","Later settlement altered original receipt");
-            trainingSelect(shown,"Back");awaitText(shown,"Recorded credit receipts","Receipt history not restored");
-            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Reprint changed cash");
+            trainingSelect(shown,"Production job");awaitText(shown,"Production job: ready for pickup","Recorded job missing");
+            awaitText(shown,"Outstanding: PHP 0.00","Job did not use live collection ledger");
+            trainingSelect(shown,"Move to completed");awaitText(shown,"Confirm production transition","Release review missing");
+            ordinaryJobConfirm(shown,"Confirm transition","Synthetic release");
+            awaitText(shown,"Production job: completed","Paid job not released");
+            trainingSelect(shown,"Job event history");awaitText(shown,"#5 · completed","Event history missing");
+            trainingSelect(shown,"Back to job");awaitText(shown,"Production job: completed","Job history lost");
+            trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Job changed cash");
+
+
 
             trainingSelect(shown,"Collect customer balance");awaitText(shown,"No outstanding balances.","Settled customer still owes balance");
             trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 17.34","Collection recovery changed balance");
@@ -2495,6 +2524,13 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     ReceiptDocument receipt=reopened.authorizedOrdinaryReceiptDocument(cashier,saleId,false);
                     require(!receipt.training&&receipt.total==250,"Ordinary receipt snapshot");
                     require(reopened.authorizedOrdinaryReceiptPage(cashier,0).size()==1,"Ordinary receipt history");
+                    String jobEvent=stockId();
+                    require(reopened.appendAuthorizedOrdinaryJob(cashier,saleId,jobEvent,0,ProductionWorkflow.Status.PENDING,"Synthetic job").revision==1,"Ordinary job stage");
+                    require(reopened.appendAuthorizedOrdinaryJob(cashier,saleId,jobEvent,0,ProductionWorkflow.Status.PENDING,"Synthetic job").revision==1,"Job replay changed revision");
+                    rejectStock(()->reopened.appendAuthorizedOrdinaryJob(cashier,saleId,stockId(),0,ProductionWorkflow.Status.PENDING,"Duplicate"));
+                    rejectStock(()->reopened.authorizedFixtureJobs(cashier,0));
+                    require(reopened.authorizedOrdinaryJobs(cashier,0).size()==1&&reopened.authorizedOrdinaryJobHistory(cashier,saleId,0).size()==1,"Ordinary job history");
+
                     rejectStock(()->reopened.authorizedFixtureReceiptDocument(cashier,saleId,false));
                     rejectStock(()->reopened.authorizedOrdinaryReceiptDocument(token,saleId,false));
                     rejectStock(()->reopened.authorizedOrdinaryReceiptDocument(cashier,saleId,true));

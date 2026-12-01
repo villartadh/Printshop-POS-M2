@@ -993,20 +993,30 @@ public final class CatalogStore extends SQLiteOpenHelper {
     QuoteProductionJournal.Job appendAuthorizedFixtureQuoteJob(String token,String quote,String event,long prior,ProductionWorkflow.Status status,String note){
         return fixtureTransaction(db->{long now=System.currentTimeMillis();return QuoteProductionJournal.append(db,CashierJournal.requireSession(db,token,now),quote,event,prior,status,note,now);});
     }
-    ProductionJournal.Job appendAuthorizedFixtureJob(String token,String receipt,String event,long prior,ProductionWorkflow.Status target,String note){
-        return fixtureTransaction(db->{long now=System.currentTimeMillis();return ProductionJournal.append(db,CashierJournal.requireSession(db,token,now),receipt,event,prior,target,note,now);});
+    ProductionJournal.Job appendAuthorizedFixtureJob(String token,String receipt,String event,long prior,ProductionWorkflow.Status target,String note){return appendAuthorizedScopedJob(true,token,receipt,event,prior,target,note);}
+    ProductionJournal.Job appendAuthorizedOrdinaryJob(String token,String receipt,String event,long prior,ProductionWorkflow.Status target,String note){return appendAuthorizedScopedJob(false,token,receipt,event,prior,target,note);}
+    private ProductionJournal.Job appendAuthorizedScopedJob(boolean fixture,String token,String receipt,String event,long prior,ProductionWorkflow.Status target,String note){
+        return creditScope(fixture,db->{long now=System.currentTimeMillis();return ProductionJournal.append(db,CashierJournal.requireSession(db,token,now),receipt,event,prior,target,note,now);});
     }
-    List<ProductionJournal.Job> authorizedFixtureJobs(String token,int offset){
-        return fixtureTransaction(db->ProductionJournal.page(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),offset));
+    List<ProductionJournal.Job> authorizedFixtureJobs(String token,int offset){return authorizedScopedJobs(true,token,offset);}
+    List<ProductionJournal.Job> authorizedOrdinaryJobs(String token,int offset){return authorizedScopedJobs(false,token,offset);}
+    private List<ProductionJournal.Job> authorizedScopedJobs(boolean fixture,String token,int offset){
+        return creditScope(fixture,db->ProductionJournal.page(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),offset));
     }
-    ProductionJournal.Job findAuthorizedFixtureJob(String token,String receipt){
-        return fixtureTransaction(db->{StockMath.validateRequestId(receipt);return ProductionJournal.read(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),receipt);});
+    ProductionJournal.Job findAuthorizedFixtureJob(String token,String receipt){return findAuthorizedScopedJob(true,token,receipt);}
+    ProductionJournal.Job findAuthorizedOrdinaryJob(String token,String receipt){return findAuthorizedScopedJob(false,token,receipt);}
+    private ProductionJournal.Job findAuthorizedScopedJob(boolean fixture,String token,String receipt){
+        return creditScope(fixture,db->{StockMath.validateRequestId(receipt);return ProductionJournal.read(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),receipt);});
     }
-    List<ProductionJournal.Event> authorizedFixtureJobHistory(String token,String receipt,int offset){
-        return fixtureTransaction(db->ProductionJournal.history(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),receipt,offset));
+    List<ProductionJournal.Event> authorizedFixtureJobHistory(String token,String receipt,int offset){return authorizedScopedJobHistory(true,token,receipt,offset);}
+    List<ProductionJournal.Event> authorizedOrdinaryJobHistory(String token,String receipt,int offset){return authorizedScopedJobHistory(false,token,receipt,offset);}
+    private List<ProductionJournal.Event> authorizedScopedJobHistory(boolean fixture,String token,String receipt,int offset){
+        return creditScope(fixture,db->ProductionJournal.history(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),receipt,offset));
     }
-    ProductionJournal.Job authorizedFixtureJob(String token,String receipt){
-        return fixtureTransaction(db->{StockMath.validateRequestId(receipt);ProductionJournal.Job job=ProductionJournal.read(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),receipt);
+    ProductionJournal.Job authorizedFixtureJob(String token,String receipt){return authorizedScopedJob(true,token,receipt);}
+    ProductionJournal.Job authorizedOrdinaryJob(String token,String receipt){return authorizedScopedJob(false,token,receipt);}
+    private ProductionJournal.Job authorizedScopedJob(boolean fixture,String token,String receipt){
+        return creditScope(fixture,db->{StockMath.validateRequestId(receipt);ProductionJournal.Job job=ProductionJournal.read(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),receipt);
             if(job==null)throw new IllegalStateException("Job unavailable");return job;});
     }
     QuotationJournal.Page authorizedFixtureQuotationHistory(String token,int offset){

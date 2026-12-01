@@ -86,6 +86,7 @@ public final class OrdinaryCashierActivity extends Activity {
                 mutate(store->store.closeOrdinaryShift(token,shift.id,value,expected),"Shift closed.");
             });
         }
+        button("Production jobs",()->jobList(0));
         button("Recorded cash receipts",()->receiptHistory(false,0));
         button("Recorded credit receipts",()->receiptHistory(true,0));
         button("Reload shift",this::reload);
@@ -149,7 +150,78 @@ public final class OrdinaryCashierActivity extends Activity {
                     button("Back to shift",this::reload);
                 });
             });
+            button("Production job",()->jobOpen(id));
             button("Back",back);
+        });
+    }
+    private static String jobLabel(ProductionWorkflow.Status status){
+        return status.name().replace('_',' ').toLowerCase(java.util.Locale.ROOT);
+    }
+    private void jobList(int offset){
+        receiptRead(store->store.authorizedOrdinaryJobs(token,offset),rows->{
+            surface("Production jobs");
+            if(rows.isEmpty())label("No jobs. Open a recorded receipt to create one.",16);
+            for(int i=0;i<Math.min(8,rows.size());i++){ProductionJournal.Job j=rows.get(i);
+                button(j.service+" · "+jobLabel(j.status)+" · "+j.receipt,()->jobOpen(j.receipt));}
+            if(offset>0)button("Previous jobs",()->jobList(offset-8));
+            if(rows.size()>8)button("Next jobs",()->jobList(offset+8));
+            button("Back to shift",this::reload);
+        });
+    }
+    private void jobOpen(String id){
+        receiptRead(store->store.findAuthorizedOrdinaryJob(token,id),job->{
+            if(job!=null){jobDetail(job);return;}
+            surface("Create production job");label("Receipt: "+id,16);
+            jobConfirm(id,0,ProductionWorkflow.Status.PENDING);
+            button("Back to shift",this::reload);
+        });
+    }
+    private void jobDetail(ProductionJournal.Job job){
+        surface("Production job: "+jobLabel(job.status));label(job.service,20);
+        label("Receipt: "+job.receipt,14);label("Revision: "+job.revision,14);
+        label("Total: "+money(job.financial.total),16);label("Outstanding: "+money(job.financial.balance),16);
+        label("Payment: "+job.financial.payment,16);label("Last note: "+job.note,16);
+        if(job.pendingCompensation)label("Resolve pending compensation first.",16);
+        else if(job.financial.reversed())label("Receipt reversed. Production progression blocked.",16);
+        else{
+            if(job.status==ProductionWorkflow.Status.READY_FOR_PICKUP&&job.financial.balance>0)label("Release blocked: collect outstanding payment first.",16);
+            for(ProductionWorkflow.Status next:ProductionWorkflow.allowed(job.status,job.financial))
+                button("Move to "+jobLabel(next),()->{
+                    surface("Confirm production transition");label(jobLabel(job.status)+" → "+jobLabel(next),18);
+                    label("Outstanding: "+money(job.financial.balance),16);
+                    jobConfirm(job.receipt,job.revision,next);button("Back to job",()->jobOpen(job.receipt));
+                });
+        }
+        button("Job event history",()->jobHistory(job.receipt,0));
+        button("Reload job",()->jobOpen(job.receipt));
+        button("Production jobs",()->jobList(0));button("Back to shift",this::reload);
+    }
+    private void jobConfirm(String id,long prior,ProductionWorkflow.Status next){
+        EditText note=field("Production note",InputType.TYPE_CLASS_TEXT,160);
+        String event=java.util.UUID.randomUUID().toString();
+        confirm("I confirm this production change.",prior==0?"Create job":"Confirm transition",()->{
+            String raw=note.getText().toString();
+            try{CustomerJournal.text(raw,160,true);}catch(RuntimeException ex){status.setText("Enter a production note.");return;}
+            int ticket=++generation;surface("Saving production change…");
+            worker.execute(()->{
+                if(!current(ticket))return;
+                try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                    ProductionJournal.Job result=store.appendAuthorizedOrdinaryJob(token,id,event,prior,next,raw);
+                    post(ticket,()->jobDetail(result));
+                }catch(RuntimeException ex){post(ticket,()->{surface("Production change not confirmed. Reload the recorded job before retrying.");
+                    button("Reload exact job",()->jobOpen(id));button("Back to shift",this::reload);});}
+            });
+        });
+    }
+    private void jobHistory(String id,int offset){
+        receiptRead(store->store.authorizedOrdinaryJobHistory(token,id,offset),rows->{
+            surface("Job event history");
+            for(int i=0;i<Math.min(8,rows.size());i++){ProductionJournal.Event e=rows.get(i);
+                label("#"+e.revision+" · "+jobLabel(ProductionWorkflow.Status.valueOf(e.status)),18);
+                label(e.actor+" · Account revision "+e.actorRevision+" · "+new java.util.Date(e.created),14);label(e.note,16);}
+            if(offset>0)button("Previous events",()->jobHistory(id,offset-8));
+            if(rows.size()>8)button("Next events",()->jobHistory(id,offset+8));
+            button("Back to job",()->jobOpen(id));
         });
     }
     private void loadServices(String shift,int offset){loadServices(shift,offset,null);}
