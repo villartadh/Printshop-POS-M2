@@ -689,7 +689,9 @@ public final class CatalogStore extends SQLiteOpenHelper {
                 DrawerJournal.requireNoPending(db,shift.id);
                 ShiftMath.addPayment(CashierJournal.expected(db,shift),r.total);
             }
-            CheckoutJournal.Record applied=applyCheckout(db,id,fingerprint,"Ordinary checkout ");
+            // The immutable stock-link trigger requires the historical checkout reason prefix.
+            // Ordinary provenance is established by the authenticated operator/shift link, not the reason label.
+            CheckoutJournal.Record applied=applyCheckout(db,id,fingerprint);
             if("PENDING".equals(r.state))ProductionPolicy.onNewSale(db,p,applied.serviceId,applied.id,System.currentTimeMillis());
             return applied;
         });
@@ -1534,9 +1536,7 @@ public final class CatalogStore extends SQLiteOpenHelper {
         if(result==null)throw new IllegalStateException("Staged checkout unavailable");return result;
     }
     private static CheckoutJournal.Record applyCheckout(SQLiteDatabase db,String id,String fingerprint){
-        return applyCheckout(db,id,fingerprint,"Preview checkout ");
-    }
-    private static CheckoutJournal.Record applyCheckout(SQLiteDatabase db,String id,String fingerprint,String auditPrefix){
+        // Preserve the exact persisted reason required by checkout_link_insert across schema versions.
         StockMath.validateRequestId(id);
         CheckoutJournal.Record r=CheckoutJournal.read(db,id);
         if(r==null)throw new IllegalStateException("Unknown checkout request");
@@ -1548,7 +1548,7 @@ public final class CatalogStore extends SQLiteOpenHelper {
         for(CheckoutPlan.Consumption m:current.materials){
             String movementId=java.util.UUID.randomUUID().toString();
             if(readRequest(db,"request_id=?",movementId)!=null)throw new IllegalStateException("Stock operation ID collision");
-            StockMath.Balance result=appendMovement(db,movementId,m.materialId,m.catalogRevision,m.stockRevision,-m.quantityMilli,auditPrefix+id);
+            StockMath.Balance result=appendMovement(db,movementId,m.materialId,m.catalogRevision,m.stockRevision,-m.quantityMilli,"Preview checkout "+id);
             if(result.quantity!=m.afterMilli||result.revision!=m.stockRevision+1)throw new IllegalStateException("Stock result differs from confirmed snapshot");
             CheckoutJournal.link(db,id,m.materialId,movementId);
         }

@@ -2294,6 +2294,11 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require("APPLIED".equals(reopened.applyAuthorizedOrdinaryCheckout(cashier,saleId,sale.fingerprint()).state),"Ordinary sale replay");
                     require(reopened.authorizedOrdinaryCheckout(cashier,saleId).total==250,"Ordinary receipt total");
                     require(reopened.stockBalance(salePaper.id).quantity==2000&&reopened.expectedOrdinaryCash(cashier,saleShift)==1250,"Ordinary sale stock or cash incorrect");
+                    try(android.database.Cursor proof=reopened.getReadableDatabase().rawQuery(
+                        "SELECT s.reason,l.shift_id,l.operator_id FROM checkout_stock_links k JOIN stock_movements s ON s.request_id=k.movement_id JOIN cashier_shift_checkouts l ON l.request_id=k.request_id WHERE k.request_id=?",
+                        new String[]{saleId})){
+                        require(proof.moveToFirst()&&("Preview checkout "+saleId).equals(proof.getString(0))&&saleShift.equals(proof.getString(1))&&reopened.ordinaryOperator(cashier).id.equals(proof.getString(2))&&!proof.moveToNext(),"Ordinary stock audit provenance or duplicate link");
+                    }
                     CheckoutPlan.Proposal cancelSale=reopened.prepareAuthorizedOrdinaryCheckout(cashier,saleShift,stockId(),selected,saleInput);
                     reopened.stageAuthorizedOrdinaryCheckout(cashier,saleShift,cancelSale);
                     require("CANCELLED".equals(reopened.cancelAuthorizedOrdinaryCheckout(cashier,cancelSale.requestId,cancelSale.fingerprint(),"Synthetic cancellation").state),"Ordinary cancellation");

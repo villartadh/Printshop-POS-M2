@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Ordinary checkout stock-link integrity repair — 2026-12-01
+Exact fd4e728cce14ed03db27dbcff056a0a131e8ba61 software 46561991469 Windows/Linux passed; Android 46561991472 job 142351507352 installed smoke failed with SQLiteConstraintException Invalid checkout stock link at NativeQuoteSmoke:2293. Root cause: newly chosen Ordinary checkout reason contradicts existing immutable checkout_link_insert exact Preview checkout prefix. Restore shared original reason contract, preserve ordinary provenance through authenticated operator/shift linkage, assert exact reason and unique linked operator/shift after sale. No schema migration, trigger weakening or historical audit rewriting. Fresh full gates required; prepared owner provisioning 4b94cac must be rebased onto verified repair (not stacked on failed parent). Hourly sole writer retained.
+
 ## Prepared ordinary cash checkout — 2026-12-01
 Detached successor to 6b2a67718645daceab2b47b39e2405b61ed20cec only; do not publish before exact parent Android retry succeeds. Ordinary-only authenticated service selection, review, shift-linked stage/recovery/apply/cancel; reuse transactional journals and preserve fixture gates. Explicit ordinary audit provenance, synthetic stock/cash/replay/denial/cancel tests; no UI, credit or production promotion. Parent software 46555370933 passed; Android 46555370912 initial infrastructure failure Maven HTTP 429 before compilation, bounded retry requested. Fresh successor acceptance required.
 
