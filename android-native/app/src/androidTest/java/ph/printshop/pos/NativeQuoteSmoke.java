@@ -487,11 +487,13 @@ public final class NativeQuoteSmoke extends Instrumentation {
         // successful replacement is distinguishable from a no-op.
         String laterId=java.util.UUID.randomUUID().toString();
         int recoveryCount;
+        java.util.Set<String> priorRecoveryNames=new java.util.HashSet<>();
         try(CatalogStore store=new CatalogStore(getTargetContext())){
             String proof=store.signInOrdinaryOwner("synthetic-ui-owner","Synthetic-UI-Owner-01".toCharArray());
             try{
                 store.createAuthorizedOrdinaryCatalog(proof,laterId,CatalogEntry.Kind.SERVICE,"Synthetic post-backup record","page","1.00");
                 recoveryCount=store.listOrdinaryBackups(proof).size();
+                for(RecoveryArchive.Entry entry:store.listOrdinaryBackups(proof))priorRecoveryNames.add(entry.name);
             }finally{store.signOutOrdinaryOwner(proof);}
         }
         android.content.IntentFilter reviewFilter=new android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
@@ -543,6 +545,57 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 require(check instanceof android.widget.CheckBox&&!((android.widget.CheckBox)check).isChecked(),"Restore consent carried across review");
                 check.performClick();
             });
+            // A provider may change bytes after review. The exact reviewed digest
+            // must reject this even before creating a recovery archive.
+            byte[] originalCiphertext;
+            try{
+                originalCiphertext=java.nio.file.Files.readAllBytes(exported.toPath());
+                byte[] changed=originalCiphertext.clone();changed[changed.length-1]^=1;
+                java.nio.file.Files.write(exported.toPath(),changed);
+                java.util.Arrays.fill(changed,(byte)0);
+            }catch(java.io.IOException ex){throw new AssertionError(ex);}
+            try{
+                trainingSelect(screen,"Restore reviewed database");
+                awaitText(screen,"Restore not confirmed. Reopen the app to verify current database state.","Changed file not refused",120000);
+                awaitOrdinaryLogout();
+                try(CatalogStore store=new CatalogStore(getTargetContext())){
+                    require(store.get(laterId).id.equals(laterId),"Changed source modified live catalog");
+                    String proof=store.signInOrdinaryOwner("synthetic-ui-owner","Synthetic-UI-Owner-01".toCharArray());
+                    try{require(store.listOrdinaryBackups(proof).size()==recoveryCount,"Changed source created recovery archive");}
+                    finally{store.signOutOrdinaryOwner(proof);}
+                }
+            }finally{
+                try{java.nio.file.Files.write(exported.toPath(),originalCiphertext);}
+                catch(java.io.IOException ex){throw new AssertionError(ex);}
+                finally{java.util.Arrays.fill(originalCiphertext,(byte)0);}
+            }
+            trainingSelect(screen,"Return to sign-in");
+            awaitText(screen,"Sign in as the local owner.","Changed source did not lock session",30000);
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Owner signed in.","Sign-in after changed source failed",30000);
+            trainingSelect(screen,"Local backups");
+            awaitText(screen,"Encrypted local backups","Backup list unavailable after refusal");
+            trainingSelect(screen,"Inspect external backup");
+            awaitText(screen,"Sign in as the local owner.","Third restore sign-in missing",30000);
+            awaitOrdinaryLogout();
+            ownerInput(screen,"Owner username","synthetic-ui-owner");ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            trainingSelect(screen,"Sign in");
+            awaitText(screen,"Inspect selected encrypted backup","Third review form missing",30000);
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            trainingSelect(screen,"Inspect selected backup");
+            awaitText(screen,"Restore readiness: preliminary checks passed.","Third readiness missing",60000);
+            trainingSelect(screen,"Prepare reviewed restore");
+            awaitText(screen,"Confirm reviewed database restoration","Third confirmation missing");
+            ownerInput(screen,"Owner password","Synthetic-UI-Owner-01");
+            ownerInput(screen,"Backup passphrase","Synthetic-External-Backup-01");
+            ownerInput(screen,"Recovery passphrase","Synthetic-Restore-Recovery-03");
+            ownerInput(screen,"Confirm recovery passphrase","Synthetic-Restore-Recovery-03");
+            runOnMainChecked(()->{
+                View check=findText(screen.getWindow().getDecorView(),"I confirm replacement of the current local database.");
+                require(check instanceof android.widget.CheckBox&&!((android.widget.CheckBox)check).isChecked(),"Consent reused after refusal");
+                check.performClick();
+            });
             trainingSelect(screen,"Restore reviewed database");
             awaitText(screen,"Database restored. Encrypted recovery retained. Sign in again.","Operator restore failed",120000);
             awaitOrdinaryLogout();
@@ -560,8 +613,33 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 }
                 require(!later&&original,"Restored database did not match reviewed backup");
                 String proof=store.signInOrdinaryOwner("synthetic-ui-owner","Synthetic-UI-Owner-01".toCharArray());
-                try{require(store.listOrdinaryBackups(proof).size()==recoveryCount+1,"Pre-restore recovery not retained exactly once");}
-                finally{store.signOutOrdinaryOwner(proof);}
+                try{
+                    java.util.List<RecoveryArchive.Entry> retained=store.listOrdinaryBackups(proof);
+                    require(retained.size()==recoveryCount+1,"Pre-restore recovery not retained exactly once");
+                    String newName=null;
+                    for(RecoveryArchive.Entry entry:retained)if(!priorRecoveryNames.contains(entry.name)){
+                        require(newName==null,"Multiple new recovery archives");newName=entry.name;
+                    }
+                    require(newName!=null,"Recovery archive identity missing");
+                    store.reviewRetainedOrdinaryBackup(proof,newName,"Synthetic-Restore-Recovery-03".toCharArray());
+                    byte[] encrypted=null;
+                    java.io.File isolated=null;
+                    try{
+                        encrypted=RecoveryArchive.read(RecoveryArchive.ordinaryDirectory(getTargetContext().getFilesDir().toPath(),NativeRestoreCoordinator.ordinaryPath(getTargetContext(),"preview-catalog.db")),newName);
+                        try(BackupEnvelope.Decoded decoded=BackupEnvelope.open(encrypted,CatalogStore.SCHEMA_VERSION,"Synthetic-Restore-Recovery-03".toCharArray())){
+                            isolated=java.io.File.createTempFile("synthetic-recovery-check-", ".db",getTargetContext().getCacheDir());
+                            java.nio.file.Files.write(isolated.toPath(),decoded.snapshot);
+                            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(isolated.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                                android.database.Cursor rows=db.rawQuery("SELECT COUNT(*) FROM catalog WHERE id=?",new String[]{laterId})){
+                                require(rows.moveToFirst()&&rows.getInt(0)==1,"Recovery omitted post-backup record");
+                            }
+                        }
+                    }catch(java.io.IOException ex){throw new AssertionError(ex);}
+                    finally{
+                        if(encrypted!=null)java.util.Arrays.fill(encrypted,(byte)0);
+                        if(isolated!=null)require(isolated.delete(),"Synthetic recovery inspection cleanup failed");
+                    }
+                }finally{store.signOutOrdinaryOwner(proof);}
             }
             trainingSelect(screen,"Local backups");
             awaitText(screen,"Encrypted local backups","Restored backup list unavailable");

@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Ordinary restoration rejection and recovery content acceptance — 2026-12-01
+Exact parent e6cbafce3fa8052a30ae7fd02d6f943b55346f05 passed software 46529905742 and Android 46529905745 including real disposable operator replacement. Expand installed test: mutate external ciphertext after review, require refusal, session revocation, unchanged catalog and unchanged recovery list; restore original synthetic file, reinspect and explicitly confirm again. Verify newly retained archive identity, authenticate/decrypt and inspect isolated synthetic SQLite copy for exact post-backup record; clean test scratch. Fresh gates required before scoped PR #22 integration. No production data or release; hourly USDM v1.2 retained.
+
 ## Installed ordinary restoration execution acceptance — 2026-12-01
 Exact parent b4232a07f890a673e9b6ab1f07f31b832038b1ec passed software 46524130497 and Android 46524130575. Expand disposable installed owner smoke: create post-backup record, withdraw and cancel consent, reimport and reauthenticate, execute explicit reviewed restoration, verify original stock and disappearance of post-backup record, exactly one retained recovery archive, no unresolved artifacts, revoked session and fresh owner login. No live data; fresh hosted gates required. Changed-file rejection and recovery archive contents still need direct operator assertions. USDM v1.2 hourly retained; no merge or production promotion.
 
