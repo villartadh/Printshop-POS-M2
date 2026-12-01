@@ -138,9 +138,40 @@ public final class OrdinaryOwnerActivity extends Activity {
         surface();status.setText("Owner signed in.");
         button("Manage services",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,0,""));
         button("Manage materials",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,0,""));
+        button("Add cashier account",this::showCashierSetup);
         button("Local backups",()->loadBackups(0,""));
         button("Sign out",()->{surface();status.setText("Signing out…");worker.execute(this::revoke);loadState();});
         button("Close",this::finish);
+    }
+    private void showCashierSetup(){
+        surface();status.setText("Create a local cashier account");
+        text("Cashiers can operate their own shifts. Owner management remains restricted.",16);
+        username=field("Cashier username",false);
+        password=field("Cashier password",true);repeat=field("Confirm cashier password",true);
+        consent=new CheckBox(this);consent.setText("I authorize creation of this cashier account.");consent.setSaveEnabled(false);root.addView(consent);
+        action=button("Create cashier",this::submitCashierSetup);action.setEnabled(false);
+        consent.setOnCheckedChangeListener((v,checked)->action.setEnabled(checked));
+        button("Cancel",()->{clearFields();showSignedIn();});
+    }
+    private void submitCashierSetup(){
+        if(!foreground||action==null||!action.isEnabled()||consent==null||!consent.isChecked())return;
+        String user=username.getText().toString();char[] pass=secret(password),confirmation=secret(repeat);
+        boolean valid=true;
+        try{CashierSecurity.username(user);CashierSecurity.validatePassword(pass);if(!Arrays.equals(pass,confirmation))valid=false;}
+        catch(IllegalArgumentException ex){valid=false;}
+        finally{Arrays.fill(confirmation,(char)0);}
+        if(!valid){Arrays.fill(pass,(char)0);status.setText("Check cashier username, password length and matching confirmations.");return;}
+        int ticket=++generation;clearFields();surface();status.setText("Creating protected cashier account…");
+        worker.execute(()->{
+            try{
+                if(!foreground||ticket!=generation)return;
+                try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                    store.createOrdinaryCashier(token,user,pass);
+                    post(ticket,()->{showSignedIn();status.setText("Cashier account created.");});
+                }
+            }catch(RuntimeException ex){post(ticket,()->{surface();status.setText("Cashier creation could not be confirmed. Check account state before trying again.");button("Owner menu",this::showSignedIn);});}
+            finally{Arrays.fill(pass,(char)0);}
+        });
     }
     private static final int EXPORT_DOCUMENT=8121, REVIEW_DOCUMENT=8122;
     private android.net.Uri selectedDocument;

@@ -1,5 +1,8 @@
 # M2 autonomous development queue
 
+## Prepared owner cashier provisioning UI, rebased — 2026-12-01
+Rebase independently prepared 4b94cac onto checkout audit repair a6eeda3c46602256d437d12cdbeef06537c08918; retain all new stock audit assertions. Parent fresh gates 46565712558/46565712643 required before publishing. Owner-only account creation with explicit consent, matching credentials, secret erasure, worker lifecycle fence, installed test of mismatch refusal and cashier role. No automatic retry or ordinary checkout UI. No production acceptance; hourly retained.
+
 ## Ordinary checkout stock-link integrity repair — 2026-12-01
 Exact fd4e728cce14ed03db27dbcff056a0a131e8ba61 software 46561991469 Windows/Linux passed; Android 46561991472 job 142351507352 installed smoke failed with SQLiteConstraintException Invalid checkout stock link at NativeQuoteSmoke:2293. Root cause: newly chosen Ordinary checkout reason contradicts existing immutable checkout_link_insert exact Preview checkout prefix. Restore shared original reason contract, preserve ordinary provenance through authenticated operator/shift linkage, assert exact reason and unique linked operator/shift after sale. No schema migration, trigger weakening or historical audit rewriting. Fresh full gates required; prepared owner provisioning 4b94cac must be rebased onto verified repair (not stacked on failed parent). Hourly sole writer retained.
 

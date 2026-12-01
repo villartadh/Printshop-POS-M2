@@ -305,6 +305,31 @@ public final class NativeQuoteSmoke extends Instrumentation {
             trainingSelect(shown,"Sign in");
             awaitText(shown,"Owner signed in.","Owner sign-in failed",30000);
             require(ordinaryActiveSessions()==1,"Expected one active owner session");
+            trainingSelect(shown,"Add cashier account");
+            awaitText(shown,"Create a local cashier account","Cashier setup form missing");
+            ownerInput(shown,"Cashier username","synthetic-ui-cashier");
+            ownerInput(shown,"Cashier password","Synthetic-Cashier-UI-01");
+            ownerInput(shown,"Confirm cashier password","Mismatch-Cashier-UI-02");
+            runOnMainChecked(()->{
+                View root=shown.getWindow().getDecorView();
+                require(!findText(root,"Create cashier").isEnabled(),"Cashier creation enabled without consent");
+                ((android.widget.CheckBox)findText(root,"I authorize creation of this cashier account.")).performClick();
+                require(findText(root,"Create cashier").isEnabled(),"Cashier consent missing");
+            });
+            trainingSelect(shown,"Create cashier");
+            awaitText(shown,"Check cashier username, password length and matching confirmations.","Cashier mismatch not refused");
+            ownerInput(shown,"Cashier password","Synthetic-Cashier-UI-01");
+            ownerInput(shown,"Confirm cashier password","Synthetic-Cashier-UI-01");
+            trainingSelect(shown,"Create cashier");
+            awaitText(shown,"Cashier account created.","Cashier setup failed",60000);
+            try(CatalogStore store=new CatalogStore(getTargetContext())){
+                char[] proof="Synthetic-Cashier-UI-01".toCharArray();
+                try{
+                    String cashierSession=store.signInOrdinaryOperator("synthetic-ui-cashier",proof);
+                    require(store.ordinaryOperator(cashierSession).role==CashierSecurity.Role.CASHIER,"UI created incorrect role");
+                    store.signOutOrdinaryOperator(cashierSession);
+                }finally{java.util.Arrays.fill(proof,(char)0);}
+            }
             verifyOrdinaryCatalogUi(shown);
             trainingSelect(shown,"Sign out");
             awaitText(shown,"Sign in as the local owner.","Sign-out did not return to account form",30000);
