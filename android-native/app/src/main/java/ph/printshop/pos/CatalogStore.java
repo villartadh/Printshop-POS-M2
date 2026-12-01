@@ -1354,6 +1354,15 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return RecurringJournal.linked(db,id);
         });
     }
+    List<CustomerJournal.Customer> authorizedOrdinaryCustomers(String token,boolean active,String search,int offset,int limit){
+        return ordinaryOwnerTransaction(db->CustomerJournal.list(db,requireOrdinaryOwner(db,token),active,search,offset,limit));
+    }
+    List<CustomerJournal.Customer> authorizedOrdinaryCustomerHistory(String token,String id,int offset,int limit){
+        return ordinaryOwnerTransaction(db->CustomerJournal.history(db,requireOrdinaryOwner(db,token),id,offset,limit));
+    }
+    CustomerJournal.Customer saveOrdinaryCustomer(String token,String id,long revision,String name,String contact,boolean active){
+        return ordinaryOwnerTransaction(db->CustomerJournal.save(db,requireOrdinaryOwner(db,token),id,revision,name,contact,active,System.currentTimeMillis()));
+    }
     List<CustomerJournal.Customer> authorizedFixtureCustomers(String token,boolean active,String search,int offset,int limit){
         return fixtureTransaction(db->CustomerJournal.list(db,requireFixtureOwner(db,token),active,search,offset,limit));
     }

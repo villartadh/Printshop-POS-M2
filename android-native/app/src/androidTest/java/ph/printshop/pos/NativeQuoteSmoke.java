@@ -332,6 +332,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 }finally{java.util.Arrays.fill(proof,(char)0);}
             }
             verifyOrdinaryCatalogUi(shown);
+            verifyOrdinaryCustomerUi(shown);
             trainingSelect(shown,"Sign out");
             awaitText(shown,"Sign in as the local owner.","Sign-out did not return to account form",30000);
             awaitOrdinaryLogout();
@@ -429,6 +430,29 @@ public final class NativeQuoteSmoke extends Instrumentation {
             android.widget.Spinner found=ownerPricingSpinner(group.getChildAt(i));if(found!=null)return found;
         }}
         return null;
+    }
+    private void verifyOrdinaryCustomerUi(Activity screen){
+        trainingSelect(screen,"Manage customers");awaitText(screen,"Customers · Active","Customer screen unavailable");
+        trainingSelect(screen,"Add customer");
+        trainingSelect(screen,"Save customer");awaitText(screen,"Enter valid customer details.","Empty name accepted");
+        ownerInput(screen,"Customer name","Synthetic UI 100%_ customer");
+        trainingSelect(screen,"Save customer");awaitText(screen,"Customer saved.","Customer create failed");
+        ownerInput(screen,"Customer search","100%_");trainingSelect(screen,"Search customers");
+        awaitText(screen,"Customers · Active","Customer search failed");
+        trainingSelect(screen,"Edit customer Synthetic UI 100%_ customer");
+        ownerInput(screen,"Customer name","Synthetic UI revised customer");
+        trainingSelect(screen,"Save customer");awaitText(screen,"Customer saved.","Customer edit failed");
+        trainingSelect(screen,"Archive customer Synthetic UI revised customer");
+        trainingSelect(screen,"Confirm customer archive");awaitText(screen,"Customer archived.","Customer archive failed");
+        trainingSelect(screen,"Show archived customers");awaitText(screen,"Customers · Archived","Archived customers missing");
+        trainingSelect(screen,"Restore customer Synthetic UI revised customer");
+        trainingSelect(screen,"Confirm customer restore");awaitText(screen,"Customer restored.","Customer restore failed");
+        trainingSelect(screen,"Show active customers");awaitText(screen,"Customers · Active","Restored customer list missing");
+        trainingSelect(screen,"History Synthetic UI revised customer");awaitText(screen,"Customer revision history","Customer history unavailable");
+        awaitText(screen,"Revision 4 · Synthetic UI revised customer · Active","Restoration history missing");
+        awaitText(screen,"Revision 1 · Synthetic UI 100%_ customer · Active","Original customer history missing");
+        trainingSelect(screen,"Back to customers");awaitText(screen,"Customers · Active","Back to customers failed");
+        trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable");
     }
     private void verifyOrdinaryCatalogUi(Activity screen){
         trainingSelect(screen,"Manage services");
@@ -2358,6 +2382,22 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require(reopened.ordinaryOperator(cashier).role==CashierSecurity.Role.CASHIER,"Ordinary cashier role");
                     rejectStock(()->reopened.createOrdinaryCashier(cashier,"denied-cashier",cashierPassword));
                     rejectStock(()->reopened.createAuthorizedOrdinaryCatalog(cashier,CatalogEntry.Kind.SERVICE,"Denied","page","1.00"));
+                    String customerId=stockId();
+                    rejectStock(()->reopened.saveOrdinaryCustomer(cashier,customerId,0,"Denied","",true));
+                    rejectStock(()->reopened.authorizedOrdinaryCustomers(cashier,true,"",0,10));
+                    rejectStock(()->reopened.authorizedOrdinaryCustomerHistory(cashier,customerId,0,10));
+                    rejectStock(()->reopened.saveFixtureCustomer(token,customerId,0,"Fixture denied","",true));
+                    CustomerJournal.Customer customer=reopened.saveOrdinaryCustomer(token,customerId,0,"Synthetic 100%_ customer","",true);
+                    require(customer.revision==1&&customer.active,"Ordinary customer creation");
+                    require(reopened.saveOrdinaryCustomer(token,customerId,0,customer.name,"",true).revision==1,"Ordinary customer replay");
+                    require(reopened.authorizedOrdinaryCustomers(token,true,"100%_",0,10).size()==1,"Ordinary literal customer search");
+                    require(reopened.saveOrdinaryCustomer(token,customerId,1,"Synthetic revised customer","",true).revision==2,"Ordinary customer revision");
+                    rejectStock(()->reopened.saveOrdinaryCustomer(token,customerId,0,"Stale","",true));
+                    require(!reopened.saveOrdinaryCustomer(token,customerId,2,"Synthetic revised customer","",false).active,"Ordinary customer archive");
+                    require(reopened.authorizedOrdinaryCustomers(token,true,"",0,10).isEmpty(),"Archived customer selectable");
+                    require(reopened.authorizedOrdinaryCustomers(token,false,"revised",0,10).size()==1,"Archived customer missing");
+                    require(reopened.saveOrdinaryCustomer(token,customerId,3,"Synthetic revised customer","",true).active,"Ordinary customer restore");
+                    require(reopened.authorizedOrdinaryCustomerHistory(token,customerId,0,10).size()==4,"Ordinary customer history incomplete");
                     String shift=stockId();
                     require(reopened.openOrdinaryShift(cashier,shift,12345).openingCash==12345,"Ordinary opening cash");
                     require(reopened.openOrdinaryShift(cashier,shift,12345).id.equals(shift),"Ordinary shift replay");
@@ -2413,6 +2453,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 }finally{java.util.Arrays.fill(cashierPassword,'\0');}
                 reopened.signOutOrdinaryOwner(token);
                 rejectStock(()->reopened.reviewEncryptedOrdinaryBackup(token,archive,archivePassword));
+                rejectStock(()->reopened.authorizedOrdinaryCustomers(token,true,"",0,10));
                 java.util.Arrays.fill(archive,(byte)0);
                 java.util.Arrays.fill(password,'\0');
                 java.util.Arrays.fill(archivePassword,'\0');
