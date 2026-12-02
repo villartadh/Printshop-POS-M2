@@ -644,14 +644,19 @@ async function main(){
     snapshot(live,target);
     const a=new DatabaseSync(live,{readOnly:true}),b=new DatabaseSync(target,{readOnly:true});
     try{
-      assert.equal(b.prepare('PRAGMA user_version').get().user_version,2);
-      for(const table of ["transaction_request_identities","inventory_mutation_results","applied_mutations","users","sessions","app_settings","categories","services","supply_categories","inventory_items","stock_movements","customers","transactions","order_conversions","print_jobs","expenses","cashier_shifts","transaction_reversals","drawer_movement_requests","balance_collection_requests","balance_collections","audit_logs","inventory_alert_epochs","inventory_alert_reads","monetary_request_cancellations"]){
+      assert.equal(b.prepare('PRAGMA user_version').get().user_version,3);
+      for(const table of ["transaction_request_identities","inventory_mutation_results","applied_mutations","users","sessions","app_settings","categories","services","supply_categories","inventory_items","stock_movements","customers","transactions","order_conversions","print_jobs","expenses","cashier_shifts","transaction_reversals","drawer_movement_requests","balance_collection_requests","balance_collections","audit_logs","inventory_alert_epochs","inventory_alert_reads","monetary_request_cancellations","supplier_orders"]){
         const query='SELECT * FROM '+table+' ORDER BY rowid';
         assert.deepEqual(b.prepare(query).all(),a.prepare(query).all(),table);
       }
-      for(const table of ['transaction_request_identities','balance_collection_requests','drawer_movement_requests','inventory_mutation_results','stock_movements','audit_logs','monetary_request_cancellations'])assert.ok(b.prepare('SELECT COUNT(*) AS n FROM '+table).get().n>0,table);
+      for(const table of ['transaction_request_identities','balance_collection_requests','drawer_movement_requests','inventory_mutation_results','stock_movements','audit_logs','monetary_request_cancellations','supplier_orders'])assert.ok(b.prepare('SELECT COUNT(*) AS n FROM '+table).get().n>0,table);
     }finally{a.close();b.close();}
-    // A marked schema-2 backup missing its cancellation ledger must not be restored.
+    const missingOrders = path.join(sandbox, 'missing-orders.db');
+    fs.copyFileSync(target, missingOrders);
+    const damaged = new DatabaseSync(missingOrders);
+    try { damaged.exec('DROP TABLE supplier_orders'); } finally { damaged.close(); }
+    assert.throws(() => snapshot(missingOrders,path.join(sandbox,'missing-orders-copy.db')), /missing required tables: supplier_orders/);
+    // A versioned backup missing its cancellation ledger must not be restored.
     const broken=path.join(sandbox,'financial-incomplete.db');fs.copyFileSync(target,broken,fs.constants.COPYFILE_EXCL);
     const brokenDb=new DatabaseSync(broken);try{brokenDb.exec('DROP TABLE monetary_request_cancellations');}finally{brokenDb.close();}
     assert.throws(()=>snapshot(broken,path.join(sandbox,'should-not-exist.db')),/missing required tables/);
