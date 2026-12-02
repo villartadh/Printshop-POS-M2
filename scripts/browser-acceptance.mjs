@@ -175,6 +175,28 @@ try {
     const state=await api('/bootstrap');
     assert.equal(state.inventory.find(i=>i.name==='Synthetic Alert Paper').quantityOnHand,100);
   });
+  await check('record a placed supplier order from inventory and reopen its history', async () => {
+    await click('Inventory Management');
+    await click('Supplier directory');
+    const directory = page.getByRole('dialog').filter({has:page.getByLabel('Search supplier directory')});
+    await directory.getByLabel('Search supplier directory').fill('Alert Paper');
+    await directory.getByRole('button', {name:'Review reorder for Synthetic Paper Supplier'}).click();
+    const order = page.getByRole('dialog').filter({has:page.getByLabel('Supplier order reference')});
+    await order.getByLabel('Order quantity Synthetic Alert Paper').fill('12');
+    await order.getByLabel('Supplier order reference').fill('BROWSER-PO-1');
+    const recorded = page.waitForResponse(response => response.url().endsWith('/api/supplier-orders')
+      && response.request().method() === 'POST');
+    await order.getByRole('button', {name:'Record placed order'}).click();
+    assert.equal((await recorded).status(), 201);
+    await directory.getByRole('button', {name:'Close dialog', exact:true}).click();
+    await click('Supplier order history');
+    const history = page.getByRole('dialog').filter({has:page.getByText('Supplier order history', {exact:true})});
+    await history.locator('summary').filter({hasText:'BROWSER-PO-1'}).click();
+    await history.getByText('Synthetic Alert Paper · 12 sheet', {exact:true}).waitFor();
+    await history.getByRole('button', {name:'Close dialog', exact:true}).click();
+    assert.equal((await api('/bootstrap')).inventory.find(item => item.name === 'Synthetic Alert Paper').quantityOnHand, 100);
+    await click('POS Terminal');
+  });
   await check('cart editing, CSS viewports and cash checkout',async()=>{
     await waitText('Synthetic Print');
     await page.getByText('Synthetic Print',{exact:true}).first().click();
