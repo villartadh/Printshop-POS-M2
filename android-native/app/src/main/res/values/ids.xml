@@ -272,6 +272,9 @@
     <item name="desktop_sale_review" type="id"/>
     <item name="desktop_sale_summary" type="id"/>
     <item name="desktop_sale_send" type="id"/>
+    <item name="desktop_sale_resolve" type="id"/>
+    <item name="desktop_sale_cancel_reason" type="id"/>
+    <item name="desktop_sale_cancel_confirm" type="id"/>
     <item name="desktop_quantity" type="id"/>
     <item name="desktop_customer" type="id"/>
 </resources>

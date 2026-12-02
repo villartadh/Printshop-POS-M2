@@ -142,6 +142,22 @@ final class NativeDesktopSyncSmoke {
             awaitSaleText(test,screen,"Desktop sale confirmed");
             main(test,()->require(screen.findViewById(R.id.desktop_sale_send).getVisibility()==android.view.View.GONE,
                 "confirmed sale still offered for retry"));
+            // Only eight sheets remain. A reviewed nine-sheet sale must reject without
+            // touching the ledger, and cancellation must reopen the panel for new sales.
+            main(test,()->paired.desktopSale.submitTransport=SyncHttpsTransport::post);
+            field(test,screen,R.id.desktop_sku,"PAIR-PRINT");
+            field(test,screen,R.id.desktop_quantity,"9");
+            field(test,screen,R.id.desktop_cash,"90");
+            click(test,screen,R.id.desktop_sale_review);
+            awaitSaleText(test,screen,"Total PHP 90");
+            click(test,screen,R.id.desktop_sale_send);
+            awaitSaleText(test,screen,"Desktop rejected the sale");
+            click(test,screen,R.id.desktop_sale_resolve);
+            field(test,screen,R.id.desktop_sale_cancel_reason,"Synthetic rejection reviewed; no funds moved");
+            click(test,screen,R.id.desktop_sale_cancel_confirm);
+            awaitSaleText(test,screen,"Unrecorded sale cancelled on desktop");
+            main(test,()->require(screen.findViewById(R.id.desktop_sale_review).isEnabled()&&
+                screen.findViewById(R.id.desktop_sale_send).getVisibility()==android.view.View.GONE,"cashier remained blocked after cancellation"));
             click(test,screen,R.id.sync_customer_load);
             awaitStatus(test,screen,"Desktop customer directory · read only");
             String first=readText(test,screen,R.id.sync_customer_details);

@@ -22,7 +22,9 @@ final class DesktopSalePanel {
     private final LinearLayout panel;
     private final EditText sku,cash,quantity,customer;
     private final TextView summary;
-    private final Button review,send;
+    private final Button review,send,resolve,confirmNoFunds;
+    private final LinearLayout cancellationForm;
+    private final EditText cancellationReason;
     private String reviewed;
     private long generation;
     SyncSessionExchange.Transport submitTransport=SyncHttpsTransport::post;
@@ -39,7 +41,17 @@ final class DesktopSalePanel {
         review=button("Review desktop sale",R.id.desktop_sale_review);
         summary=new TextView(activity);summary.setId(R.id.desktop_sale_summary);summary.setSaveEnabled(false);panel.addView(summary);
         send=button("Confirm and send to desktop",R.id.desktop_sale_send);
+        resolve=button("Reconcile saved sale",R.id.desktop_sale_resolve);
+        cancellationForm=new LinearLayout(activity);cancellationForm.setOrientation(LinearLayout.VERTICAL);panel.addView(cancellationForm);
+        TextView warning=new TextView(activity);
+        warning.setText("Review with a manager first. Confirm only if no money was taken or moved. The desktop will refuse to cancel a recorded sale.");
+        cancellationForm.addView(warning);
+        cancellationReason=new EditText(activity);cancellationReason.setId(R.id.desktop_sale_cancel_reason);
+        cancellationReason.setHint("Reconciliation reason");cancellationReason.setSaveEnabled(false);cancellationForm.addView(cancellationReason);
+        confirmNoFunds=new Button(activity);confirmNoFunds.setId(R.id.desktop_sale_cancel_confirm);
+        confirmNoFunds.setText("Confirm no funds moved and cancel sale");cancellationForm.addView(confirmNoFunds);
         review.setOnClickListener(v->review());send.setOnClickListener(v->submit());
+        resolve.setOnClickListener(v->toggleCancellation());confirmNoFunds.setOnClickListener(v->confirmCancellation());
         bind(null);
     }
     private EditText input(String title,int id){
@@ -61,6 +73,7 @@ final class DesktopSalePanel {
     private void edit(boolean enabled){
         sku.setEnabled(enabled);quantity.setEnabled(enabled);customer.setEnabled(enabled);cash.setEnabled(enabled);review.setEnabled(enabled);
         send.setVisibility(enabled?View.GONE:View.VISIBLE);send.setEnabled(!enabled);
+        resolve.setVisibility(View.GONE);resolve.setEnabled(false);hideCancellation();
     }
     private void display(String raw,boolean retry)throws JSONException{
         JSONObject response=new JSONObject(raw),s=response.getJSONObject("sale");
@@ -69,7 +82,8 @@ final class DesktopSalePanel {
         summary.setText(s.getJSONArray("items").getJSONObject(0).getString("serviceName")+" × "+s.getJSONArray("items").getJSONObject(0).getJSONObject("config").getInt("quantity")+" · "+s.getString("customerName")+"\nTotal "+currency+s.getString("totalAmount")+
             " · Paid "+currency+s.getString("amountPaid")+" · Change "+currency+s.getString("changeAmount")+" · Balance "+currency+s.getString("balanceDue"));
         send.setText(retry?"Retry saved desktop sale":"Confirm and send to desktop");
-        if(!retry){review.setEnabled(true);review.setText("Edit sale");}
+        if(retry) showRecovery();
+        else{review.setEnabled(true);review.setText("Edit sale");}
     }
     void selectCustomer(String id){
         if(customer.isEnabled())customer.setText(id);
@@ -105,7 +119,7 @@ final class DesktopSalePanel {
     private void submit(){
         final String raw=reviewed;if(raw==null)return;
         var s=active.get();long epoch=active.epoch(),ticket=++generation;
-        review.setEnabled(false);send.setEnabled(false);
+        review.setEnabled(false);send.setEnabled(false);resolve.setEnabled(false);hideCancellation();
         worker.execute(()->{
             String message;boolean done=false;
             try{
@@ -123,14 +137,65 @@ final class DesktopSalePanel {
                 var batch=SyncBatchPolicy.prepare(origin,s.owner,Collections.singletonList(item));
                 var result=SyncAckDecoder.decode(reply,batch,origin,s.owner).get(id);
                 if(result==SyncBatchPolicy.Resolution.ACKNOWLEDGED){
-                    synchronized(active){synchronized(lock){
-                        if(active.match(s,epoch)==null||!Instant.now().isBefore(s.expires)||!raw.equals(pending.getString(key,null))||!pending.edit().remove(key).commit())throw new IllegalStateException();
-                    }}
+                    clearConfirmed(s,epoch,key,raw);
                     done=true;message="Desktop sale confirmed · "+sale.getString("receiptNumber");
                 }else message=result==SyncBatchPolicy.Resolution.RETAIN_CONFLICT?"Desktop rejected the sale. Reconcile the saved sale on desktop.":"Sale unconfirmed. Retry the saved sale.";
             }catch(Exception ex){message="Sale unconfirmed. Retry the saved sale.";}
             final boolean finished=done;final String notice=message;
-            activity.runOnUiThread(()->{if(current(s,epoch,ticket)){if(finished)bind(s);else{send.setEnabled(true);send.setText("Retry saved desktop sale");}summary.setText(notice);}});
+            activity.runOnUiThread(()->{if(current(s,epoch,ticket)){if(finished)bind(s);else{send.setEnabled(true);send.setText("Retry saved desktop sale");showRecovery();}summary.setText(notice);}});
         });
     }
+    private void clearConfirmed(SyncSessionExchange.Session s,long epoch,String key,String raw){
+        synchronized(active){synchronized(lock){
+            if(active.match(s,epoch)==null||!Instant.now().isBefore(s.expires)||!raw.equals(pending.getString(key,null))||
+                !pending.edit().remove(key).commit())throw new IllegalStateException();
+        }}
+    }
+    private void showRecovery(){
+        resolve.setVisibility(View.VISIBLE);resolve.setEnabled(true);
+    }
+    private void hideCancellation(){
+        cancellationForm.setVisibility(View.GONE);cancellationReason.setText("");cancellationReason.setError(null);
+        resolve.setText("Reconcile saved sale");
+    }
+    private void toggleCancellation(){
+        if(cancellationForm.getVisibility()==View.VISIBLE){hideCancellation();return;}
+        cancellationForm.setVisibility(View.VISIBLE);resolve.setText("Keep saved sale");
+    }
+    private void confirmCancellation(){
+        String raw=reviewed;
+        var s=active.get();long epoch=active.epoch(),ticket=generation;
+        if(raw==null||!current(s,epoch,ticket)||!raw.equals(pending.getString(SyncCustomerPending.scope(s),null)))return;
+        String note=cancellationReason.getText().toString().trim();
+        if(note.isEmpty()||note.length()>500){cancellationReason.setError("Enter a reason (1–500 characters).");return;}
+        hideCancellation();
+        cancelOnDesktop(s,epoch,raw,note);
+    }
+    private void cancelOnDesktop(SyncSessionExchange.Session s,long epoch,String raw,String note){
+        long ticket=++generation;
+        send.setEnabled(false);resolve.setEnabled(false);
+        worker.execute(()->{
+            boolean cleared=false;
+            try{
+                String key=SyncCustomerPending.scope(s);
+                if(!raw.equals(pending.getString(key,null)))throw new IllegalStateException();
+                String id=new JSONObject(raw).getJSONObject("sale").getString("clientMutationId");
+                byte[] body=new JSONObject().put("kind","sale").put("clientMutationId",id).put("reason",note)
+                    .put("confirmedNoFundsMoved",true).toString().getBytes(StandardCharsets.UTF_8);
+                var ack=new JSONObject(new String(SyncSessionExchange.cashierExchange(active,s,epoch,body,SyncHttpsTransport::cancelSale),StandardCharsets.UTF_8));
+                if(!"sale".equals(ack.getString("kind"))||!id.equals(ack.getString("clientMutationId"))||
+                    !s.owner.equals(ack.getString("ownerId"))||!"cancelled".equals(ack.getString("status")))
+                    throw new JSONException("Unexpected cancellation acknowledgment");
+                clearConfirmed(s,epoch,key,raw);cleared=true;
+            }catch(Exception ignored){/* Retain the original pending sale unless the exact cancellation is confirmed. */}
+            final boolean done=cleared;
+            activity.runOnUiThread(()->{
+                if(!current(s,epoch,ticket))return;
+                if(done)bind(s);else{send.setEnabled(true);showRecovery();}
+                summary.setText(done?"Unrecorded sale cancelled on desktop. You can review a new sale.":
+                    "Cancellation not confirmed. The sale is still saved; retry or reconcile with the manager.");
+            });
+        });
+    }
+
 }

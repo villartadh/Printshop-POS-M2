@@ -930,6 +930,7 @@ function applyTransactionCreation(
   const now = payload.createdAt || new Date().toISOString();
 
   const runAtomic = db.transaction(() => {
+    if (payload.type === 'sale') assertMonetaryNotCancelled('sale',actorId,payload.clientMutationId);
     if (payload.sourceOrderId) {
       recordOrderConversion(db, payload, txId);
     }
@@ -1963,11 +1964,12 @@ apiRouter.post('/customers', requireAuth, (req: AuthenticatedRequest, res) => {
 });
 
 
-type MonetaryRequestKind = 'collection'|'drawer'|'expense';
+type MonetaryRequestKind = 'collection'|'drawer'|'expense'|'sale';
 const monetaryRequestSources = {
   collection: 'SELECT actor_id FROM balance_collection_requests WHERE mutation_id=?',
   drawer: 'SELECT actor_id FROM drawer_movement_requests WHERE mutation_id=?',
   expense: 'SELECT actor_id FROM expenses WHERE client_mutation_id=?',
+  sale: 'SELECT actor_id FROM transaction_request_identities WHERE mutation_id=? UNION ALL SELECT cashier_id FROM transactions WHERE client_mutation_id=? LIMIT 1',
 } as const;
 function monetaryCancellation(kind:MonetaryRequestKind,actorId:string,reference:string){
   return db.prepare('SELECT id,reason FROM monetary_request_cancellations WHERE kind=? AND actor_id=? AND mutation_id=?')
@@ -1981,14 +1983,14 @@ function assertMonetaryNotCancelled(kind:MonetaryRequestKind,actorId:string,refe
 // It can only resolve a request that has never committed, and it fences late retries.
 apiRouter.post('/financial-requests/cancel',requireAuth,(req:AuthenticatedRequest,res)=>{
   const {kind,clientMutationId,reason,confirmedNoFundsMoved}=req.body||{};
-  if(!['collection','drawer','expense'].includes(kind)||typeof clientMutationId!=='string'||!clientMutationId.trim()||clientMutationId.length>200||
+  if(!['collection','drawer','expense','sale'].includes(kind)||typeof clientMutationId!=='string'||!clientMutationId.trim()||clientMutationId.length>200||
      typeof reason!=='string'||!reason.trim()||reason.trim().length>500||confirmedNoFundsMoved!==true)
     return res.status(400).json({error:'Original reference, manager-reviewed reason and confirmation that no funds moved are required.'});
   const requestKind=kind as MonetaryRequestKind,actor=req.authUser!;
   const result=db.transaction(()=>{
     const previous=monetaryCancellation(requestKind,actor.id,clientMutationId);
     if(previous)return {status:200,body:{kind:requestKind,clientMutationId,ownerId:actor.id,status:'cancelled',reason:previous.reason,duplicate:true}};
-    const existing=db.prepare(monetaryRequestSources[requestKind]).get(clientMutationId) as {actor_id:string}|undefined;
+    const existing=db.prepare(monetaryRequestSources[requestKind]).get(...(requestKind==='sale'?[clientMutationId,clientMutationId]:[clientMutationId])) as {actor_id:string}|undefined;
     if(existing)return {status:409,body:{error:'The reference is already recorded or conflicts with an existing request. Retry the original reference or ask the manager to reconcile it.'}};
     const id=genId('cancel'),note=reason.trim();
     db.prepare('INSERT INTO monetary_request_cancellations(id,kind,actor_id,mutation_id,reason,created_at) VALUES (?,?,?,?,?,?)')

@@ -37,6 +37,9 @@ final class SyncHttpsTransport {
     static byte[] saleReview(SyncOriginPolicy origin,String bearer,byte[] body)throws IOException{
         return send(java.net.URI.create(origin.identity()).resolve("/api/sync/sale-review"),bearer,body,MAX_REQUEST_BYTES);
     }
+    static byte[] cancelSale(SyncOriginPolicy origin,String bearer,byte[] body)throws IOException{
+        return send(java.net.URI.create(origin.identity()).resolve("/api/financial-requests/cancel"),bearer,body,4096);
+    }
     static byte[] createCustomer(SyncOriginPolicy origin,String bearer,byte[] body)throws IOException{
         if(origin==null||bearer==null||!bearer.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")||bearer.length()>2048||body==null||body.length>4096||body.length==0)
             throw new IllegalArgumentException("Invalid customer creation request");

@@ -521,6 +521,39 @@ async function main(){
       await write('/shifts/'+shift.id+'/close',{actualCash:0,reconciliationNote:'Synthetic cancellation proof'},200);
     }finally{({shift,customer}=prior);}
   });
+  await check('unrecorded paired sale cancellation preserves balances and fences late retries',async()=>{
+    const prior=shift;
+    const cancelUrl='/financial-requests/cancel';
+    const body=id=>({kind:'sale',clientMutationId:id,reason:'Synthetic reconciliation; customer paid nothing',confirmedNoFundsMoved:true});
+    const retry=async sale=>(await write('/sync/batch',{mutations:[{type:'CREATE_TRANSACTION',ownerId:sale.cashierId,clientMutationId:sale.clientMutationId,payload:sale}]},200)).results[0];
+    try{
+      await write(cancelUrl,body(originalPaidRequest.clientMutationId),409);
+      shift=await write('/shifts/start',{openingCash:0});
+      const category=await write('/categories',{name:'Synthetic sale recovery',color:'#334455'});
+      const sku='RECON-'+randomUUID();
+      await write('/services',{categoryId:category.id,sku,name:'Synthetic paired recovery',basePrice:10,pricingMethod:'fixed',unitLabel:'job',requiresConfiguration:false},201);
+      const {sale}=await write('/sync/sale-review',{sku,quantity:1,cashCentavos:1000},200);
+      await write('/shifts/'+shift.id+'/close',{actualCash:0,reconciliationNote:'Synthetic stale review'},200);
+      const blocked=await retry(sale);
+      assert.equal(blocked.status,'error');assert.equal(blocked.retryable,false);assert.match(blocked.error,/open shift/);
+      const before=await state();
+      await write(cancelUrl,{...body(sale.clientMutationId),confirmedNoFundsMoved:false},400);
+      const cancelled=await write(cancelUrl,body(sale.clientMutationId),200);
+      assert.equal(cancelled.status,'cancelled');assert.equal(cancelled.duplicate,false);
+      assert.equal(cancelled.ownerId,sale.cashierId);assert.equal(cancelled.clientMutationId,sale.clientMutationId);
+      assert.equal((await write(cancelUrl,body(sale.clientMutationId),200)).duplicate,true);
+      await stop();await start();
+      const late=await retry(sale);
+      assert.equal(late.status,'error');assert.equal(late.retryable,false);assert.match(late.error,/reference was cancelled/);
+      const after=await state();
+      for(const field of ['transactions','inventory','shifts','customers'])assert.deepEqual(after[field],before[field],field);
+      const db=new DatabaseSync(path.join(sandbox,'data','printshop-pos.db'),{readOnly:true});
+      try{
+        assert.equal(db.prepare("SELECT COUNT(*) AS n FROM monetary_request_cancellations WHERE kind='sale' AND mutation_id=?").get(sale.clientMutationId).n,1);
+        assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE client_mutation_id=?").get(sale.clientMutationId).n,0);
+      }finally{db.close();}
+    }finally{shift=prior;}
+  });
   await check('read-only ledger review validates actual backup and detects corrupted copy',async()=>{
     const live=path.join(sandbox,'data','printshop-pos.db');
     const backup=path.join(sandbox,'ledger-review-clean.db');
