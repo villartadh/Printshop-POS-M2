@@ -66,6 +66,7 @@ public final class SyncPairingActivity extends Activity {
         root.setPadding(dp(20),dp(16),dp(20),dp(16));root.setBackgroundColor(Color.rgb(247,249,252));
         scroll.addView(root);setContentView(scroll);
         label(root,"Connect to desktop POS",26);
+        button(root,"Hosted device pilot",View.generateViewId()).setOnClickListener(v->startActivity(new android.content.Intent(this,HostedPilotActivity.class)));
         label(root,"Enter the HTTPS address supplied by your desktop administrator. Verify the address before sending credentials. Review stock adjustments and save them on this device. Only send reviewed changes when you are ready.",15);
         origin=field(root,"Desktop HTTPS address",R.id.sync_origin,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI,300);
         username=field(root,"Desktop username",R.id.sync_username,InputType.TYPE_CLASS_TEXT,254);

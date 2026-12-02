@@ -35,6 +35,16 @@ final class SyncHttpsTransport {
         return send(origin.customersEndpoint(),bearer,null,1024*1024);
     }
     private static byte[] send(java.net.URI endpoint,String bearer,byte[] encoded,int maxResponse)throws IOException{
+        return send(endpoint,bearer,encoded,maxResponse,null,false);
+    }
+    static byte[] hostedPilot(String outer,String device,String id,Integer value)throws IOException{
+        if(outer==null||!outer.matches("[A-Za-z0-9._~+/\\-]{1,4096}={0,2}")||device==null||!device.matches("[0-9a-f]{64}")||
+            !HostedPilotProtocol.validId(id)||value!=null&&(value<1||value>100))throw new IllegalArgumentException("Invalid hosted pilot input");
+        String uri=HostedPilotProtocol.ORIGIN+"/api/pilot/device-probe"+(value==null?"?id="+id:"");
+        byte[] body=value==null?null:("{\"id\":\""+id+"\",\"value\":"+value+"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return send(java.net.URI.create(uri),device,body,2048,outer,value!=null);
+    }
+    private static byte[] send(java.net.URI endpoint,String bearer,byte[] encoded,int maxResponse,String outer,boolean allowCreated)throws IOException{
         byte[] request=encoded==null?null:encoded.clone();
         HttpsURLConnection connection=null;
         try {
@@ -51,10 +61,12 @@ final class SyncHttpsTransport {
                 connection.setRequestProperty("Content-Type","application/json; charset=utf-8");
             }
             if(bearer!=null)connection.setRequestProperty("Authorization","Bearer "+bearer);
+            if(outer!=null)connection.setRequestProperty("OAI-Sites-Authorization","Bearer "+outer);
             connection.setRequestProperty("Accept","application/json");
             connection.setRequestProperty("Accept-Encoding","identity");
             if(request!=null)try(OutputStream out=connection.getOutputStream()){out.write(request);}
-            if(connection.getResponseCode()!=200)throw failure();
+            int status=connection.getResponseCode();
+            if(status!=200&&!(allowCreated&&status==201))throw failure();
             String type=connection.getContentType();
             if(type==null||!type.toLowerCase(Locale.ROOT).matches("application/json(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|\"utf-8\"))?"))throw failure();
             String encoding=connection.getContentEncoding();

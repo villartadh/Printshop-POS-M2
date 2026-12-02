@@ -1,3 +1,4 @@
+import {HostedPilotCard} from './HostedPilotCard.tsx';
 import React, { useEffect, useState } from 'react';
 import {
   ChevronDown,
@@ -862,6 +863,7 @@ export const SettingsModule: React.FC = () => {
 
       {tab === 'sync_data' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {canConfigure&&<HostedPilotCard/>}
           <Card className="space-y-3">
             <h2 className="text-sm font-semibold">Offline Queue & Synchronization</h2>
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-[var(--pos-border)] space-y-1.5 text-xs">

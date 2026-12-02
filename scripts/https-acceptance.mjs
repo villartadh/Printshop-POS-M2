@@ -80,7 +80,7 @@ try {
   execFileSync('keytool',['-importcert','-noprompt','-alias','synthetic-pos','-file',cert,
     '-keystore',trust,'-storetype','PKCS12','-storepass','synthetic-only'],{stdio:'ignore'});
   const javaRoot=path.join(root,'android-native/app/src/main/java/ph/printshop/pos');
-  const protocol=['SyncOriginPolicy','SyncLoginExchange','SyncLoginDecoder','SyncSessionExchange','SyncHttpsTransport','SyncAckDecoder','SyncBatchPolicy','SyncRequestEncoder','SyncInventorySnapshot'];
+  const protocol=['SyncOriginPolicy','SyncLoginExchange','SyncLoginDecoder','SyncSessionExchange','SyncHttpsTransport','SyncAckDecoder','SyncBatchPolicy','SyncRequestEncoder','SyncInventorySnapshot','HostedPilotProtocol'];
   execFileSync('javac',['-d',classes,...protocol.map(name=>path.join(javaRoot,name+'.java')),
     path.join(root,'android-native/tests/SyncDesktopHttpsAcceptance.java')],{stdio:'inherit'});
   await new Promise((resolve,reject)=>{

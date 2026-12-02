@@ -151,6 +151,10 @@ async function main(){
     const item=snap.items.find(i=>i.id===stock.id);
     assert.deepEqual(item,{id:stock.id,name:'Acceptance Paper',unit:'sheet',onHandHundredths:2000,reservedHundredths:0});
   });
+  await check('hosted pilot local endpoint rejects unauthenticated and invalid requests',async()=>{
+    assert.equal((await request('/api/sync/hosted-pilot',{method:'POST',body:{}})).status,401);
+    assert.equal((await request('/api/sync/hosted-pilot',{method:'POST',body:{},auth:true})).status,400);
+  });
   await check('authenticated minimal sync customer directory',async()=>{
     assert.equal((await request('/api/sync/customers')).status,401);
     const result=await request('/api/sync/customers',{auth:true});

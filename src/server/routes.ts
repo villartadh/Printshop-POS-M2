@@ -1,3 +1,4 @@
+import {hostedPilot} from './hostedPilot.ts';
 import {MAX_SYNC_INVENTORY,projectSyncInventory,MAX_SYNC_CUSTOMERS,projectSyncCustomers} from '../shared/syncInventoryProjection.ts';
 import {transactionRequestDigest} from './transactionIdentity.ts';
 import {isLedgerMoney,cents,sumCents,fromCents} from '../shared/money.ts';
@@ -2211,6 +2212,12 @@ apiRouter.get('/sync/inventory',requireAuth,(req:AuthenticatedRequest,res)=>{
 });
 
 // ---------- SYNC CUSTOMER DIRECTORY (READ ONLY) ----------
+apiRouter.post('/sync/hosted-pilot',requireAuth,requireRole(['admin','manager']),async(req:AuthenticatedRequest,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{return res.json(await hostedPilot(req.body));}
+  catch{return res.status(400).json({error:'Invalid hosted pilot input'});}
+});
+
 apiRouter.get('/sync/customers',requireAuth,(req:AuthenticatedRequest,res)=>{
   res.setHeader('Cache-Control','no-store');
   try{
