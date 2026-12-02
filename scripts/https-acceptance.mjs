@@ -80,7 +80,7 @@ try {
   execFileSync('keytool',['-importcert','-noprompt','-alias','synthetic-pos','-file',cert,
     '-keystore',trust,'-storetype','PKCS12','-storepass','synthetic-only'],{stdio:'ignore'});
   const javaRoot=path.join(root,'android-native/app/src/main/java/ph/printshop/pos');
-  const protocol=['SyncOriginPolicy','SyncLoginExchange','SyncLoginDecoder','SyncSessionExchange','SyncHttpsTransport','SyncAckDecoder','SyncBatchPolicy','SyncRequestEncoder','SyncInventorySnapshot','HostedPilotProtocol'];
+  const protocol=['SyncOriginPolicy','SyncLoginExchange','SyncLoginDecoder','SyncSessionExchange','SyncCustomerRequest','SyncHttpsTransport','SyncAckDecoder','SyncBatchPolicy','SyncRequestEncoder','SyncInventorySnapshot','HostedPilotProtocol'];
   execFileSync('javac',['-d',classes,...protocol.map(name=>path.join(javaRoot,name+'.java')),
     path.join(root,'android-native/tests/SyncDesktopHttpsAcceptance.java')],{stdio:'inherit'});
   await new Promise((resolve,reject)=>{
@@ -117,7 +117,7 @@ try {
         client.once('exit',(code,signal)=>{clearTimeout(kill);if(code===0)resolve(evidence);else reject(new Error('Installed Android failed: '+(signal||code)));});
       });
       // Do not print instrumentation invocation arguments or unrestricted log output.
-      assert.ok(output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS')&&!output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL')&&output.includes('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS')&&output.includes('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS')&&/INSTRUMENTATION_CODE: -1(?:\r?\n|$)/.test(output),'Installed Android HTTPS marker missing');
+      assert.ok(output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS')&&!output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL')&&output.includes('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS')&&output.includes('NATIVE_INSTALLED_CUSTOMER_CREATION_PASS')&&output.includes('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS')&&/INSTRUMENTATION_CODE: -1(?:\r?\n|$)/.test(output),'Installed Android HTTPS marker missing');
       const actual=await request('/api/inventory',{headers:{Authorization:'Bearer '+session.payload.token}});
       assert.equal(actual.status,200);
       assert.equal(actual.payload.items.find(i=>i.id===androidItem.payload.id).quantityOnHand,22);
@@ -128,6 +128,11 @@ try {
       assert.equal(movements.filter(m=>m.quantityDelta===-1&&m.note==='Synthetic competing desktop adjustment').length,1);
       assert.equal(movements.filter(m=>m.quantityDelta===1&&m.note==='Synthetic fresh replacement adjustment').length,1);
       assert.equal(movements.filter(m=>m.note==='Synthetic operator rejected stock change').length,0);
+      const finalCustomers=await request('/api/sync/customers',{headers:{Authorization:'Bearer '+session.payload.token}});
+      assert.equal(finalCustomers.status,200);
+      for(const name of ['Synthetic Android customer creation','Synthetic Android recovered customer'])
+        assert.equal(finalCustomers.payload.customers.filter(c=>c.name===name).length,1);
+      console.log('NATIVE_INSTALLED_CUSTOMER_CREATION_PASS: actual UI creation and exact durable retry');
       console.log('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS: authenticated customer names, navigation and disconnect clearing');
       console.log('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS: actual pairing, cancel, local save, explicit send, durable acknowledgment, rejection, review, closure and fresh replacement');
       console.log('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS: real desktop stock and installed SQLite acknowledgment verified');

@@ -29,6 +29,13 @@ public final class SyncPairingActivity extends Activity {
     private Button review,confirm,cancel,loadInventory,previousItem,nextItem;
     private Button loadCustomers,previousCustomer,nextCustomer;
     private TextView customerDetails;
+    private Button createCustomer,reviewCustomer,sendCustomer,closeCustomer;
+    private LinearLayout customerPanel;
+    private EditText customerName;
+    private TextView customerReview;
+    private SyncCustomerRequest customerDraft;
+    private boolean customerBusy;
+    private SyncCustomerPending customerPending;
     private SyncSessionExchange.CustomerRead customerRead;
     private int customerIndex;
     private TextView inventoryDetails,adjustmentDetails,recoveryDetails;
@@ -83,6 +90,19 @@ public final class SyncPairingActivity extends Activity {
         previousCustomer=button(root,"Previous customer",R.id.sync_customer_previous);previousCustomer.setVisibility(View.GONE);
         nextCustomer=button(root,"Next customer",R.id.sync_customer_next);nextCustomer.setVisibility(View.GONE);
         loadCustomers.setOnClickListener(v->loadCustomers());previousCustomer.setOnClickListener(v->showCustomer(customerIndex-1));nextCustomer.setOnClickListener(v->showCustomer(customerIndex+1));
+        customerPending=new SyncCustomerPending(this);
+        createCustomer=button(root,"Create / recover desktop customer",R.id.sync_customer_create);createCustomer.setVisibility(View.GONE);
+        customerPanel=new LinearLayout(this);customerPanel.setOrientation(LinearLayout.VERTICAL);root.addView(customerPanel);
+        customerName=field(customerPanel,"Customer name",R.id.sync_customer_name,InputType.TYPE_CLASS_TEXT,200);
+        reviewCustomer=button(customerPanel,"Review customer",R.id.sync_customer_review);
+        customerReview=label(customerPanel,"",16);customerReview.setId(R.id.sync_customer_review_text);
+        sendCustomer=button(customerPanel,"Save and send reviewed customer",R.id.sync_customer_send);
+        closeCustomer=button(customerPanel,"Close customer review",R.id.sync_customer_close);
+        customerPanel.setVisibility(View.GONE);
+        createCustomer.setOnClickListener(v->openCustomer());
+        reviewCustomer.setOnClickListener(v->reviewCustomer());
+        sendCustomer.setOnClickListener(v->sendCustomer());
+        closeCustomer.setOnClickListener(v->{if(!customerBusy){closeCustomerPanel();}});
         loadRecovery=button(root,"Review unfinished stock changes",R.id.sync_recovery_load);loadRecovery.setVisibility(View.GONE);
         recoveryDetails=label(root,"",16);recoveryDetails.setId(R.id.sync_recovery_details);recoveryDetails.setVisibility(View.GONE);
         sendRecovery=button(root,"Send reviewed waiting changes",R.id.sync_recovery_send);sendRecovery.setVisibility(View.GONE);
@@ -176,8 +196,78 @@ public final class SyncPairingActivity extends Activity {
                 status.setText(valid?"Connected — inventory not loaded":"Connection failed or canceled.");
                 loadInventory.setVisibility(valid?View.VISIBLE:View.GONE);
                 loadCustomers.setVisibility(valid?View.VISIBLE:View.GONE);
+                createCustomer.setVisibility(valid&&active.get()!=null&&active.get().canCreateCustomer()?View.VISIBLE:View.GONE);
                 loadRecovery.setVisibility(valid?View.VISIBLE:View.GONE);
                 if(valid){sessionTimer.removeCallbacks(expiryCheck);sessionTimer.postDelayed(expiryCheck,1000);}
+            });
+        });
+    }
+    private void closeCustomerPanel(){
+        customerDraft=null;customerBusy=false;
+        customerPanel.setVisibility(View.GONE);customerName.setText("");customerReview.setText("");
+        createCustomer.setEnabled(true);loadCustomers.setEnabled(true);loadInventory.setEnabled(true);loadRecovery.setEnabled(true);
+    }
+    private void openCustomer(){
+        if(!foreground||!pairing.connected()||saving||draft!=null||recoveryLoading||!loadInventory.isEnabled())return;
+        clearInventory();clearRecovery();
+        try{
+            synchronized(active){
+                var session=active.get();
+                if(session==null||!session.canCreateCustomer()||!Instant.now().isBefore(session.expires))throw SyncCustomerRequest.invalid();
+                customerDraft=customerPending.read(session);
+            }
+            customerPanel.setVisibility(View.VISIBLE);
+            createCustomer.setEnabled(false);loadCustomers.setEnabled(false);loadInventory.setEnabled(false);loadRecovery.setEnabled(false);
+            customerName.setEnabled(customerDraft==null);reviewCustomer.setVisibility(customerDraft==null?View.VISIBLE:View.GONE);
+            sendCustomer.setVisibility(customerDraft==null?View.GONE:View.VISIBLE);sendCustomer.setEnabled(true);closeCustomer.setEnabled(true);
+            customerName.setText(customerDraft==null?"":customerDraft.name);
+            customerReview.setText(customerDraft==null?"Enter a regular customer name. No contact details or balances are sent.":"Unfinished request: "+customerDraft.name+" — review and retry the same request.");
+        }catch(RuntimeException e){closeCustomerPanel();status.setText("Customer request unavailable. Reconnect before attempting again.");}
+    }
+    private void reviewCustomer(){
+        if(!foreground||!pairing.connected()||customerBusy||customerDraft!=null)return;
+        try{
+            customerDraft=SyncCustomerRequest.review(customerName.getText().toString());
+            customerName.setEnabled(false);reviewCustomer.setVisibility(View.GONE);sendCustomer.setVisibility(View.VISIBLE);
+            customerReview.setText("Review: "+customerDraft.name+" — regular customer, zero opening balance.");
+        }catch(RuntimeException e){customerReview.setText("Enter a valid customer name.");}
+    }
+    private void sendCustomer(){
+        if(customerBusy||customerDraft==null||!foreground||!pairing.connected())return;
+        final var request=customerDraft;
+        final SyncSessionExchange.Session session;final long generation;
+        synchronized(active){
+            session=active.get();generation=active.epoch();
+            if(session==null||!Instant.now().isBefore(session.expires))return;
+        }
+        customerBusy=true;sendCustomer.setEnabled(false);closeCustomer.setEnabled(false);
+        long epoch=++uiEpoch;status.setText("Saving reviewed customer request…");
+        worker.execute(()->{
+            String customerId=null;
+            try{
+                synchronized(active){
+                    if(active.match(session,generation)==null||!Instant.now().isBefore(session.expires))throw SyncCustomerRequest.invalid();
+                    var saved=customerPending.read(session);
+                    if(saved==null)customerPending.save(session,request);
+                    else if(!saved.id.equals(request.id)||!saved.name.equals(request.name))throw SyncCustomerRequest.invalid();
+                }
+                String accepted=SyncSessionExchange.createCustomer(active,session,generation,Instant::now,request,SyncHttpsTransport::createCustomer);
+                synchronized(active){
+                    if(active.match(session,generation)==null||!Instant.now().isBefore(session.expires))throw SyncCustomerRequest.invalid();
+                    customerPending.finish(session,request);customerId=accepted;
+                }
+            }catch(java.io.IOException|RuntimeException ignored){}
+            final String result=customerId;
+            runOnUiThread(()->{
+                if(!foreground||epoch!=uiEpoch||isFinishing()||isDestroyed())return;
+                if(!pairing.connected()){cancelConnection();return;}
+                customerBusy=false;
+                if(result==null){
+                    sendCustomer.setEnabled(true);closeCustomer.setEnabled(true);
+                    status.setText("Customer not confirmed. Retry this same request; do not create another.");
+                }else{
+                    closeCustomerPanel();status.setText("Customer created on desktop. Load customers to see the shared directory.");
+                }
             });
         });
     }
@@ -438,6 +528,7 @@ public final class SyncPairingActivity extends Activity {
     private void cancelConnection(){
         ++uiEpoch;pairing.disconnect();reviewedOrigin=null;
         sessionTimer.removeCallbacks(expiryCheck);clearInventory();clearRecovery();
+        if(customerPanel!=null){closeCustomerPanel();createCustomer.setVisibility(View.GONE);}
         if(loadRecovery!=null)loadRecovery.setVisibility(View.GONE);
         if(loadInventory!=null)loadInventory.setVisibility(View.GONE);
         if(loadCustomers!=null)loadCustomers.setVisibility(View.GONE);

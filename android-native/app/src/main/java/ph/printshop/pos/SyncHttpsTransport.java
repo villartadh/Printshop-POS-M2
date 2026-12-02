@@ -34,6 +34,11 @@ final class SyncHttpsTransport {
             throw new IllegalArgumentException("Invalid synchronization customer request");
         return send(origin.customersEndpoint(),bearer,null,1024*1024);
     }
+    static byte[] createCustomer(SyncOriginPolicy origin,String bearer,byte[] body)throws IOException{
+        if(origin==null||bearer==null||!bearer.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")||bearer.length()>2048||body==null||body.length>4096||body.length==0)
+            throw new IllegalArgumentException("Invalid customer creation request");
+        return send(origin.customersEndpoint(),bearer,body,4096,null,true);
+    }
     private static byte[] send(java.net.URI endpoint,String bearer,byte[] encoded,int maxResponse)throws IOException{
         return send(endpoint,bearer,encoded,maxResponse,null,false);
     }

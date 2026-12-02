@@ -97,6 +97,27 @@ final class NativeDesktopSyncSmoke {
             main(test,()->require(screen.findViewById(R.id.sync_customer_next).getVisibility()==android.view.View.GONE,"customer next visible at final row"));
             click(test,screen,R.id.sync_customer_previous);
             require(first.equals(readText(test,screen,R.id.sync_customer_details)),"customer previous did not restore first");
+            // First ordinary operator creation; no injected transport.
+            click(test,screen,R.id.sync_customer_create);
+            field(test,screen,R.id.sync_customer_name,"Synthetic Android customer creation");
+            click(test,screen,R.id.sync_customer_review);
+            click(test,screen,R.id.sync_customer_send);
+            awaitStatus(test,screen,"Customer created on desktop. Load customers to see the shared directory.");
+            var observed=SyncSessionExchange.customers(observer,Instant::now,SyncHttpsTransport::customers).current(Instant.now()).rows;
+            require(observed.stream().filter(c->c.name.equals("Synthetic Android customer creation")).count()==1,"operator customer creation missing");
+            // Simulate loss of response after commit, then recover same durable request via UI.
+            var pending=new SyncCustomerPending(test.getTargetContext());
+            var saved=SyncCustomerRequest.review("Synthetic Android recovered customer");
+            var session=observer.get();pending.save(session,saved);
+            String original=SyncSessionExchange.createCustomer(observer,session,observer.epoch(),Instant::now,saved,SyncHttpsTransport::createCustomer);
+            require(new SyncCustomerPending(test.getTargetContext()).read(session).id.equals(saved.id),"durable request missing");
+            click(test,screen,R.id.sync_customer_create);
+            require(readText(test,screen,R.id.sync_customer_review_text).contains("Unfinished request"),"saved customer not presented for review");
+            click(test,screen,R.id.sync_customer_send);
+            awaitStatus(test,screen,"Customer created on desktop. Load customers to see the shared directory.");
+            require(pending.read(session)==null,"confirmed request not cleared");
+            observed=SyncSessionExchange.customers(observer,Instant::now,SyncHttpsTransport::customers).current(Instant.now()).rows;
+            require(observed.stream().filter(c->c.name.equals(saved.name)&&c.id.equals(original)).count()==1,"customer replay identity changed");
             click(test,screen,R.id.sync_inventory_load);
             awaitStatus(test,screen,"Desktop inventory loaded — review a stock change below");
             boolean found=false;

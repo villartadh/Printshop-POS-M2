@@ -62,10 +62,11 @@ jobs:
           java -cp /tmp/quote-classes ph.printshop.pos.HostedPilotProtocolTest
           javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncRequestEncoder.java android-native/tests/SyncRequestEncoderTest.java
           java -cp /tmp/quote-classes ph.printshop.pos.SyncRequestEncoderTest
-          javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncSessionExchange.java android-native/app/src/main/java/ph/printshop/pos/SyncInventorySnapshot.java android-native/tests/SyncSessionExchangeTest.java android-native/tests/SyncInventoryExchangeTest.java android-native/tests/SyncInventoryAdjustmentTest.java
+          javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncSessionExchange.java android-native/app/src/main/java/ph/printshop/pos/SyncCustomerRequest.java android-native/app/src/main/java/ph/printshop/pos/SyncInventorySnapshot.java android-native/tests/SyncSessionExchangeTest.java android-native/tests/SyncInventoryExchangeTest.java android-native/tests/SyncInventoryAdjustmentTest.java android-native/tests/SyncCustomerRequestTest.java
           java -cp /tmp/quote-classes ph.printshop.pos.SyncSessionExchangeTest
           java -cp /tmp/quote-classes ph.printshop.pos.SyncInventoryExchangeTest
           java -cp /tmp/quote-classes ph.printshop.pos.SyncInventoryAdjustmentTest
+          java -cp /tmp/quote-classes ph.printshop.pos.SyncCustomerRequestTest
           javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncLoginDecoder.java android-native/tests/SyncLoginDecoderTest.java
           java -cp /tmp/quote-classes ph.printshop.pos.SyncLoginDecoderTest
           javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncLoginExchange.java android-native/tests/SyncHttpsTransportTest.java

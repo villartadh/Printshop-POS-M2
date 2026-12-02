@@ -20,7 +20,7 @@ final class SyncLoginDecoder {
                 expectedName==null||expectedName.isEmpty()||now==null)throw invalid();
             var p=parser(raw,16384);
             p.take('{');Set<String> seen=new HashSet<>();
-            String token=null,device=null,name=null,expiry=null,owner=null;
+            String token=null,device=null,name=null,expiry=null,owner=null,role=null;
             do{
                 String key=p.string();if(!seen.add(key))throw invalid();p.take(':');
                 switch(key){
@@ -28,7 +28,7 @@ final class SyncLoginDecoder {
                     case "deviceId":device=p.string();break;
                     case "deviceName":name=p.string();break;
                     case "expiresAt":expiry=p.string();break;
-                    case "user":owner=user(p);break;
+                    case "user":String[] identity=user(p);owner=identity[0];role=identity[1];break;
                     default:throw invalid();
                 }
             }while(p.optional(','));
@@ -38,11 +38,11 @@ final class SyncLoginDecoder {
             Instant end=Instant.parse(expiry);
             if(!end.isAfter(now)||end.isAfter(now.plusSeconds(7*86400+300)))throw invalid();
             checkToken(token,owner);
-            return new SyncSessionExchange.Session(origin,owner,token,end);
+            return new SyncSessionExchange.Session(origin,owner,token,end,role);
         }catch(Exception e){throw invalid();}
     }
-    private static String user(SyncAckDecoder.Parser p){
-        p.take('{');Set<String> seen=new HashSet<>();String id=null;boolean active=false;
+    private static String[] user(SyncAckDecoder.Parser p){
+        p.take('{');Set<String> seen=new HashSet<>();String id=null,role=null;boolean active=false;
         do{
             String key=p.string();if(!seen.add(key))throw invalid();p.take(':');
             switch(key){
@@ -50,7 +50,7 @@ final class SyncLoginDecoder {
                 case "isActive":active=p.bool();break;
                 case "hasPin":p.bool();break;
                 case "role":
-                    if(!Set.of("admin","manager","cashier","operator").contains(p.string()))throw invalid();
+                    role=p.string();if(!Set.of("admin","manager","cashier","operator").contains(role))throw invalid();
                     break;
                 case "username":case "fullName":case "email":
                 case "preferredLandingModule":case "createdAt":p.string();break;
@@ -60,7 +60,7 @@ final class SyncLoginDecoder {
         p.take('}');
         if(!active||id==null||!seen.containsAll(Set.of("id","username","fullName","email",
             "role","isActive","hasPin","createdAt")))throw invalid();
-        return id;
+        return new String[]{id,role};
     }
     private static void checkToken(String token,String owner)throws Exception{
         if(token.length()>2048||!token.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))throw invalid();

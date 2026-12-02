@@ -261,4 +261,10 @@
     <item name="sync_recovery_send" type="id"/>
     <item name="sync_conflict_note" type="id"/>
     <item name="sync_conflict_record" type="id"/>
+    <item name="sync_customer_create" type="id"/>
+    <item name="sync_customer_name" type="id"/>
+    <item name="sync_customer_review" type="id"/>
+    <item name="sync_customer_review_text" type="id"/>
+    <item name="sync_customer_send" type="id"/>
+    <item name="sync_customer_close" type="id"/>
 </resources>

@@ -12,15 +12,19 @@ final class SyncSessionExchange {
     private SyncSessionExchange(){}
     static final class Session {
         final SyncOriginPolicy origin;
-        final String owner;
+        final String owner,role;
         final Instant expires;
         private final String bearer;
         Session(SyncOriginPolicy origin,String owner,String bearer,Instant expires){
-            if(origin==null||owner==null||!owner.matches("[!-~]{1,200}")||
+            this(origin,owner,bearer,expires,"operator");
+        }
+        Session(SyncOriginPolicy origin,String owner,String bearer,Instant expires,String role){
+            if(!java.util.Set.of("admin","manager","cashier","operator").contains(role)||origin==null||owner==null||!owner.matches("[!-~]{1,200}")||
                 bearer==null||bearer.length()>2048||!bearer.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")||
                 expires==null)throw invalid();
-            this.origin=origin;this.owner=owner;this.bearer=bearer;this.expires=expires;
+            this.origin=origin;this.owner=owner;this.bearer=bearer;this.expires=expires;this.role=role;
         }
+        boolean canCreateCustomer(){return !"operator".equals(role);}
     }
     /** Single in-memory session holder shared by pairing and outbox commit fencing. */
     static class ActiveSession {
@@ -131,6 +135,16 @@ final class SyncSessionExchange {
             var snapshot=SyncInventorySnapshot.Customers.decode(bytes,session,clock.get());
             requireInventory(active.match(session,epoch),clock.get());
             return new CustomerRead(active,session,epoch,snapshot);
+        }
+    }
+    static String createCustomer(ActiveSession active,Session expected,long epoch,Supplier<Instant> clock,SyncCustomerRequest request,Transport transport)throws IOException{
+        synchronized(active){requireInventory(active.match(expected,epoch),clock.get());if(!expected.canCreateCustomer())throw invalid();}
+        byte[] bytes;
+        try{bytes=transport.post(expected.origin,expected.bearer,request.bytes());}
+        catch(IOException|RuntimeException e){throw new IOException("Customer creation unconfirmed");}
+        synchronized(active){
+            requireInventory(active.match(expected,epoch),clock.get());
+            return request.acknowledge(bytes);
         }
     }
     private static void requireInventory(Session session,Instant now){
