@@ -25,9 +25,10 @@ public final class SyncPairingActivity extends Activity {
     private final SyncOutboxStore.ActiveSession active=new SyncOutboxStore.ActiveSession();
     private final SyncPairingController pairing=new SyncPairingController(active,Instant::now);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    DesktopSalePanel desktopSale;
     private EditText origin,username,password,deviceName;
     private Button review,confirm,cancel,loadInventory,previousItem,nextItem;
-    private Button loadCustomers,previousCustomer,nextCustomer;
+    private Button loadCustomers,previousCustomer,nextCustomer,useCustomer;
     private TextView customerDetails;
     private Button createCustomer,reviewCustomer,sendCustomer,closeCustomer;
     private LinearLayout customerPanel;
@@ -84,9 +85,12 @@ public final class SyncPairingActivity extends Activity {
         review=button(root,"Review connection",R.id.sync_review);
         confirm=button(root,"Confirm and connect",R.id.sync_confirm);confirm.setVisibility(View.GONE);
         cancel=button(root,"Cancel / disconnect",R.id.sync_cancel);
+        desktopSale=new DesktopSalePanel(this,root,active,worker);
         loadInventory=button(root,"Load desktop inventory",R.id.sync_inventory_load);loadInventory.setVisibility(View.GONE);
         loadCustomers=button(root,"Load desktop customers",R.id.sync_customer_load);loadCustomers.setVisibility(View.GONE);
         customerDetails=label(root,"",16);customerDetails.setId(R.id.sync_customer_details);customerDetails.setVisibility(View.GONE);
+        useCustomer=button(root,"Use this customer for desktop checkout",View.generateViewId());useCustomer.setVisibility(View.GONE);
+        useCustomer.setOnClickListener(v->{if(customerRead!=null&&pairing.connected())desktopSale.selectCustomer(customerRead.current(Instant.now()).rows.get(customerIndex).id);});
         previousCustomer=button(root,"Previous customer",R.id.sync_customer_previous);previousCustomer.setVisibility(View.GONE);
         nextCustomer=button(root,"Next customer",R.id.sync_customer_next);nextCustomer.setVisibility(View.GONE);
         loadCustomers.setOnClickListener(v->loadCustomers());previousCustomer.setOnClickListener(v->showCustomer(customerIndex-1));nextCustomer.setOnClickListener(v->showCustomer(customerIndex+1));
@@ -193,6 +197,7 @@ public final class SyncPairingActivity extends Activity {
                 if(!foreground||epoch!=uiEpoch||isFinishing()||isDestroyed())return;
                 boolean valid=connected&&pairing.connected();
                 fieldsEnabled(!valid);
+                desktopSale.bind(valid?active.get():null);
                 status.setText(valid?"Connected — inventory not loaded":"Connection failed or canceled.");
                 loadInventory.setVisibility(valid?View.VISIBLE:View.GONE);
                 loadCustomers.setVisibility(valid?View.VISIBLE:View.GONE);
@@ -272,7 +277,7 @@ public final class SyncPairingActivity extends Activity {
         });
     }
     private void clearCustomers(){
-        customerRead=null;customerIndex=0;
+        customerRead=null;customerIndex=0;if(useCustomer!=null)useCustomer.setVisibility(View.GONE);
         if(customerDetails!=null){customerDetails.setText("");customerDetails.setVisibility(View.GONE);previousCustomer.setVisibility(View.GONE);nextCustomer.setVisibility(View.GONE);loadCustomers.setEnabled(true);}
     }
     private void loadCustomers(){
@@ -302,6 +307,7 @@ public final class SyncPairingActivity extends Activity {
             status.setText("Desktop customer directory · read only");
             if(rows.isEmpty())customerDetails.setText("No customers.");
             else{var c=rows.get(customerIndex);customerDetails.setText(c.name+"\nServer ID: "+c.id+"\n"+(customerIndex+1)+" / "+rows.size());}
+            useCustomer.setVisibility(rows.isEmpty()?View.GONE:View.VISIBLE);
             previousCustomer.setVisibility(customerIndex>0?View.VISIBLE:View.GONE);nextCustomer.setVisibility(customerIndex+1<rows.size()?View.VISIBLE:View.GONE);
         }catch(RuntimeException ex){clearCustomers();status.setText("Session changed — reconnect.");}
     }
@@ -526,6 +532,7 @@ public final class SyncPairingActivity extends Activity {
         return java.math.BigDecimal.valueOf(hundredths,2).toPlainString();
     }
     private void cancelConnection(){
+        if(desktopSale!=null)desktopSale.bind(null);
         ++uiEpoch;pairing.disconnect();reviewedOrigin=null;
         sessionTimer.removeCallbacks(expiryCheck);clearInventory();clearRecovery();
         if(customerPanel!=null){closeCustomerPanel();createCustomer.setVisibility(View.GONE);}

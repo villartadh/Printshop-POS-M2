@@ -1,0 +1,136 @@
+package ph.printshop.pos;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.text.InputType;
+import android.view.View;
+import android.widget.*;
+import org.json.*;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.concurrent.Executor;
+
+/** Confirms a desktop-priced sale and retains its reviewed payload until acknowledgment. */
+final class DesktopSalePanel {
+    private static final Object lock=new Object();
+    private final Activity activity;
+    private final SyncSessionExchange.ActiveSession active;
+    private final SharedPreferences pending;
+    private final Executor worker;
+    private final LinearLayout panel;
+    private final EditText sku,cash,quantity,customer;
+    private final TextView summary;
+    private final Button review,send;
+    private String reviewed;
+    private long generation;
+    SyncSessionExchange.Transport submitTransport=SyncHttpsTransport::post;
+
+    DesktopSalePanel(Activity activity,LinearLayout root,SyncSessionExchange.ActiveSession active,Executor worker){
+        this.activity=activity;this.active=active;this.worker=worker;
+        pending=activity.getSharedPreferences("desktop_sale_pending_v1",Context.MODE_PRIVATE);
+        panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);root.addView(panel);
+        sku=input("Desktop fixed-price service SKU",R.id.desktop_sku);
+        quantity=input("Quantity",R.id.desktop_quantity);quantity.setInputType(InputType.TYPE_CLASS_NUMBER);
+        customer=input("Desktop customer ID (optional for fully paid sales)",R.id.desktop_customer);
+        cash=input("Cash received (PHP)",R.id.desktop_cash);
+        cash.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        review=button("Review desktop sale",R.id.desktop_sale_review);
+        summary=new TextView(activity);summary.setId(R.id.desktop_sale_summary);summary.setSaveEnabled(false);panel.addView(summary);
+        send=button("Confirm and send to desktop",R.id.desktop_sale_send);
+        review.setOnClickListener(v->review());send.setOnClickListener(v->submit());
+        bind(null);
+    }
+    private EditText input(String title,int id){
+        TextView label=new TextView(activity);label.setText(title);label.setLabelFor(id);panel.addView(label);
+        EditText input=new EditText(activity);input.setSingleLine(true);input.setSaveEnabled(false);input.setId(id);panel.addView(input);return input;
+    }
+    private Button button(String name,int id){
+        Button b=new Button(activity);b.setText(name);b.setId(id);panel.addView(b);return b;
+    }
+    void bind(SyncSessionExchange.Session s){
+        generation++;reviewed=null;sku.setText("");quantity.setText("1");customer.setText("");cash.setText("");review.setText("Review desktop sale");summary.setText("");
+        panel.setVisibility(s!=null&&s.canCreateCustomer()?View.VISIBLE:View.GONE);
+        edit(true);
+        if(s!=null&&s.canCreateCustomer()){
+            String saved=pending.getString(SyncCustomerPending.scope(s),null);
+            if(saved!=null)try{display(saved,true);}catch(JSONException ex){edit(false);send.setEnabled(false);summary.setText("Saved sale needs desktop reconciliation.");}
+        }
+    }
+    private void edit(boolean enabled){
+        sku.setEnabled(enabled);quantity.setEnabled(enabled);customer.setEnabled(enabled);cash.setEnabled(enabled);review.setEnabled(enabled);
+        send.setVisibility(enabled?View.GONE:View.VISIBLE);send.setEnabled(!enabled);
+    }
+    private void display(String raw,boolean retry)throws JSONException{
+        JSONObject response=new JSONObject(raw),s=response.getJSONObject("sale");
+        reviewed=raw;edit(false);
+        String currency="PHP ";
+        summary.setText(s.getJSONArray("items").getJSONObject(0).getString("serviceName")+" × "+s.getJSONArray("items").getJSONObject(0).getJSONObject("config").getInt("quantity")+" · "+s.getString("customerName")+"\nTotal "+currency+s.getString("totalAmount")+
+            " · Paid "+currency+s.getString("amountPaid")+" · Change "+currency+s.getString("changeAmount")+" · Balance "+currency+s.getString("balanceDue"));
+        send.setText(retry?"Retry saved desktop sale":"Confirm and send to desktop");
+        if(!retry){review.setEnabled(true);review.setText("Edit sale");}
+    }
+    void selectCustomer(String id){
+        if(customer.isEnabled())customer.setText(id);
+    }
+    private boolean current(SyncSessionExchange.Session s,long epoch,long ticket){
+        return generation==ticket&&s!=null&&active.match(s,epoch)!=null&&Instant.now().isBefore(s.expires);
+    }
+    private void review(){
+        if(reviewed!=null){reviewed=null;edit(true);review.setText("Review desktop sale");summary.setText("");return;}
+        final String number=sku.getText().toString().trim();
+        final long tender;final int count;final String customerId=customer.getText().toString().trim();
+        try{count=Integer.parseInt(quantity.getText().toString());if(count<1||count>100000)throw new IllegalArgumentException();tender=QuoteMath.parseCentavos(cash.getText().toString());if(number.isEmpty()||number.length()>200)throw new IllegalArgumentException();}
+        catch(RuntimeException ex){summary.setText("Enter a service SKU, quantity and cash received.");return;}
+        var s=active.get();long epoch=active.epoch(),ticket=++generation;
+        edit(false);send.setVisibility(View.GONE);summary.setText("Calculating desktop sale…");
+        worker.execute(()->{
+            try{
+                JSONObject input=new JSONObject().put("sku",number).put("quantity",count).put("customerId",customerId.isEmpty()?JSONObject.NULL:customerId).put("cashCentavos",tender);
+                byte[] data=SyncSessionExchange.cashierExchange(active,s,epoch,input.toString().getBytes(StandardCharsets.UTF_8),SyncHttpsTransport::saleReview);
+                String raw=new String(data,StandardCharsets.UTF_8);
+                JSONObject response=new JSONObject(raw),sale=response.getJSONObject("sale");
+                JSONArray items=sale.getJSONArray("items");
+                JSONObject line=items.getJSONObject(0);
+                long received=QuoteMath.parseCentavos(sale.getString("amountPaid"))+QuoteMath.parseCentavos(sale.getString("changeAmount"));
+                if(items.length()!=1||!number.equals(line.getString("sku"))||line.getJSONObject("config").getInt("quantity")!=count||
+                    received!=tender||!(customerId.isEmpty()?sale.isNull("customerId"):customerId.equals(sale.getString("customerId")))||
+                    !number.equals(response.getString("sku"))||!s.owner.equals(sale.getString("cashierId"))||
+                    !sale.getString("id").equals(sale.getString("clientMutationId"))||!"sale".equals(sale.getString("type")))throw new JSONException("Unexpected sale");
+                activity.runOnUiThread(()->{if(current(s,epoch,ticket))try{display(raw,false);}catch(JSONException ex){bind(s);}});
+            }catch(Exception ex){activity.runOnUiThread(()->{if(current(s,epoch,ticket)){edit(true);summary.setText("Review unavailable. Check the fixed-price SKU, customer, cash and open desktop shift.");}});}
+        });
+    }
+    private void submit(){
+        final String raw=reviewed;if(raw==null)return;
+        var s=active.get();long epoch=active.epoch(),ticket=++generation;
+        review.setEnabled(false);send.setEnabled(false);
+        worker.execute(()->{
+            String message;boolean done=false;
+            try{
+                JSONObject sale=new JSONObject(raw).getJSONObject("sale");String id=sale.getString("clientMutationId");
+                String key=SyncCustomerPending.scope(s),origin=s.origin.identity();
+                JSONObject mutation=new JSONObject().put("type","CREATE_TRANSACTION").put("ownerId",s.owner).put("clientMutationId",id).put("payload",sale);
+                byte[] body=new JSONObject().put("mutations",new JSONArray().put(mutation)).toString().getBytes(StandardCharsets.UTF_8);
+                if(body.length>SyncHttpsTransport.MAX_REQUEST_BYTES)throw new IllegalStateException();
+                synchronized(lock){
+                    String saved=pending.getString(key,null);
+                    if((saved!=null&&!raw.equals(saved))||(saved==null&&!pending.edit().putString(key,raw).commit()))throw new IllegalStateException();
+                }
+                byte[] reply=SyncSessionExchange.cashierExchange(active,s,epoch,body,submitTransport);
+                var item=new SyncBatchPolicy.Mutation(origin,s.owner,id,SyncBatchPolicy.Kind.CREATE_TRANSACTION);
+                var batch=SyncBatchPolicy.prepare(origin,s.owner,Collections.singletonList(item));
+                var result=SyncAckDecoder.decode(reply,batch,origin,s.owner).get(id);
+                if(result==SyncBatchPolicy.Resolution.ACKNOWLEDGED){
+                    synchronized(active){synchronized(lock){
+                        if(active.match(s,epoch)==null||!Instant.now().isBefore(s.expires)||!raw.equals(pending.getString(key,null))||!pending.edit().remove(key).commit())throw new IllegalStateException();
+                    }}
+                    done=true;message="Desktop sale confirmed · "+sale.getString("receiptNumber");
+                }else message=result==SyncBatchPolicy.Resolution.RETAIN_CONFLICT?"Desktop rejected the sale. Reconcile the saved sale on desktop.":"Sale unconfirmed. Retry the saved sale.";
+            }catch(Exception ex){message="Sale unconfirmed. Retry the saved sale.";}
+            final boolean finished=done;final String notice=message;
+            activity.runOnUiThread(()->{if(current(s,epoch,ticket)){if(finished)bind(s);else{send.setEnabled(true);send.setText("Retry saved desktop sale");}summary.setText(notice);}});
+        });
+    }
+}

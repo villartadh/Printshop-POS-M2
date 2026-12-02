@@ -42,6 +42,7 @@ import type {
   SupplyCategory,
   Transaction,
 } from '../shared/types.ts';
+import { calculateServicePrice,calculateCartItemTotals,calculateOrderTotals } from '../shared/pricingEngine.ts';
 import { verifyCatalogPricing } from '../shared/authoritativePricing.ts';
 import { validateTransaction } from '../shared/transactionValidation.ts';
 import { DEFAULT_SETTINGS } from '../shared/defaults.ts';
@@ -2244,6 +2245,49 @@ apiRouter.post('/sync/customers',requireAuth,requireRole(['admin','manager','cas
 });
 
 // ---------- SYNC BATCH (OFFLINE QUEUE) ----------
+
+// Price one fixed-price desktop service for explicit review. Only the later batch writes a sale.
+apiRouter.post('/sync/sale-review', requireAuth, requireRole(['admin','manager','cashier']), (req:AuthenticatedRequest,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const {sku,quantity,customerId,cashCentavos} = req.body ?? {};
+  if(typeof sku !== 'string' || !sku.trim() || sku.length>200 || !Number.isSafeInteger(quantity) || quantity<1 || quantity>100000 ||
+     (customerId!=null && (typeof customerId!=='string' || !customerId || customerId.length>200)) ||
+     !Number.isSafeInteger(cashCentavos) || cashCentavos<0 || cashCentavos>100000000000)
+    return res.status(400).json({error:'Invalid service, quantity, customer or cash amount.'});
+  const actor=req.authUser!;
+  const rows=db.prepare("SELECT * FROM services WHERE sku=? AND is_archived=0 AND is_demo=0 LIMIT 2").all(sku.trim()) as Record<string,unknown>[];
+  if(rows.length!==1)return res.status(409).json({error:'A unique active desktop SKU is required.'});
+  const service=mapServiceRow(rows[0]);
+  if(service.pricingMethod!=='fixed'||service.requiresConfiguration||service.attributeGroups.length)
+    return res.status(409).json({error:'This service requires desktop configuration.'});
+  const shift=db.prepare("SELECT id FROM cashier_shifts WHERE cashier_id=? AND status='open'").get(actor.id) as {id:string}|undefined;
+  if(!shift)return res.status(409).json({error:'Open a shift on the desktop before selling.'});
+  const customer=customerId?db.prepare('SELECT id,name FROM customers WHERE id=? AND is_demo=0').get(customerId) as {id:string;name:string}|undefined:undefined;
+  if(customerId&&!customer)return res.status(409).json({error:'The selected desktop customer is unavailable.'});
+  const row=db.prepare("SELECT value_json FROM app_settings WHERE key='app_settings'").get() as {value_json:string}|undefined;
+  const settings=row?parseJsonSafe(row.value_json,DEFAULT_SETTINGS):DEFAULT_SETTINGS;
+  const tax=settings.taxAndCurrency;
+  const config={quantity,pages:1,copies:1,width:1,height:1,dimensionUnit:'in' as const,designFee:service.defaultDesignFee,laborFee:0,isRush:false,selectedAttributes:{},notes:''};
+  const price=calculateServicePrice(service,config,tax);
+  const item:CartItem={id:crypto.randomUUID(),serviceId:service.id,sku:service.sku,serviceName:service.name,pricingMethod:service.pricingMethod,
+    unitLabel:service.unitLabel,config,unitPrice:price.unitPrice,effectiveQuantity:price.effectiveQuantity,displaySummary:price.displaySummary,
+    discountType:'none',discountValue:0,lineSubtotal:price.lineSubtotal,lineDiscount:0,lineTotal:0,costTotal:price.estimatedCost,
+    requiresProductionJob:service.requiresProductionJob,consumables:service.consumables};
+  Object.assign(item,calculateCartItemTotals(item,tax));
+  const totals=calculateOrderTotals([item],'none',0,tax);
+  const total=cents(totals.totalAmount), paid=Math.min(cashCentavos,total);
+  if(!customer && paid<total)return res.status(400).json({error:'Select a desktop customer for an unpaid balance.'});
+  const now=new Date().toISOString(), id=crypto.randomUUID();
+  const sale:Transaction={...totals,id,clientMutationId:id,type:'sale',items:[item],orderDiscountType:'none',orderDiscountValue:0,
+    receiptNumber:'POS-'+id,shiftId:shift.id,createdAt:now,notes:'',syncStatus:'synced',customerId:customer?.id??null,
+    customerName:customer?.name??'Walk-in Customer',cashierId:actor.id,cashierName:actor.fullName,
+    amountPaid:fromCents(paid),balanceDue:fromCents(total-paid),changeAmount:fromCents(cashCentavos-paid),
+    paymentStatus:paid===total?'paid':paid?'partial':'unpaid',
+    payments:cashCentavos?[{id:crypto.randomUUID(),methodId:'cash',methodType:'cash',methodName:'Cash',
+      referenceNumber:'',verificationStatus:'verified',amount:fromCents(cashCentavos),paidAt:now}]:[]};
+  validateTransaction(sale);
+  return res.json({sku:service.sku,sale:verifyCatalogPricing(sale,()=>service,settings,actor.role)});
+});
 
 apiRouter.post('/sync/batch', requireAuth, (req: AuthenticatedRequest, res) => {
   const mutations = Array.isArray(req.body?.mutations) ? req.body.mutations : [];

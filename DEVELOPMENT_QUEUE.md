@@ -28,3 +28,5 @@ Integrated commit and recovery SHAs for seven merged feature branches removed by
 - `feature/customer-sync` at `9ac371e3d3bb9a065f94576f4dfb489032efddab`
 
 The Windows package lifecycle gate now exercises a synchronized customer and credit sale across a crash and backup restore, checking one receivable and one stock deduction on replay. Native operator sale submission remains open.
+
+The paired Android cashier candidate introduces desktop checkout for one fixed-price service SKU and quantity. The desktop shift supplies the cashier, pricing and inventory ledger. Android displays paid, change and outstanding balance, saves the exact confirmed request and retries it after an interrupted reply. The installed HTTPS scenario charges PHP 20 with PHP 7.50 received and reconciles the sale, paper stock, drawer and customer balance after reconnect.

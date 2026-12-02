@@ -147,6 +147,12 @@ final class SyncSessionExchange {
             return request.acknowledge(bytes);
         }
     }
+    static byte[] cashierExchange(ActiveSession active,Session session,long generation,byte[] request,Transport transport)throws IOException{
+        synchronized(active){requireInventory(active.match(session,generation),Instant.now());if(!session.canCreateCustomer())throw invalid();}
+        byte[] reply=transport.post(session.origin,session.bearer,request);
+        synchronized(active){requireInventory(active.match(session,generation),Instant.now());}
+        return reply;
+    }
     private static void requireInventory(Session session,Instant now){
         if(session==null||now==null||!now.isBefore(session.expires))throw invalid();
     }

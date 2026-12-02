@@ -85,6 +85,29 @@ final class NativeDesktopSyncSmoke {
             click(test,screen,R.id.sync_confirm);
             awaitStatus(test,screen,"Connected — inventory not loaded");
             main(test,()->require(((android.widget.EditText)screen.findViewById(R.id.sync_password)).length()==0,"password retained"));
+            field(test,screen,R.id.desktop_sku,"PAIR-PRINT");
+            field(test,screen,R.id.desktop_quantity,"2");
+            field(test,screen,R.id.desktop_customer,args.getString("sync_customer_a"));
+            field(test,screen,R.id.desktop_cash,"7.50");
+            click(test,screen,R.id.desktop_sale_review);
+            awaitSaleText(test,screen,"Balance PHP 12.5");
+            var paired=(SyncPairingActivity)screen;
+            // The real desktop commits the request. Discard the first reply at the device boundary.
+            main(test,()->paired.desktopSale.submitTransport=(origin,bearer,body)->{
+                SyncHttpsTransport.post(origin,bearer,body);
+                throw new IOException("synthetic lost confirmation");
+            });
+            click(test,screen,R.id.desktop_sale_send);
+            awaitSaleText(test,screen,"Sale unconfirmed");
+            click(test,screen,R.id.sync_cancel);
+            main(test,()->paired.desktopSale.submitTransport=SyncHttpsTransport::post);
+            field(test,screen,R.id.sync_password,args.getString("sync_password"));
+            click(test,screen,R.id.sync_review);click(test,screen,R.id.sync_confirm);
+            awaitStatus(test,screen,"Connected — inventory not loaded");
+            awaitSaleText(test,screen,"Balance PHP 12.5");
+            require(readText(test,screen,R.id.desktop_sale_send).startsWith("Retry"),"saved sale missing after reconnect");
+            click(test,screen,R.id.desktop_sale_send);
+            awaitSaleText(test,screen,"Desktop sale confirmed");
             click(test,screen,R.id.sync_customer_load);
             awaitStatus(test,screen,"Desktop customer directory · read only");
             String first=readText(test,screen,R.id.sync_customer_details);
@@ -273,6 +296,13 @@ final class NativeDesktopSyncSmoke {
         do{test.waitForIdleSync();if(expected.equals(readText(test,screen,R.id.sync_status)))return;android.os.SystemClock.sleep(50);}
         while(android.os.SystemClock.elapsedRealtime()<deadline);
         throw new AssertionError("operator status not reached: "+expected);
+    }
+
+    private static void awaitSaleText(android.app.Instrumentation test,android.app.Activity screen,String expected){
+        long deadline=android.os.SystemClock.elapsedRealtime()+15000;
+        do{if(readText(test,screen,R.id.desktop_sale_summary).contains(expected))return;android.os.SystemClock.sleep(50);}
+        while(android.os.SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError("desktop sale did not reach "+expected);
     }
 
     private static long quantity(SyncOutboxStore.ActiveSession active,String id)throws IOException{

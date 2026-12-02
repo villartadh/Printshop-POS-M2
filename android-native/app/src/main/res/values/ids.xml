@@ -267,4 +267,11 @@
     <item name="sync_customer_review_text" type="id"/>
     <item name="sync_customer_send" type="id"/>
     <item name="sync_customer_close" type="id"/>
+    <item name="desktop_sku" type="id"/>
+    <item name="desktop_cash" type="id"/>
+    <item name="desktop_sale_review" type="id"/>
+    <item name="desktop_sale_summary" type="id"/>
+    <item name="desktop_sale_send" type="id"/>
+    <item name="desktop_quantity" type="id"/>
+    <item name="desktop_customer" type="id"/>
 </resources>

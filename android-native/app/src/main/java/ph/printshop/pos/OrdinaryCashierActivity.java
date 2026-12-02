@@ -66,6 +66,7 @@ public final class OrdinaryCashierActivity extends Activity {
     private static String money(long centavos){return String.format(java.util.Locale.ROOT,"PHP %d.%02d",centavos/100,centavos%100);}
     private void showShift(CashierJournal.Shift shift,long expected,String notice,boolean owner){
         surface(notice);
+        button("Paired desktop checkout",()->startActivity(new android.content.Intent(this,SyncPairingActivity.class)));
         if(shift==null){
             label("No open shift",20);amount=field("Opening cash (PHP)",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL,18);
             confirm("I confirm the opening cash.","Open shift",()->{

@@ -75,6 +75,22 @@ try {
   const directory=await request('/api/sync/customers',{headers:{Authorization:'Bearer '+session.payload.token}});
   assert.equal(directory.status,200);
   assert.deepEqual(directory.payload.customers,[...customerFixtures].sort((a,b)=>a.id.localeCompare(b.id)));
+  const authHeaders={Authorization:'Bearer '+session.payload.token};
+  const salePost=async(url,body,status=201)=>{
+    const reply=await request('/api/'+url,{headers:authHeaders,body});
+    assert.equal(reply.status,status,url);return reply.payload;
+  };
+  const shift=await salePost('shifts/start',{openingCash:100});
+  const paper=await salePost('inventory',{name:'Synthetic checkout paper',unit:'sheet',quantityOnHand:10,unitCost:1});
+  const category=await salePost('categories',{name:'Synthetic checkout services'});
+  await salePost('services',{categoryId:category.id,sku:'PAIR-PRINT',name:'Paired print',basePrice:10,pricingMethod:'fixed',
+    consumables:[{inventoryItemId:paper.id,quantityPerUnit:1}]});
+  const reviewInput={sku:'PAIR-PRINT',quantity:2,cashCentavos:750,customerId:customerFixtures[0].id};
+  assert.equal((await request('/api/sync/sale-review',{body:reviewInput})).status,401);
+  await salePost('sync/sale-review',{...reviewInput,customerId:null},400);
+  const preview=await salePost('sync/sale-review',reviewInput,200);
+  assert.equal(preview.sale.totalAmount,20);assert.equal(preview.sale.balanceDue,12.5);
+  assert.equal((await request('/api/bootstrap',{headers:authHeaders})).payload.transactions.length,0);
   const classes=path.join(work,'native-classes'), trust=path.join(work,'native-trust.p12');
   await fs.mkdir(classes);
   execFileSync('keytool',['-importcert','-noprompt','-alias','synthetic-pos','-file',cert,
@@ -132,6 +148,16 @@ try {
       assert.equal(finalCustomers.status,200);
       for(const name of ['Synthetic Android customer creation','Synthetic Android recovered customer'])
         assert.equal(finalCustomers.payload.customers.filter(c=>c.name===name).length,1);
+      const ledger=(await request('/api/bootstrap',{headers:authHeaders})).payload;
+      assert.equal(ledger.transactions.length,1);
+      const [sale]=ledger.transactions;
+      assert.equal(sale.customerId,customerFixtures[0].id);
+      assert.equal(sale.amountPaid,7.5);assert.equal(sale.balanceDue,12.5);
+      assert.equal(ledger.customers.find(c=>c.id===sale.customerId).outstandingBalance,12.5);
+      assert.equal(ledger.shifts.find(s=>s.id===shift.id).expectedCash,107.5);
+      assert.equal(ledger.inventory.find(i=>i.id===paper.id).quantityOnHand,8);
+      assert.equal(ledger.stockMovements.filter(m=>m.inventoryItemId===paper.id&&m.movementType==='sale_deduction').length,1);
+      console.log('NATIVE_PAIRED_SALE_PASS: lost reply and reconnect yielded one sale, one deduction and exact drawer and credit balances');
       console.log('NATIVE_INSTALLED_CUSTOMER_CREATION_PASS: actual UI creation and exact durable retry');
       console.log('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS: authenticated customer names, navigation and disconnect clearing');
       console.log('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS: actual pairing, cancel, local save, explicit send, durable acknowledgment, rejection, review, closure and fresh replacement');

@@ -12,7 +12,7 @@ final class SyncCustomerPending {
     private static final Object LOCK=new Object();
     private final SharedPreferences prefs;
     SyncCustomerPending(Context context){prefs=context.getApplicationContext().getSharedPreferences("sync_customer_pending_v1",Context.MODE_PRIVATE);}
-    private static String scope(SyncSessionExchange.Session s){
+    static String scope(SyncSessionExchange.Session s){
         try{return Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest((s.origin.identity()+"\n"+s.owner).getBytes(StandardCharsets.UTF_8)));}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
