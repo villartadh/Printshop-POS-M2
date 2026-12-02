@@ -66,11 +66,12 @@ export function reviewSnapshot(file){
  if(!fs.lstatSync(absolute).isFile())throw Error('Regular verified backup file required');
  for(const suffix of ['-wal','-shm','-journal'])if(fs.existsSync(absolute+suffix))throw Error('Use a standalone verified backup without SQLite sidecars');
  const hash=()=>createHash('sha256').update(fs.readFileSync(absolute)).digest('hex');
- const before=hash();verify(absolute);
+ const before=hash();const version=verify(absolute);
+ if(version===0)throw Error('Current versioned backup required; do not migrate the backup in place');
  const db=new DatabaseSync(absolute,{readOnly:true});
  let result;
  try{
-  if(![1,2,3].includes(db.prepare('PRAGMA user_version').get().user_version))throw Error('Current versioned backup required; do not migrate the backup in place');
+  if(db.prepare('PRAGMA user_version').get().user_version!==version)throw Error('Backup schema changed during review');
   db.exec('BEGIN');
   try{
    result=reconcileLedger({

@@ -134,7 +134,7 @@ try{
   // This is a schema migration fixture, not an actual v0.9.6 backend execution.
   const v1=path.join(sandbox,'version-one.db');snapshot(live,v1);
   const fixture=new DatabaseSync(v1);
-  try{fixture.exec('DROP TABLE supplier_orders; DROP TABLE monetary_request_cancellations; PRAGMA user_version=1');}finally{fixture.close();}
+  try{fixture.exec('DROP TABLE customer_creation_requests; DROP TABLE supplier_orders; DROP TABLE monetary_request_cancellations; PRAGMA user_version=1');}finally{fixture.close();}
   verify(v1);
   const preserved=inspect(v1,db=>rows(db,'transactions'));
   restoreStoppedDatabase(data,v1);
@@ -149,7 +149,7 @@ try{
  await check('version 2 database without supplier orders migrates and preserves sales',async()=>{
   const v2=path.join(sandbox,'version-two.db');snapshot(live,v2);
   const fixture=new DatabaseSync(v2);
-  try{fixture.exec('DROP TABLE supplier_orders; PRAGMA user_version=2');}finally{fixture.close();}
+  try{fixture.exec('DROP TABLE customer_creation_requests; DROP TABLE supplier_orders; PRAGMA user_version=2');}finally{fixture.close();}
   verify(v2);
   const sales=inspect(v2,db=>rows(db,'transactions'));
   restoreStoppedDatabase(data,v2);
@@ -160,6 +160,21 @@ try{
    assert.equal(db.prepare('SELECT count(*) AS n FROM supplier_orders').get().n,0);
   });
   await stop();verify(live);
+ });
+ await check('version 3 database migrates customer request journal and preserves sales',async()=>{
+  const v3=path.join(sandbox,'version-three.db');snapshot(live,v3);
+  const fixture=new DatabaseSync(v3);
+  try{fixture.exec('DROP TABLE customer_creation_requests; PRAGMA user_version=3');}finally{fixture.close();}
+  assert.equal(verify(v3),3);
+  const sales=inspect(v3,db=>rows(db,'transactions'));
+  restoreStoppedDatabase(data,v3);
+  await start(root);
+  inspect(live,db=>{
+   assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
+   assert.deepEqual(rows(db,'transactions'),sales);
+   assert.equal(db.prepare('SELECT count(*) AS n FROM customer_creation_requests').get().n,0);
+  });
+  await stop();assert.equal(verify(live),4);
  });
  report.status='PASS';
 }catch(e){report.error=e.message;console.error(e.message);process.exitCode=1;}

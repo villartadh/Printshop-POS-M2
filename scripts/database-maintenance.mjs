@@ -39,6 +39,7 @@ export function verify(file) {
       if(requiredTriggers.some(t=>!triggers.has(t)))throw new Error('Current schema missing required inventory alert triggers');
     }
     if(db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Foreign key check failed');
+    return version;
   } finally { db.close(); }
 }
 export function snapshot(source,dest) {
