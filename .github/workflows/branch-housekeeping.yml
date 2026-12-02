@@ -1,0 +1,46 @@
+name: Verified branch housekeeping
+on:
+  push:
+    branches: [maintenance/branch-housekeeping]
+concurrency:
+  group: printshop-pos-branch-housekeeping
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  preview:
+    if: github.repository == 'villartadh/Printshop-POS-M2' && github.ref == 'refs/heads/maintenance/branch-housekeeping' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test fail-closed policy
+        run: python3 tools/branch-housekeeping/test_cleanup.py
+      - name: Preview exact recovery plan (read-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/branch-housekeeping/cleanup.py preview
+  apply:
+    needs: preview
+    if: github.repository == 'villartadh/Printshop-POS-M2' && github.ref == 'refs/heads/maintenance/branch-housekeeping' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: true
+      - name: Revalidate, record recovery SHAs, delete with exact lease, verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOUSEKEEPING_APPLY: '1'
+        run: python3 tools/branch-housekeeping/cleanup.py apply
