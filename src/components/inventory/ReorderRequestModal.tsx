@@ -8,12 +8,12 @@ import {escapeHtml} from '../../shared/printDocument.ts';
 import {openPrintPreview} from '../../services/printService.ts';
 import {downloadCsv} from '../../services/hardwareService.ts';
 
-export function ReorderRequestModal({onClose}:{onClose:()=>void}){
+export function ReorderRequestModal({onClose, supplierName}:{onClose:()=>void; supplierName?:string}){
   const {inventory,inventoryState,loadingData,dataError,isOnline,settings,notify,session}=useApp();
   const [scope,setScope]=useState<ReorderScope>('all');
   const [excluded,setExcluded]=useState<string[]>([]);
   const [overrides,setOverrides]=useState<Record<string,string>>({});
-  const rows=useMemo(()=>reorderRows(inventory,scope),[inventory,scope]);
+  const rows=useMemo(()=>reorderRows(inventory,scope,supplierName),[inventory,scope,supplierName]);
   const selected=rows.filter(r=>!excluded.includes(r.item.id)).map(r=>{
     const quantity=overrides[r.item.id]===undefined?r.quantity:Number(overrides[r.item.id]);
     return {...r,quantity,estimatedCost:Number((quantity*r.item.unitCost).toFixed(2))};
@@ -32,7 +32,7 @@ export function ReorderRequestModal({onClose}:{onClose:()=>void}){
   const exportCsv=()=>{if(!canExport)return;downloadCsv(reference+'.csv',['Document status','Supplier','Contact','Supplier SKU','Item','SKU','Unit','On hand','Reserved','Available','Reorder level','Critical minimum','Order quantity','Unit cost estimate','Total estimate','Currency'],groups.flatMap(g=>g.rows.map(r=>['Draft estimate',g.supplier,g.contact,r.supplier.supplierSku||'',r.item.name,r.item.sku,r.item.unit,r.item.quantityOnHand,r.item.reservedQuantity??0,r.available,r.item.reorderLevel,r.item.minimumThreshold??0,r.quantity,r.item.unitCost,r.estimatedCost,settings.taxAndCurrency.currencyCode].map(procurementCsvCell))));};
   const print=()=>{if(!canExport)return;try{openPrintPreview(reference,'<div class="font-bold">DRAFT REORDER REQUEST — NOT A PURCHASE ORDER</div>'+lines().split('\n').slice(1).map(l=>'<div>'+escapeHtml(l)+'</div>').join(''),'A4',80);}catch(e){notify(e instanceof Error?e.message:'Unable to open print preview','error');}};
   const copy=async()=>{if(!canExport)return;try{await navigator.clipboard.writeText(lines());notify('Draft reorder request copied.','success');}catch{notify('Clipboard unavailable. Use CSV export instead.','error');}};
-  return <Modal open onClose={onClose} title="Supplier Reorder Request" subtitle="Draft procurement estimate · No stock or expense changes" maxWidth="xl"
+  return <Modal open onClose={onClose} title={supplierName ? `Reorder request · ${supplierName}` : "Supplier Reorder Request"} subtitle="Draft procurement estimate · No stock or expense changes" maxWidth="xl"
     footer={<div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={onClose}>Close</Button><Button variant="outline" size="sm" disabled={!canExport} onClick={()=>void copy()}>Copy Request</Button><Button variant="outline" size="sm" disabled={!canExport} onClick={exportCsv}>Export CSV</Button><Button size="sm" disabled={!canExport} onClick={print}>Print Request</Button></div>}>
     {!allowed?<p>Administrator or manager access required.</p>:<div className="space-y-4">
       <p className="text-sm">Recommendations use available stock after reservations. Quantities and supplier prices are estimates; no order is submitted or saved.</p>

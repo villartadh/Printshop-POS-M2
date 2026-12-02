@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { extractSupplierInfo } from '../../shared/inventoryModel.ts';
 import type { InventoryItem } from '../../types/inventory.ts';
-import { Input } from '../ui/Primitives.tsx';
+import { ReorderRequestModal } from './ReorderRequestModal.tsx';
+import { Button, Input } from '../ui/Primitives.tsx';
 import { Modal } from '../ui/Overlays.tsx';
 
 interface Props {
@@ -12,6 +13,7 @@ interface Props {
 
 export function SupplierDirectory({ items, onClose, onSelect }: Props) {
   const [search, setSearch] = useState('');
+  const [reorderSupplier, setReorderSupplier] = useState<string | null>(null);
   const directory = useMemo(() => {
     const groups = new Map<string, { name: string; materials: InventoryItem[] }>();
     for (const item of items) {
@@ -32,6 +34,9 @@ export function SupplierDirectory({ items, onClose, onSelect }: Props) {
     });
     return matches.length ? [{ name, matches }] : [];
   });
+  if (reorderSupplier !== null) {
+    return <ReorderRequestModal supplierName={reorderSupplier} onClose={() => setReorderSupplier(null)} />;
+  }
   return (
     <Modal open onClose={onClose} title="Supplier directory" maxWidth="lg">
       <Input aria-label="Search supplier directory" placeholder="Search supplier, contact, material or SKU"
@@ -39,7 +44,11 @@ export function SupplierDirectory({ items, onClose, onSelect }: Props) {
       {sections.length === 0 && <p className="py-4">{query ? 'No matching suppliers or materials.' : 'No suppliers assigned to active inventory.'}</p>}
       {sections.map(({ name, matches }) => (
         <section key={name} className="mt-4">
-          <h3 className="font-semibold">{name}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">{name}</h3>
+            <Button variant="outline" size="sm" onClick={() => setReorderSupplier(name)}
+              aria-label={`Review reorder for ${name}`}>Review reorder</Button>
+          </div>
           {matches.map(item => {
             const { contact, supplierSku } = extractSupplierInfo(item);
             return (
