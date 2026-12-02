@@ -71,6 +71,19 @@ class SafetyTest(unittest.TestCase):
             tip.return_value = None
             self.assertFalse(c.eligible(PLAN, ITEM))
 
+    def test_push_and_pr_runs_share_a_commit(self):
+        def run(number, event, conclusion="success"):
+            return {"id": number, "run_number": number, "head_sha": SHA,
+                    "workflow_id": c.GATES["software"], "head_repository": {"full_name": c.REPO},
+                    "head_branch": "develop", "event": event, "status": "completed", "conclusion": conclusion}
+        push, pr = run(30, "push"), run(31, "pull_request")
+        item = {"sha": SHA, "gates": {"software": 30}}
+        with patch.object(c, "api", return_value=push), patch.object(c, "pages", return_value=[pr, push]):
+            c.check_gates(item, "develop", integration=True)
+        with patch.object(c, "api", return_value=push), patch.object(c, "pages", return_value=[run(32, "push", "failure"), pr, push]):
+            with self.assertRaises(RuntimeError):
+                c.check_gates(item, "develop", integration=True)
+
     def test_green_gate(self):
         run = {"head_sha": SHA, "workflow_id": c.GATES["software"], "head_repository": {"full_name": c.REPO}, "status": "completed", "conclusion": "success", "head_branch": "develop", "event": "push"}
         self.assertTrue(c.gate_is_green(run, SHA, c.GATES["software"], "develop", True))

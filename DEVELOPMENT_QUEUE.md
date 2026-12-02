@@ -23,3 +23,15 @@ Verified develop `1a4df54af341769ebd726de434e2a6c9693490d4`: software 4678078406
 - `feature/native-database-lifecycle` recovery `d7fad0040f5afd2ad96440f3f52bde3577ed0a69`; gates software 46321033854, android 46321033862; integrated `1a4df54af341769ebd726de434e2a6c9693490d4`.
 - `feature/native-owner-backup` recovery `29c30a57d72bb36879dc178cac7a106bcea38003`; gates software 46323209223, android 46323209144; integrated `1a4df54af341769ebd726de434e2a6c9693490d4`.
 - `feature/native-sync-restore` recovery `8b5ada349e1fc74ae0da86b46cf14df5b99fbeed`; gates software 46315938556, android 46315938567; integrated `1a4df54af341769ebd726de434e2a6c9693490d4`.
+
+## Recovery record for merged feature branches
+
+Integrated develop commit `9ac371e3d3bb9a065f94576f4dfb489032efddab`. Verified push runs 46915060333 and 46915060646. The following refs are eligible for removal only after the housekeeping workflow confirms their exact tips, ancestry, acceptance and absence of active dependencies.
+
+- `feature/native-android-ordinary-auth` at `a4094d6a592fb9e310329a4ad9b65fd67ae13e14`
+- `feature/native-android-ordinary-cashier` at `2cec076a51947378683a59993692cfa6053943ad`
+- `feature/native-android-sync` at `1678d866d4989d8fa9593caef8a7e11f2f053d1f`
+- `feature/native-database-lifecycle` at `d7fad0040f5afd2ad96440f3f52bde3577ed0a69`
+- `feature/native-owner-backup` at `29c30a57d72bb36879dc178cac7a106bcea38003`
+- `feature/native-sync-restore` at `8b5ada349e1fc74ae0da86b46cf14df5b99fbeed`
+- `feature/customer-sync` at `9ac371e3d3bb9a065f94576f4dfb489032efddab`

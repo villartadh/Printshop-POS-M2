@@ -3,10 +3,10 @@
   "repository": "villartadh/Printshop-POS-M2",
   "apply": true,
   "develop": {
-    "sha": "1a4df54af341769ebd726de434e2a6c9693490d4",
+    "sha": "9ac371e3d3bb9a065f94576f4dfb489032efddab",
     "gates": {
-      "software": 46780784060,
-      "android": 46780784145
+      "software": 46915060333,
+      "android": 46915060646
     }
   },
   "branches": [
@@ -57,6 +57,14 @@
       "gates": {
         "software": 46315938556,
         "android": 46315938567
+      }
+    },
+    {
+      "name": "feature/customer-sync",
+      "sha": "9ac371e3d3bb9a065f94576f4dfb489032efddab",
+      "gates": {
+        "software": 46915072862,
+        "android": 46915072870
       }
     }
   ]

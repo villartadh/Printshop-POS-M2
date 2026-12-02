@@ -25,8 +25,9 @@ def valid_sha(value):
 
 
 def valid_branch(name):
-    # Deliberately restrict this lane to approved native product branches.
-    return isinstance(name, str) and re.fullmatch(r"feature/native-[a-z0-9]+(?:-[a-z0-9]+)*", name) is not None
+    # Customer sync joined the integrated native product branches.
+    return isinstance(name, str) and (name == "feature/customer-sync" or
+                                      re.fullmatch(r"feature/native-[a-z0-9]+(?:-[a-z0-9]+)*", name) is not None)
 
 
 def validate_plan(plan):
@@ -120,6 +121,12 @@ def check_gates(item, name, integration=False):
         guard(run.get("id") == run_id and gate_is_green(run, item["sha"], workflow, name, integration), f"{name}: {kind} gate not green for exact SHA")
         matches = list(pages(f"actions/workflows/{workflow}/runs", {"head_sha": item["sha"]}, "workflow_runs"))
         guard(bool(matches), f"{name}: no exact-head workflow runs")
+        # A develop push can also trigger a separate PR against main on the same SHA.
+        # The integration record must match the newest develop integration run.
+        if integration:
+            matches = [r for r in matches if r.get("head_branch") == "develop"
+                       and r.get("event") in ("push", "workflow_dispatch")]
+            guard(bool(matches), "No develop integration run for the expected SHA")
         latest = max(matches, key=lambda x: (x["run_number"], x.get("run_attempt", 1)))
         guard(latest.get("id") == run_id and latest.get("run_attempt", 1) == run.get("run_attempt", 1) and gate_is_green(latest, item["sha"], workflow, name, integration), f"{name}: newer or non-green {kind} attempt")
 
