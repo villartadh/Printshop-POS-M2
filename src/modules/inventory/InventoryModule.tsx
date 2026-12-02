@@ -25,6 +25,7 @@ import {
   InventoryItemDialog,
   type InventoryItemFormValues,
 } from '../../components/inventory/InventoryItemDialog.tsx';
+import { SupplierDirectory } from '../../components/inventory/SupplierDirectory.tsx';
 import { InventoryTable } from '../../components/inventory/InventoryTable.tsx';
 import { ReorderRequestModal } from '../../components/inventory/ReorderRequestModal.tsx';
 import { InventoryHistory } from '../../components/inventory/InventoryHistory.tsx';
@@ -84,6 +85,8 @@ export const InventoryModule: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState<InventoryItemType | 'all'>('all');
   const [sortKey, setSortKey] = useState<InventorySortKey>('name');
   const [sortDir, setSortDir] = useState<InventorySortDirection>('asc');
+
+  const [supplierDirectoryOpen, setSupplierDirectoryOpen] = useState(false);
 
   // Modals
   const [itemModalOpen, setItemModalOpen] = useState(false);
@@ -356,6 +359,11 @@ export const InventoryModule: React.FC = () => {
         </div>
       )}
 
+      {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setSupplierDirectoryOpen(true)}>Supplier directory</Button>}
+      {canEditCatalog && supplierDirectoryOpen && (
+        <SupplierDirectory items={inventory} onClose={() => setSupplierDirectoryOpen(false)}
+          onSelect={(id) => { setSupplierDirectoryOpen(false); setDetailItemId(id); }} />
+      )}
       {canEditCatalog && <Button variant="outline" size="sm" onClick={()=>setReorderOpen(true)}>Create Reorder Request</Button>}
       {reorderOpen && canEditCatalog && <ReorderRequestModal onClose={()=>setReorderOpen(false)}/>}
       {canEditCatalog&&<Button size="sm" variant="outline" onClick={()=>setArchiveOpen(true)}>Archived Inventory</Button>}

@@ -1,0 +1,59 @@
+import React, { useMemo, useState } from 'react';
+import { extractSupplierInfo } from '../../shared/inventoryModel.ts';
+import type { InventoryItem } from '../../types/inventory.ts';
+import { Input } from '../ui/Primitives.tsx';
+import { Modal } from '../ui/Overlays.tsx';
+
+interface Props {
+  items: InventoryItem[];
+  onClose: () => void;
+  onSelect: (id: string) => void;
+}
+
+export function SupplierDirectory({ items, onClose, onSelect }: Props) {
+  const [search, setSearch] = useState('');
+  const directory = useMemo(() => {
+    const groups = new Map<string, { name: string; materials: InventoryItem[] }>();
+    for (const item of items) {
+      const name = extractSupplierInfo(item).name.trim();
+      if (!name || item.archivedAt) continue;
+      const key = name.toLowerCase();
+      const group = groups.get(key) ?? { name, materials: [] };
+      group.materials.push(item);
+      groups.set(key, group);
+    }
+    return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [items]);
+  const query = search.trim().toLowerCase();
+  const sections = directory.flatMap(({ name, materials }) => {
+    const matches = materials.filter(item => {
+      const supplier = extractSupplierInfo(item);
+      return [name, item.name, supplier.contact, supplier.supplierSku].some(value => value.toLowerCase().includes(query));
+    });
+    return matches.length ? [{ name, matches }] : [];
+  });
+  return (
+    <Modal open onClose={onClose} title="Supplier directory" maxWidth="lg">
+      <Input aria-label="Search supplier directory" placeholder="Search supplier, contact, material or SKU"
+        value={search} onChange={event => setSearch(event.target.value)} />
+      {sections.length === 0 && <p className="py-4">{query ? 'No matching suppliers or materials.' : 'No suppliers assigned to active inventory.'}</p>}
+      {sections.map(({ name, matches }) => (
+        <section key={name} className="mt-4">
+          <h3 className="font-semibold">{name}</h3>
+          {matches.map(item => {
+            const { contact, supplierSku } = extractSupplierInfo(item);
+            return (
+              <button key={item.id} type="button" onClick={() => onSelect(item.id)}
+                className="block w-full text-left py-2 border-b border-[var(--pos-border)]">
+                <span className="block">{item.name}</span>
+                <span className="text-sm text-[var(--pos-text-muted)]">
+                  {[contact, supplierSku && `SKU ${supplierSku}`].filter(Boolean).join(' · ')}
+                </span>
+              </button>
+            );
+          })}
+        </section>
+      ))}
+    </Modal>
+  );
+}
