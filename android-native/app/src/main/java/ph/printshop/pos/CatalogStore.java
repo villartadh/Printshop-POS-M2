@@ -476,8 +476,14 @@ public final class CatalogStore extends SQLiteOpenHelper {
 
     ProductionPolicy.Setting setAuthorizedOrdinaryProductionPolicy(String token, String serviceId,
             long catalogRevision, long policyRevision, boolean enabled) {
-        return ordinaryOwnerTransaction(db -> ProductionPolicy.set(db, requireOrdinaryOwner(db, token),
-                serviceId, catalogRevision, policyRevision, enabled, System.currentTimeMillis()));
+        return ordinaryOwnerTransaction(db -> {
+            CashierJournal.Principal owner = requireOrdinaryOwner(db, token);
+            CatalogEntry service = read(db, serviceId);
+            if (service.kind != CatalogEntry.Kind.SERVICE || service.archived || service.revision != catalogRevision)
+                throw new IllegalStateException("Service changed. Reload the production setting.");
+            return ProductionPolicy.set(db, owner, serviceId, catalogRevision, policyRevision,
+                    enabled, System.currentTimeMillis());
+        });
     }
 
     static final class OrdinaryPricingView {
