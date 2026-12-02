@@ -2535,6 +2535,14 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require(reopened.cancelAuthorizedOrdinaryQuotation(cashier,quotationId,"Synthetic cancellation").cancelled,"Ordinary quote cancellation");
                     rejectStock(()->reopened.prepareAuthorizedOrdinaryQuotationCash(cashier,saleShift,quotationId,stockId(),500));
 
+                    require(!reopened.authorizedOrdinaryProductionPolicy(token,saleService.id).setting.enabled,
+                            "Ordinary production policy must default to off");
+                    rejectStock(()->reopened.authorizedOrdinaryProductionPolicy(cashier,saleService.id));
+                    rejectStock(()->reopened.setAuthorizedOrdinaryProductionPolicy(cashier,saleService.id,1,0,true));
+                    rejectStock(()->reopened.setAuthorizedOrdinaryProductionPolicy(token,saleService.id,2,0,true));
+                    require(reopened.setAuthorizedOrdinaryProductionPolicy(token,saleService.id,1,0,true).enabled,
+                            "Owner enabled automatic ordinary jobs");
+                    rejectStock(()->reopened.setAuthorizedOrdinaryProductionPolicy(token,saleService.id,1,0,false));
                     String saleId=stockId();
                     CheckoutPlan.Proposal sale=reopened.prepareAuthorizedOrdinaryCheckout(cashier,saleShift,saleId,selected,saleInput);
                     rejectStock(()->reopened.stageAuthorizedOrdinaryCheckout(token,saleShift,sale));
@@ -2550,9 +2558,11 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     ReceiptDocument receipt=reopened.authorizedOrdinaryReceiptDocument(cashier,saleId,false);
                     require(!receipt.training&&receipt.total==250,"Ordinary receipt snapshot");
                     require(reopened.authorizedOrdinaryReceiptPage(cashier,0).size()==1,"Ordinary receipt history");
-                    String jobEvent=stockId();
-                    require(reopened.appendAuthorizedOrdinaryJob(cashier,saleId,jobEvent,0,ProductionWorkflow.Status.PENDING,"Synthetic job").revision==1,"Ordinary job stage");
-                    require(reopened.appendAuthorizedOrdinaryJob(cashier,saleId,jobEvent,0,ProductionWorkflow.Status.PENDING,"Synthetic job").revision==1,"Job replay changed revision");
+                    ProductionJournal.Job automaticJob=reopened.authorizedOrdinaryJob(cashier,saleId);
+                    require(automaticJob.revision==1&&automaticJob.status==ProductionWorkflow.Status.PENDING,
+                            "Applied ordinary sale must create exactly one pending job across replay");
+                    require(!reopened.setAuthorizedOrdinaryProductionPolicy(token,saleService.id,1,1,false).enabled,
+                            "Owner disabled automatic jobs for future sales");
                     rejectStock(()->reopened.appendAuthorizedOrdinaryJob(cashier,saleId,stockId(),0,ProductionWorkflow.Status.PENDING,"Duplicate"));
                     rejectStock(()->reopened.authorizedFixtureJobs(cashier,0));
                     require(reopened.authorizedOrdinaryJobs(cashier,0).size()==1&&reopened.authorizedOrdinaryJobHistory(cashier,saleId,0).size()==1,"Ordinary job history");

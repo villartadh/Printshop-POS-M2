@@ -568,6 +568,7 @@ public final class OrdinaryOwnerActivity extends Activity {
             if(!archived&&kind==CatalogEntry.Kind.SERVICE){
                 button("Pricing "+item.name,()->loadPricing(item.id,offset));
                 button("Materials "+item.name,()->loadRecipe(item.id,offset,0,""));
+                button("Production "+item.name, () -> loadProductionPolicy(item.id, offset, ""));
             }
             button((archived?"Restore ":"Archive ")+item.name,()->confirmArchive(kind,item,offset));
         }
@@ -621,6 +622,53 @@ public final class OrdinaryOwnerActivity extends Activity {
             }
         });
     }
+    private void loadProductionPolicy(String serviceId, int offset, String notice) {
+        int ticket = ++generation;
+        surface();
+        status.setText("Loading production settings…");
+        worker.execute(() -> {
+            try (CatalogStore store = new CatalogStore(getApplicationContext())) {
+                CatalogStore.OrdinaryProductionPolicyView view =
+                        store.authorizedOrdinaryProductionPolicy(token, serviceId);
+                post(ticket, () -> {
+                    surface();
+                    status.setText(notice.isEmpty() ? "Automatic production jobs" : notice);
+                    text(view.service.name, 20);
+                    text(view.setting.enabled ? "Enabled for new sales" : "Disabled for new sales", 16);
+                    boolean enable = !view.setting.enabled;
+                    String action = enable ? "Enable automatic jobs" : "Disable automatic jobs";
+                    button(action, () -> new android.app.AlertDialog.Builder(this)
+                            .setTitle(action)
+                            .setMessage(enable
+                                    ? "New sales for this service will create a production job automatically."
+                                    : "New sales for this service will require manual job creation.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Confirm", (dialog, which) -> saveProductionPolicy(view, offset, enable))
+                            .show());
+                    button("Back to services", () -> loadCatalog(CatalogEntry.Kind.SERVICE, false, offset, ""));
+                });
+            } catch (RuntimeException ex) {
+                post(ticket, this::catalogUnavailable);
+            }
+        });
+    }
+
+    private void saveProductionPolicy(CatalogStore.OrdinaryProductionPolicyView view, int offset, boolean enabled) {
+        int ticket = ++generation;
+        surface();
+        status.setText("Saving production settings…");
+        worker.execute(() -> {
+            try (CatalogStore store = new CatalogStore(getApplicationContext())) {
+                store.setAuthorizedOrdinaryProductionPolicy(token, view.service.id, view.service.revision,
+                        view.setting.revision, enabled);
+                post(ticket, () -> loadProductionPolicy(view.service.id, offset, "Production settings saved."));
+            } catch (RuntimeException ex) {
+                post(ticket, () -> loadProductionPolicy(view.service.id, offset,
+                        "Save could not be confirmed. Review the current setting."));
+            }
+        });
+    }
+
     private void loadPricing(String id,int offset){
         int ticket=++generation;surface();status.setText("Loading protected pricing…");
         worker.execute(()->{

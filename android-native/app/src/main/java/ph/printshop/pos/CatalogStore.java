@@ -454,6 +454,32 @@ public final class CatalogStore extends SQLiteOpenHelper {
         if(fixtureCheckoutWrites||token==null)throw new IllegalStateException("Ordinary owner sign in required");
         return token;
     }
+    static final class OrdinaryProductionPolicyView {
+        final CatalogEntry service;
+        final ProductionPolicy.Setting setting;
+
+        OrdinaryProductionPolicyView(CatalogEntry service, ProductionPolicy.Setting setting) {
+            this.service = service;
+            this.setting = setting;
+        }
+    }
+
+    OrdinaryProductionPolicyView authorizedOrdinaryProductionPolicy(String token, String serviceId) {
+        return ordinaryOwnerTransaction(db -> {
+            requireOrdinaryOwner(db, token);
+            CatalogEntry service = read(db, serviceId);
+            if (service.kind != CatalogEntry.Kind.SERVICE || service.archived)
+                throw new IllegalStateException("Active service required");
+            return new OrdinaryProductionPolicyView(service, ProductionPolicy.read(db, serviceId));
+        });
+    }
+
+    ProductionPolicy.Setting setAuthorizedOrdinaryProductionPolicy(String token, String serviceId,
+            long catalogRevision, long policyRevision, boolean enabled) {
+        return ordinaryOwnerTransaction(db -> ProductionPolicy.set(db, requireOrdinaryOwner(db, token),
+                serviceId, catalogRevision, policyRevision, enabled, System.currentTimeMillis()));
+    }
+
     static final class OrdinaryPricingView {
         final CatalogEntry service;final PricingProfile profile;
         OrdinaryPricingView(CatalogEntry service,PricingProfile profile){this.service=service;this.profile=profile;}
