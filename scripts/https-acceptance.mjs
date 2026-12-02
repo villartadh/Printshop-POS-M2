@@ -157,7 +157,7 @@ try {
       assert.equal(ledger.shifts.find(s=>s.id===shift.id).expectedCash,107.5);
       assert.equal(ledger.inventory.find(i=>i.id===paper.id).quantityOnHand,8);
       assert.equal(ledger.stockMovements.filter(m=>m.inventoryItemId===paper.id&&m.movementType==='sale_deduction').length,1);
-      console.log('NATIVE_PAIRED_SALE_PASS: lost reply and reconnect yielded one sale, one deduction and exact drawer and credit balances');
+      console.log('NATIVE_PAIRED_SALE_PASS: lost reply and reopening the Android pairing screen yielded one sale, one deduction and exact drawer and credit balances');
       console.log('NATIVE_INSTALLED_CUSTOMER_CREATION_PASS: actual UI creation and exact durable retry');
       console.log('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS: authenticated customer names, navigation and disconnect clearing');
       console.log('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS: actual pairing, cancel, local save, explicit send, durable acknowledgment, rejection, review, closure and fresh replacement');

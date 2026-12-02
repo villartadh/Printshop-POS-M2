@@ -68,46 +68,80 @@ final class NativeDesktopSyncSmoke {
             }catch(IllegalArgumentException expected){}
         }finally{HttpsURLConnection.setDefaultSSLSocketFactory(previous);}
     }
-    /** Exercise production widgets and the application database, without injecting a session or transport. */
+    private static void pair(android.app.Instrumentation test,android.app.Activity screen,Bundle args)throws Exception{
+        test.waitForIdleSync();
+        field(test,screen,R.id.sync_origin,args.getString("sync_origin"));
+        field(test,screen,R.id.sync_username,args.getString("sync_user"));
+        field(test,screen,R.id.sync_password,args.getString("sync_password"));
+        click(test,screen,R.id.sync_review);
+        awaitStatus(test,screen,"Verify desktop address: "+SyncOriginPolicy.parse(args.getString("sync_origin")).identity());
+        click(test,screen,R.id.sync_confirm);
+        awaitStatus(test,screen,"Connected — inventory not loaded");
+        main(test,()->require(((android.widget.EditText)screen.findViewById(R.id.sync_password)).length()==0,"password retained"));
+    }
+    private static void assertSaleResult(byte[] request,byte[] reply,String expected){
+        try{
+            var sent=new org.json.JSONObject(new String(request,java.nio.charset.StandardCharsets.UTF_8)).getJSONArray("mutations");
+            var results=new org.json.JSONObject(new String(reply,java.nio.charset.StandardCharsets.UTF_8)).getJSONArray("results");
+            require(sent.length()==1&&results.length()==1,"expected one paired sale result");
+            var result=results.getJSONObject(0);
+            require(sent.getJSONObject(0).getString("clientMutationId").equals(result.getString("clientMutationId")),
+                "desktop acknowledged a different sale request");
+            require(expected.equals(result.getString("status")),"expected paired sale status: "+expected);
+        }catch(org.json.JSONException ex){throw new AssertionError("malformed paired sale result",ex);}
+    }
+    private static void submitWithoutConfirmation(android.app.Instrumentation test,android.app.Activity screen,Bundle args,
+        java.util.concurrent.atomic.AtomicReference<byte[]> firstRequest)throws Exception{
+        field(test,screen,R.id.desktop_sku,"PAIR-PRINT");
+        field(test,screen,R.id.desktop_quantity,"2");
+        field(test,screen,R.id.desktop_customer,args.getString("sync_customer_a"));
+        field(test,screen,R.id.desktop_cash,"7.50");
+        click(test,screen,R.id.desktop_sale_review);
+        awaitSaleText(test,screen,"Balance PHP 12.5");
+        var paired=(SyncPairingActivity)screen;
+        // The real desktop commits the request. Discard the first reply at the device boundary.
+        main(test,()->paired.desktopSale.submitTransport=(origin,bearer,body)->{
+            byte[] reply=SyncHttpsTransport.post(origin,bearer,body);
+            assertSaleResult(body,reply,"applied");
+            require(firstRequest.compareAndSet(null,body.clone()),"first screen submitted more than once");
+            throw new IOException("synthetic lost confirmation");
+        });
+        click(test,screen,R.id.desktop_sale_send);
+        awaitSaleText(test,screen,"Sale unconfirmed");
+        require(firstRequest.get()!=null,"desktop did not respond before the simulated confirmation loss");
+    }
+
+    /** Exercise production widgets and storage. Discard only the test sale's first server response. */
     private static void verifyOperator(android.app.Instrumentation test,Bundle args,SyncOutboxStore.ActiveSession observer,SyncOutboxStore observerStore,String id)throws Exception{
         var intent=new android.content.Intent(android.content.Intent.ACTION_MAIN);
         intent.setClassName(test.getTargetContext().getPackageName(),SyncPairingActivity.class.getName());
         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        var firstRequest=new java.util.concurrent.atomic.AtomicReference<byte[]>();
+        android.app.Activity beforeRestart=test.startActivitySync(intent);
+        try{
+            pair(test,beforeRestart,args);
+            submitWithoutConfirmation(test,beforeRestart,args,firstRequest);
+        }finally{main(test,beforeRestart::finish);}
+        test.waitForIdleSync();
+
         android.app.Activity screen=test.startActivitySync(intent);
         final String note="Synthetic operator UI adjustment";
         try{
-            test.waitForIdleSync();
-            field(test,screen,R.id.sync_origin,args.getString("sync_origin"));
-            field(test,screen,R.id.sync_username,args.getString("sync_user"));
-            field(test,screen,R.id.sync_password,args.getString("sync_password"));
-            click(test,screen,R.id.sync_review);
-            awaitStatus(test,screen,"Verify desktop address: "+SyncOriginPolicy.parse(args.getString("sync_origin")).identity());
-            click(test,screen,R.id.sync_confirm);
-            awaitStatus(test,screen,"Connected — inventory not loaded");
-            main(test,()->require(((android.widget.EditText)screen.findViewById(R.id.sync_password)).length()==0,"password retained"));
-            field(test,screen,R.id.desktop_sku,"PAIR-PRINT");
-            field(test,screen,R.id.desktop_quantity,"2");
-            field(test,screen,R.id.desktop_customer,args.getString("sync_customer_a"));
-            field(test,screen,R.id.desktop_cash,"7.50");
-            click(test,screen,R.id.desktop_sale_review);
+            pair(test,screen,args);
+            require(screen!=beforeRestart,"pairing activity was reused instead of reopened");
             awaitSaleText(test,screen,"Balance PHP 12.5");
+            require(readText(test,screen,R.id.desktop_sale_send).startsWith("Retry"),"saved sale missing after reopening");
             var paired=(SyncPairingActivity)screen;
-            // The real desktop commits the request. Discard the first reply at the device boundary.
             main(test,()->paired.desktopSale.submitTransport=(origin,bearer,body)->{
-                SyncHttpsTransport.post(origin,bearer,body);
-                throw new IOException("synthetic lost confirmation");
+                require(java.util.Arrays.equals(firstRequest.get(),body),"reopened screen changed the reviewed sale request");
+                byte[] reply=SyncHttpsTransport.post(origin,bearer,body);
+                assertSaleResult(body,reply,"duplicate");
+                return reply;
             });
             click(test,screen,R.id.desktop_sale_send);
-            awaitSaleText(test,screen,"Sale unconfirmed");
-            click(test,screen,R.id.sync_cancel);
-            main(test,()->paired.desktopSale.submitTransport=SyncHttpsTransport::post);
-            field(test,screen,R.id.sync_password,args.getString("sync_password"));
-            click(test,screen,R.id.sync_review);click(test,screen,R.id.sync_confirm);
-            awaitStatus(test,screen,"Connected — inventory not loaded");
-            awaitSaleText(test,screen,"Balance PHP 12.5");
-            require(readText(test,screen,R.id.desktop_sale_send).startsWith("Retry"),"saved sale missing after reconnect");
-            click(test,screen,R.id.desktop_sale_send);
             awaitSaleText(test,screen,"Desktop sale confirmed");
+            main(test,()->require(screen.findViewById(R.id.desktop_sale_send).getVisibility()==android.view.View.GONE,
+                "confirmed sale still offered for retry"));
             click(test,screen,R.id.sync_customer_load);
             awaitStatus(test,screen,"Desktop customer directory · read only");
             String first=readText(test,screen,R.id.sync_customer_details);
