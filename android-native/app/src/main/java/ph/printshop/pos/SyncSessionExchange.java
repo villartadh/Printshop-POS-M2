@@ -109,6 +109,30 @@ final class SyncSessionExchange {
             return new InventoryRead(active,session,epoch,snapshot,requestedAt);
         }
     }
+    static final class CustomerRead {
+        private final ActiveSession active;private final Session session;private final long epoch;
+        private final SyncInventorySnapshot.Customers snapshot;
+        private CustomerRead(ActiveSession active,Session session,long epoch,SyncInventorySnapshot.Customers snapshot){
+            this.active=active;this.session=session;this.epoch=epoch;this.snapshot=snapshot;
+        }
+        SyncInventorySnapshot.Customers current(Instant now){
+            synchronized(active){requireInventory(active.match(session,epoch),now);return snapshot;}
+        }
+    }
+    static CustomerRead customers(ActiveSession active,Supplier<Instant> clock,InventoryTransport transport)throws IOException{
+        if(active==null||clock==null||transport==null)throw invalid();
+        Session session;long epoch;
+        synchronized(active){session=active.get();epoch=active.epoch();requireInventory(session,clock.get());}
+        byte[] bytes;
+        try{bytes=transport.get(session.origin,session.bearer);}
+        catch(IOException|RuntimeException e){throw new IOException("Synchronization customer exchange failed");}
+        synchronized(active){
+            requireInventory(active.match(session,epoch),clock.get());
+            var snapshot=SyncInventorySnapshot.Customers.decode(bytes,session,clock.get());
+            requireInventory(active.match(session,epoch),clock.get());
+            return new CustomerRead(active,session,epoch,snapshot);
+        }
+    }
     private static void requireInventory(Session session,Instant now){
         if(session==null||now==null||!now.isBefore(session.expires))throw invalid();
     }

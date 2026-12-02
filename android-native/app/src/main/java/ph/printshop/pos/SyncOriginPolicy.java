@@ -49,6 +49,7 @@ final class SyncOriginPolicy {
     }
     String identity(){return origin.toASCIIString();}
     URI loginEndpoint(){return origin.resolve("/api/auth/login");}
+    URI customersEndpoint(){return origin.resolve("/api/sync/customers");}
     URI inventoryEndpoint(){return origin.resolve("/api/sync/inventory");}
     URI batchEndpoint(){return origin.resolve("/api/sync/batch");}
     /** HTTP redirects are never followed, including redirects to the same origin. */

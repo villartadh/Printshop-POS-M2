@@ -37,6 +37,15 @@ final class SyncInventoryExchangeTest {
         reject(()->SyncSessionExchange.inventory(active,time::get,(o,b)->new byte[]{1}));
         try{SyncSessionExchange.inventory(active,time::get,(o,b)->{throw new IOException(b);});throw new AssertionError("Accepted failure");}
         catch(IOException e){check(!e.toString().contains("synthetic.token")&&e.getCause()==null);}
+        active.replace(session);
+        byte[] customerBytes=RAW.replace("items","customers").replace("[]","[{\"id\":\"c-1\",\"name\":\"Synthetic customer\"}]").getBytes(StandardCharsets.UTF_8);
+        var directory=SyncSessionExchange.customers(active,time::get,(o,b)->customerBytes);
+        check(directory.current(NOW).rows.get(0).id.equals("c-1"));
+        active.replace(session);reject(()->directory.current(NOW));
+        reject(()->SyncSessionExchange.customers(active,time::get,(o,b)->{active.replace(null);return customerBytes;}));
+        active.replace(session);
+        reject(()->SyncSessionExchange.customers(active,time::get,(o,b)->new String(customerBytes,StandardCharsets.UTF_8).replace("\"owner\"","\"other\"").getBytes(StandardCharsets.UTF_8)));
+        reject(()->SyncSessionExchange.customers(active,time::get,(o,b)->new String(customerBytes,StandardCharsets.UTF_8).replace("\"name\":","\"phone\":").getBytes(StandardCharsets.UTF_8)));
         System.out.println("SyncInventoryExchange: "+checks+" checks PASS");
     }
 }

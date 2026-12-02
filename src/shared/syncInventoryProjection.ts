@@ -25,3 +25,17 @@ export function projectSyncInventory(rows:ReadonlyArray<Record<string,unknown>>,
   });
   return {ownerId,serverTime,items};
 }
+
+/** Minimal authenticated customer directory. No contacts, notes or financial balances. */
+export const MAX_SYNC_CUSTOMERS=1000;
+export function projectSyncCustomers(rows:ReadonlyArray<Record<string,unknown>>,ownerId:string,serverTime:string){
+  if(!/^[!-~]{1,200}$/.test(ownerId)||rows.length>MAX_SYNC_CUSTOMERS||!Number.isFinite(Date.parse(serverTime)))
+    throw new Error('Customer synchronization snapshot unavailable');
+  const seen=new Set<string>();
+  const customers=rows.map(({id,name})=>{
+    if(typeof id!=='string'||!/^[!-~]{1,200}$/.test(id)||seen.has(id)||!printable(name,200))
+      throw new Error('Customer identity outside synchronization contract');
+    seen.add(id);return {id,name};
+  });
+  return {ownerId,serverTime,customers};
+}

@@ -67,6 +67,51 @@ final class SyncInventorySnapshot {
         }while(p.optional(','));
         p.take(']');return rows;
     }
+    /** Strict projection: only server identity and display name, never local merge. */
+    static final class Customers {
+        static final class Customer {
+            final String id,name;
+            Customer(String id,String name){this.id=id;this.name=name;}
+        }
+        final List<Customer> rows;
+        private Customers(List<Customer> rows){this.rows=Collections.unmodifiableList(new ArrayList<>(rows));}
+        static Customers decode(byte[] raw,SyncSessionExchange.Session session,Instant now){
+            if(raw==null||raw.length==0||raw.length>MAX_BYTES||session==null||now==null||!now.isBefore(session.expires))throw invalid();
+            try{
+                String input=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(raw)).toString();
+                var p=new SyncAckDecoder.Parser(input);p.take('{');Set<String> keys=new HashSet<>();
+                String owner=null,time=null;List<Customer> customers=null;
+                if(!p.peek('}'))do{
+                    String key=p.string();if(!keys.add(key))throw invalid();p.take(':');
+                    switch(key){
+                        case "ownerId":owner=p.string();break;
+                        case "serverTime":time=p.string();break;
+                        case "customers":customers=readRows(p);break;
+                        default:throw invalid();
+                    }
+                }while(p.optional(','));
+                p.take('}');p.space();
+                if(p.pos!=input.length()||!session.owner.equals(owner)||time==null||customers==null)throw invalid();
+                Instant.parse(time);return new Customers(customers);
+            }catch(java.nio.charset.CharacterCodingException|RuntimeException ex){throw invalid();}
+        }
+        private static List<Customer> readRows(SyncAckDecoder.Parser p){
+            p.take('[');List<Customer> rows=new ArrayList<>();Set<String> ids=new HashSet<>();
+            if(!p.peek(']'))do{
+                if(rows.size()>=MAX_ITEMS)throw invalid();
+                p.take('{');Set<String> keys=new HashSet<>();String id=null,name=null;
+                if(!p.peek('}'))do{
+                    String key=p.string();if(!keys.add(key))throw invalid();p.take(':');
+                    switch(key){case "id":id=p.string();break;case "name":name=p.string();break;default:throw invalid();}
+                }while(p.optional(','));
+                p.take('}');
+                if(id==null||!id.matches("[!-~]{1,200}")||!ids.add(id)||!printable(name,200))throw invalid();
+                rows.add(new Customer(id,name));
+            }while(p.optional(','));
+            p.take(']');return rows;
+        }
+    }
     private static long integer(SyncAckDecoder.Parser p){
         p.space();int start=p.pos;
         while(p.pos<p.input.length()&&p.input.charAt(p.pos)>='0'&&p.input.charAt(p.pos)<='9')p.pos++;

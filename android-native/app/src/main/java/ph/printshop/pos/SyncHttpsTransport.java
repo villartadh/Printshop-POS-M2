@@ -29,6 +29,11 @@ final class SyncHttpsTransport {
             throw new IllegalArgumentException("Invalid synchronization inventory request");
         return send(origin.inventoryEndpoint(),bearer,null,1024*1024);
     }
+    static byte[] customers(SyncOriginPolicy origin,String bearer)throws IOException{
+        if(origin==null||bearer==null||bearer.length()>2048||!bearer.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))
+            throw new IllegalArgumentException("Invalid synchronization customer request");
+        return send(origin.customersEndpoint(),bearer,null,1024*1024);
+    }
     private static byte[] send(java.net.URI endpoint,String bearer,byte[] encoded,int maxResponse)throws IOException{
         byte[] request=encoded==null?null:encoded.clone();
         HttpsURLConnection connection=null;

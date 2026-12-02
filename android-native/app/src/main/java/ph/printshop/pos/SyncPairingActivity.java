@@ -27,6 +27,10 @@ public final class SyncPairingActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private EditText origin,username,password,deviceName;
     private Button review,confirm,cancel,loadInventory,previousItem,nextItem;
+    private Button loadCustomers,previousCustomer,nextCustomer;
+    private TextView customerDetails;
+    private SyncSessionExchange.CustomerRead customerRead;
+    private int customerIndex;
     private TextView inventoryDetails,adjustmentDetails,recoveryDetails;
     private Button loadRecovery,sendRecovery,recordConflict;
     private EditText conflictNote;
@@ -73,6 +77,11 @@ public final class SyncPairingActivity extends Activity {
         confirm=button(root,"Confirm and connect",R.id.sync_confirm);confirm.setVisibility(View.GONE);
         cancel=button(root,"Cancel / disconnect",R.id.sync_cancel);
         loadInventory=button(root,"Load desktop inventory",R.id.sync_inventory_load);loadInventory.setVisibility(View.GONE);
+        loadCustomers=button(root,"Load desktop customers",View.generateViewId());loadCustomers.setVisibility(View.GONE);
+        customerDetails=label(root,"",16);customerDetails.setVisibility(View.GONE);
+        previousCustomer=button(root,"Previous customer",View.generateViewId());previousCustomer.setVisibility(View.GONE);
+        nextCustomer=button(root,"Next customer",View.generateViewId());nextCustomer.setVisibility(View.GONE);
+        loadCustomers.setOnClickListener(v->loadCustomers());previousCustomer.setOnClickListener(v->showCustomer(customerIndex-1));nextCustomer.setOnClickListener(v->showCustomer(customerIndex+1));
         loadRecovery=button(root,"Review unfinished stock changes",R.id.sync_recovery_load);loadRecovery.setVisibility(View.GONE);
         recoveryDetails=label(root,"",16);recoveryDetails.setId(R.id.sync_recovery_details);recoveryDetails.setVisibility(View.GONE);
         sendRecovery=button(root,"Send reviewed waiting changes",R.id.sync_recovery_send);sendRecovery.setVisibility(View.GONE);
@@ -165,10 +174,45 @@ public final class SyncPairingActivity extends Activity {
                 fieldsEnabled(!valid);
                 status.setText(valid?"Connected — inventory not loaded":"Connection failed or canceled.");
                 loadInventory.setVisibility(valid?View.VISIBLE:View.GONE);
+                loadCustomers.setVisibility(valid?View.VISIBLE:View.GONE);
                 loadRecovery.setVisibility(valid?View.VISIBLE:View.GONE);
                 if(valid){sessionTimer.removeCallbacks(expiryCheck);sessionTimer.postDelayed(expiryCheck,1000);}
             });
         });
+    }
+    private void clearCustomers(){
+        customerRead=null;customerIndex=0;
+        if(customerDetails!=null){customerDetails.setText("");customerDetails.setVisibility(View.GONE);previousCustomer.setVisibility(View.GONE);nextCustomer.setVisibility(View.GONE);loadCustomers.setEnabled(true);}
+    }
+    private void loadCustomers(){
+        if(saving||draft!=null||recoveryLoading||!loadInventory.isEnabled())return;
+        if(!foreground||!pairing.connected()){cancelConnection();return;}
+        clearInventory();clearRecovery();clearCustomers();loadCustomers.setEnabled(false);loadInventory.setEnabled(false);loadRecovery.setEnabled(false);
+        final long epoch=++uiEpoch;status.setText("Loading desktop customer directory…");
+        worker.execute(()->{
+            SyncSessionExchange.CustomerRead result=null;
+            try{result=SyncSessionExchange.customers(active,Instant::now,SyncHttpsTransport::customers);}
+            catch(java.io.IOException|RuntimeException ignored){}
+            final SyncSessionExchange.CustomerRead read=result;
+            runOnUiThread(()->{
+                if(!foreground||epoch!=uiEpoch||isFinishing()||isDestroyed())return;
+                if(!pairing.connected()){cancelConnection();return;}
+                loadCustomers.setEnabled(true);loadInventory.setEnabled(true);loadRecovery.setEnabled(true);
+                if(read==null){status.setText("Customer directory unavailable — try again.");return;}
+                customerRead=read;showCustomer(0);
+            });
+        });
+    }
+    private void showCustomer(int index){
+        if(customerRead==null)return;
+        try{
+            var rows=customerRead.current(Instant.now()).rows;
+            customerIndex=Math.max(0,Math.min(index,rows.size()-1));customerDetails.setVisibility(View.VISIBLE);
+            status.setText("Desktop customer directory · read only");
+            if(rows.isEmpty())customerDetails.setText("No customers.");
+            else{var c=rows.get(customerIndex);customerDetails.setText(c.name+"\nServer ID: "+c.id+"\n"+(customerIndex+1)+" / "+rows.size());}
+            previousCustomer.setVisibility(customerIndex>0?View.VISIBLE:View.GONE);nextCustomer.setVisibility(customerIndex+1<rows.size()?View.VISIBLE:View.GONE);
+        }catch(RuntimeException ex){clearCustomers();status.setText("Session changed — reconnect.");}
     }
     private void loadInventory(){
         if(saving||draft!=null||recoveryLoading)return;
@@ -300,6 +344,7 @@ public final class SyncPairingActivity extends Activity {
         });
     }
     private void clearInventory(){
+        clearCustomers();
         inventoryRead=null;inventoryIndex=0;
         if(adjustmentPanel!=null){clearAdjustment();adjustmentPanel.setVisibility(View.GONE);}
         if(inventoryDetails!=null){
@@ -394,6 +439,7 @@ public final class SyncPairingActivity extends Activity {
         sessionTimer.removeCallbacks(expiryCheck);clearInventory();clearRecovery();
         if(loadRecovery!=null)loadRecovery.setVisibility(View.GONE);
         if(loadInventory!=null)loadInventory.setVisibility(View.GONE);
+        if(loadCustomers!=null)loadCustomers.setVisibility(View.GONE);
         if(password!=null){password.setText("");confirm.setVisibility(View.GONE);fieldsEnabled(true);status.setText("Not connected");}
     }
     @Override protected void onResume(){super.onResume();foreground=true;}

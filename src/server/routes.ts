@@ -1,4 +1,4 @@
-import {MAX_SYNC_INVENTORY,projectSyncInventory} from '../shared/syncInventoryProjection.ts';
+import {MAX_SYNC_INVENTORY,projectSyncInventory,MAX_SYNC_CUSTOMERS,projectSyncCustomers} from '../shared/syncInventoryProjection.ts';
 import {transactionRequestDigest} from './transactionIdentity.ts';
 import {isLedgerMoney,cents,sumCents,fromCents} from '../shared/money.ts';
 import { attemptGate, validPassword, validPin, removesLastAdmin } from '../shared/securityPolicy.ts';
@@ -2207,6 +2207,19 @@ apiRouter.get('/sync/inventory',requireAuth,(req:AuthenticatedRequest,res)=>{
     return res.json(snapshot);
   }catch{
     return res.status(409).json({error:'Inventory synchronization snapshot unavailable'});
+  }
+});
+
+// ---------- SYNC CUSTOMER DIRECTORY (READ ONLY) ----------
+apiRouter.get('/sync/customers',requireAuth,(req:AuthenticatedRequest,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const rows=db.prepare('SELECT id,name FROM customers WHERE is_demo=0 ORDER BY id LIMIT ?').all(MAX_SYNC_CUSTOMERS+1) as Array<Record<string,unknown>>;
+    const snapshot=projectSyncCustomers(rows,req.authUser!.id,new Date().toISOString());
+    if(Buffer.byteLength(JSON.stringify(snapshot),'utf8')>1024*1024)throw new Error('Customer snapshot too large');
+    return res.json(snapshot);
+  }catch{
+    return res.status(409).json({error:'Customer synchronization snapshot unavailable'});
   }
 });
 
