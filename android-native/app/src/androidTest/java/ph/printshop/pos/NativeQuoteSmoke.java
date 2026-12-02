@@ -2552,7 +2552,16 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     rejectStock(()->reopened.closeOrdinaryShift(cashier,saleShift,1000,1000));
                     rejectStock(()->reopened.applyAuthorizedOrdinaryCheckout(token,saleId,sale.fingerprint()));
                     rejectStock(()->reopened.applyAuthorizedFixtureCheckout(cashier,saleId,sale.fingerprint()));
-                    require("APPLIED".equals(reopened.applyAuthorizedOrdinaryCheckout(cashier,saleId,sale.fingerprint()).state),"Ordinary sale applied");
+                    reopened.close();
+                    try (CatalogStore resumed = new CatalogStore(context, filename)) {
+                        java.util.List<CheckoutJournal.Record> pending =
+                                resumed.pendingAuthorizedOrdinaryCheckouts(cashier, saleShift, 10);
+                        require(pending.size() == 1 && saleId.equals(pending.get(0).id)
+                                && sale.fingerprint().equals(pending.get(0).fingerprint), "Reopened checkout identity");
+                        CheckoutJournal.Record saved = pending.get(0);
+                        require("APPLIED".equals(resumed.applyAuthorizedOrdinaryCheckout(cashier, saved.id,
+                                saved.fingerprint).state), "Apply recovered ordinary checkout");
+                    }
                     require("APPLIED".equals(reopened.applyAuthorizedOrdinaryCheckout(cashier,saleId,sale.fingerprint()).state),"Ordinary sale replay");
                     require(reopened.authorizedOrdinaryCheckout(cashier,saleId).total==250,"Ordinary receipt total");
                     ReceiptDocument receipt=reopened.authorizedOrdinaryReceiptDocument(cashier,saleId,false);
@@ -2642,7 +2651,16 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require("PENDING".equals(pendingRefund.drawer.state)&&reopened.expectedOrdinaryCash(token,ownerShift)==900,"Refund stage changed cash");
                     rejectStock(()->reopened.resolveOrdinaryDrawer(token,refundId,true,null));
                     require(reopened.isOrdinaryRefund(token,refundId),"Refund recovery routing");
-                    require("APPLIED".equals(reopened.resolveOrdinaryRefund(token,refundId,true,null).drawer.state),"Refund apply");
+                    reopened.close();
+                    try (CatalogStore resumed = new CatalogStore(context, filename)) {
+                        DrawerJournal.Request pending = resumed.pendingOrdinaryDrawer(token, ownerShift);
+                        require(pending != null && refundId.equals(pending.id) && resumed.isOrdinaryRefund(token, pending.id),
+                                "Reopened drawer must route the pending refund to receipt compensation");
+                        require(resumed.expectedOrdinaryCash(token, ownerShift) == 900,
+                                "Reopening a pending refund changed cash");
+                        require("APPLIED".equals(resumed.resolveOrdinaryRefund(token, pending.id, true, null).drawer.state),
+                                "Apply recovered ordinary refund");
+                    }
                     require("APPLIED".equals(reopened.resolveOrdinaryRefund(token,refundId,true,null).drawer.state)&&reopened.expectedOrdinaryCash(token,ownerShift)==800,"Refund replay changed cash");
                     require(reopened.reviewOrdinaryRefund(token,converted.id).remaining()==150,"Refund remaining amount");
                     rejectStock(()->reopened.stageOrdinaryRefund(token,ownerShift,stockId(),converted.id,RefundJournal.Kind.VOID,250,100,250,"Invalid full void",800));
