@@ -89,7 +89,7 @@ public final class OrdinaryCashierActivity extends Activity {
                 mutate(store->store.closeOrdinaryShift(token,shift.id,value,expected),"Shift closed.");
             });
         }
-        if(owner)button("Recurring expenses",()->recurringList(shift,expected,0));
+        if(owner){button("Recurring expenses",()->recurringList(shift,expected,0));button("Cash refunds / voids",()->refundList(0));}
         button("New quotation",()->quoteServices(0));
         button("Saved quotations",()->quoteHistory(0));
         button("Expense history",()->expenseHistory(0));
@@ -184,7 +184,91 @@ public final class OrdinaryCashierActivity extends Activity {
     }
     private void openExpense(String id){
         receiptRead(store->store.isOrdinaryRecurring(token,id),linked->{
-            if(linked)openRecurring(id);else receiptRead(store->store.authorizedOrdinaryDrawer(token,id),this::expenseRecord);
+            if(linked)openRecurring(id);else receiptRead(store->store.isOrdinaryRefund(token,id),refund->{if(refund)openRefund(id);else receiptRead(store->store.authorizedOrdinaryDrawer(token,id),this::expenseRecord);});
+        });
+    }
+    private void refundList(int offset){
+        receiptRead(store->store.authorizedOrdinaryRefundReceipts(token,offset,9),rows->{
+            surface("Cash refunds / voids · owner only");
+            label("Cash compensation only. Original sale and stock history remain unchanged.",16);
+            if(rows.isEmpty())label("No cash receipts.",16);
+            for(int i=0;i<Math.min(8,rows.size());i++){
+                RefundJournal.Receipt r=rows.get(i);
+                button(r.serviceName+" · Remaining "+money(r.review.remaining())+" · "+r.review.checkoutId,()->refundReview(r));
+            }
+            if(offset>0)button("Previous cash receipts",()->refundList(offset-8));
+            if(rows.size()>8)button("Next cash receipts",()->refundList(offset+8));
+            button("Refund / void history",()->refundHistory(0));button("Back to shift",this::reload);
+        });
+    }
+    private void refundReview(RefundJournal.Receipt receipt){
+        receiptRead(store->store.reviewOrdinaryRefund(token,receipt.review.checkoutId),r->{
+            surface("Original cash receipt");label(receipt.serviceName,20);label("Receipt: "+r.checkoutId,14);
+            label("Original paid: "+money(r.originalPaid),18);label("Previously refunded: "+money(r.compensated),16);label("Remaining: "+money(r.remaining()),18);
+            if(r.remaining()>0){
+                button("Prepare cash refund",()->refundShift(r,RefundJournal.Kind.REFUND));
+                if(r.compensated==0)button("Prepare full cash void",()->refundShift(r,RefundJournal.Kind.VOID));
+            }
+            button("Back to receipts",()->refundList(0));button("Back to shift",this::reload);
+        });
+    }
+    private void refundShift(RefundJournal.Review review,RefundJournal.Kind kind){
+        receiptRead(store->{CashierJournal.Shift s=store.activeOrdinaryShift(token);return s==null?null:new Object[]{s.id,store.expectedOrdinaryCash(token,s.id)};},v->{
+            if(v==null){surface("Open your own shift before compensation.");button("Back to shift",this::reload);return;}
+            refundEntry(review,kind,(String)v[0],(Long)v[1]);
+        });
+    }
+    private void refundEntry(RefundJournal.Review review,RefundJournal.Kind kind,String shift,long before){
+        surface("Prepare "+kind);label("Receipt: "+review.checkoutId,16);label("Remaining: "+money(review.remaining()),18);
+        label("No automatic stock return or external payment.",16);
+        EditText value=kind==RefundJournal.Kind.REFUND?number("Refund amount (PHP)","",true):null;
+        if(value==null)label("Full void: "+money(review.originalPaid),18);
+        EditText reason=field("Compensation reason",InputType.TYPE_CLASS_TEXT,160);
+        button("Review compensation",()->{
+            final long amount,after;final String note;
+            try{amount=value==null?review.originalPaid:QuoteMath.parseCentavos(value.getText().toString());
+                if(amount<=0||amount>review.remaining())throw new IllegalArgumentException("Invalid amount");
+                after=ShiftMath.drawerAfter(before,ShiftMath.DrawerKind.CASH_OUT,amount);note=StockMath.reason(reason.getText().toString());}
+            catch(RuntimeException ex){status.setText("Check amount, reason and available drawer cash.");return;}
+            String id=java.util.UUID.randomUUID().toString();surface("Review cash compensation");
+            label(kind+" · "+money(amount),20);label("Receipt: "+review.checkoutId,16);label("Reason: "+note,16);
+            label("Cash before: "+money(before)+" · Proposed after: "+money(after),16);label("Saving does not move cash.",16);
+            confirm("I confirm the reviewed compensation.","Save pending compensation",()->refundMutation(id,store->store.stageOrdinaryRefund(token,shift,id,review.checkoutId,kind,review.originalPaid,review.compensated,amount,note,before)));
+            button("Discard review",()->refundList(0));button("Back to shift",this::reload);
+        });button("Back to receipts",()->refundList(0));
+    }
+    private void refundMutation(String id,java.util.function.Function<CatalogStore,RefundJournal.Request> task){
+        int ticket=++generation;surface("Checking saved compensation…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                RefundJournal.Request result=task.apply(store);post(ticket,()->refundRecord(result));
+            }catch(RuntimeException ex){post(ticket,()->{surface("Compensation not confirmed. Recover original request before retrying.");
+                button("Check exact compensation",()->openRefund(id));button("Back to shift",this::reload);});}
+        });
+    }
+    private void openRefund(String id){receiptRead(store->store.authorizedOrdinaryRefund(token,id),this::refundRecord);}
+    private void refundRecord(RefundJournal.Request request){
+        DrawerJournal.Request d=request.drawer;surface("Cash compensation · "+d.state);
+        label(request.kind+" · "+money(d.amount),20);label("Original receipt: "+request.checkoutId,16);
+        label("Original paid: "+money(request.originalPaid)+" · Prior: "+money(request.priorPaid),16);
+        label("Reason: "+d.reason,16);label("Cash before: "+money(d.before)+" · Proposed after: "+money(d.after),16);
+        label("Request: "+d.id+" · Shift: "+d.shiftId,14);label("Operator: "+d.operatorId+" · "+new java.util.Date(d.createdMs),14);
+        if(d.cancelReason!=null)label("Cancellation: "+d.cancelReason,16);
+        if("PENDING".equals(d.state)){
+            confirm("I confirm the cash payout.","Apply saved compensation",()->refundMutation(d.id,store->store.resolveOrdinaryRefund(token,d.id,true,null)));
+            EditText reason=field("Cancellation reason",InputType.TYPE_CLASS_TEXT,160);
+            button("Cancel saved compensation",()->{String note;try{note=StockMath.reason(reason.getText().toString());}catch(RuntimeException ex){status.setText("Enter a cancellation reason.");return;}refundMutation(d.id,store->store.resolveOrdinaryRefund(token,d.id,false,note));});
+        }
+        button("Refund / void history",()->refundHistory(0));button("Back to shift",this::reload);
+    }
+    private void refundHistory(int offset){
+        receiptRead(store->store.authorizedOrdinaryRefundHistory(token,offset,9),rows->{
+            surface("Refund / void history");if(rows.isEmpty())label("No compensation records.",16);
+            for(int i=0;i<Math.min(8,rows.size());i++){RefundJournal.Request r=rows.get(i);button(r.kind+" · "+r.drawer.state+" · "+money(r.drawer.amount),()->openRefund(r.drawer.id));}
+            if(offset>0)button("Previous compensation",()->refundHistory(offset-8));
+            if(rows.size()>8)button("Next compensation",()->refundHistory(offset+8));
+            button("Back to receipts",()->refundList(0));button("Back to shift",this::reload);
         });
     }
     private void recurringList(CashierJournal.Shift shift,long expected,int offset){

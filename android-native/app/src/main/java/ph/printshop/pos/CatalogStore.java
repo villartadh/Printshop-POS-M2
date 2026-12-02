@@ -1532,6 +1532,31 @@ public final class CatalogStore extends SQLiteOpenHelper {
     RefundJournal.Request resolveFixtureRefund(String token,String id,boolean apply,String cancelReason){
         return fixtureTransaction(db->RefundJournal.resolve(db,requireFixtureOwner(db,token),id,apply,cancelReason,System.currentTimeMillis()));
     }
+    List<RefundJournal.Receipt> authorizedOrdinaryRefundReceipts(String token,int offset,int limit){
+        return ordinaryOwnerTransaction(db->RefundJournal.receipts(db,requireOrdinaryOwner(db,token),offset,limit));
+    }
+    List<RefundJournal.Request> authorizedOrdinaryRefundHistory(String token,int offset,int limit){
+        return ordinaryOwnerTransaction(db->RefundJournal.history(db,requireOrdinaryOwner(db,token),offset,limit));
+    }
+    boolean isOrdinaryRefund(String token,String id){
+        return ordinaryOwnerTransaction(db->{
+            CashierJournal.Principal actor=CashierJournal.requireSession(db,token,System.currentTimeMillis());
+            DrawerJournal.requireRequest(db,actor,id);
+            return RefundJournal.linked(db,id);
+        });
+    }
+    RefundJournal.Review reviewOrdinaryRefund(String token,String checkoutId){
+        return ordinaryOwnerTransaction(db->RefundJournal.review(db,requireOrdinaryOwner(db,token),checkoutId));
+    }
+    RefundJournal.Request stageOrdinaryRefund(String token,String shiftId,String id,String checkoutId,RefundJournal.Kind kind,long originalPaid,long priorPaid,long amount,String reason,long before){
+        return ordinaryOwnerTransaction(db->RefundJournal.stage(db,requireOrdinaryOwner(db,token),shiftId,id,checkoutId,kind,originalPaid,priorPaid,amount,reason,before,System.currentTimeMillis()));
+    }
+    RefundJournal.Request authorizedOrdinaryRefund(String token,String id){
+        return ordinaryOwnerTransaction(db->RefundJournal.read(db,requireOrdinaryOwner(db,token),id));
+    }
+    RefundJournal.Request resolveOrdinaryRefund(String token,String id,boolean apply,String cancelReason){
+        return ordinaryOwnerTransaction(db->RefundJournal.resolve(db,requireOrdinaryOwner(db,token),id,apply,cancelReason,System.currentTimeMillis()));
+    }
     long expectedFixtureCash(String token,String shiftId){
         return fixtureTransaction(db->CashierJournal.expected(db,CashierJournal.requireShift(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),shiftId,false)));
     }

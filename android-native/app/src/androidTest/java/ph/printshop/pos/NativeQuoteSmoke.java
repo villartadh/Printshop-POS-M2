@@ -2614,7 +2614,21 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     require("APPLIED".equals(reopened.resolveOrdinaryRecurringExpense(token,occurrence,true,null).drawer.state)&&reopened.expectedOrdinaryCash(token,ownerShift)==900,"Recurring replay changed cash");
                     require(reopened.authorizedOrdinaryRecurringHistory(token,0,9).size()==1,"Recurring history missing or duplicate");
                     require(reopened.authorizedOrdinaryRecurringDefinitions(token,0,9).get(0).nextIndex==1,"Recurring due did not advance");
-                    reopened.closeOrdinaryShift(token,ownerShift,900,900);
+                    String refundId=stockId();
+                    rejectStock(()->reopened.authorizedOrdinaryRefundReceipts(cashier,0,9));
+                    RefundJournal.Review refund=reopened.reviewOrdinaryRefund(token,converted.id);
+                    require(refund.originalPaid==250&&refund.compensated==0,"Original compensation review");
+                    RefundJournal.Request pendingRefund=reopened.stageOrdinaryRefund(token,ownerShift,refundId,converted.id,RefundJournal.Kind.REFUND,250,0,100,"Synthetic refund",900);
+                    require("PENDING".equals(pendingRefund.drawer.state)&&reopened.expectedOrdinaryCash(token,ownerShift)==900,"Refund stage changed cash");
+                    rejectStock(()->reopened.resolveOrdinaryDrawer(token,refundId,true,null));
+                    require(reopened.isOrdinaryRefund(token,refundId),"Refund recovery routing");
+                    require("APPLIED".equals(reopened.resolveOrdinaryRefund(token,refundId,true,null).drawer.state),"Refund apply");
+                    require("APPLIED".equals(reopened.resolveOrdinaryRefund(token,refundId,true,null).drawer.state)&&reopened.expectedOrdinaryCash(token,ownerShift)==800,"Refund replay changed cash");
+                    require(reopened.reviewOrdinaryRefund(token,converted.id).remaining()==150,"Refund remaining amount");
+                    rejectStock(()->reopened.stageOrdinaryRefund(token,ownerShift,stockId(),converted.id,RefundJournal.Kind.VOID,250,100,250,"Invalid full void",800));
+                    require(reopened.authorizedOrdinaryRefundHistory(token,0,9).size()==1,"Refund history missing or duplicate");
+                    require(reopened.stockBalance(salePaper.id).quantity==1000,"Refund unexpectedly restored stock");
+                    reopened.closeOrdinaryShift(token,ownerShift,800,800);
 
 
 
