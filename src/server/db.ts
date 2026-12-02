@@ -158,6 +158,19 @@ const requiredTriggers=['inventory_alert_insert','inventory_alert_transition'];
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS supplier_orders (
+      sequence INTEGER PRIMARY KEY,
+      supplier_key TEXT NOT NULL,
+      supplier TEXT NOT NULL,
+      reference TEXT NOT NULL,
+      reference_key TEXT NOT NULL,
+      actor_id TEXT NOT NULL,
+      recorded_at TEXT NOT NULL,
+      request_json TEXT NOT NULL,
+      lines_json TEXT NOT NULL,
+      UNIQUE(supplier_key, reference_key)
+    );
+
     CREATE TABLE IF NOT EXISTS stock_movements (
       id TEXT PRIMARY KEY,
       inventory_item_id TEXT NOT NULL,

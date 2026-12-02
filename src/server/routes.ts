@@ -52,7 +52,10 @@ import {
   validateStockMovementInput,
 } from '../shared/inventoryModel.ts';
 
+import { supplierOrders } from './supplierOrders.ts';
+
 export const apiRouter = express.Router();
+apiRouter.use('/supplier-orders', requireAuth, requireRole(['admin', 'manager']), supplierOrders);
 
 function genId(prefix: string) {
   return `${prefix}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;

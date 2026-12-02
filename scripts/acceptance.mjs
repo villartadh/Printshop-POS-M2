@@ -545,6 +545,18 @@ async function main(){
     assert.equal(bootstrap.transactions.length,300);
     assert.equal(bootstrap.expenses.length,200);
   });
+  await check('supplier order recording is replay-safe and independent of receiving stock',async()=>{
+    const item=await write('/inventory',{name:'Order test paper',supplier:'Order test supplier',unit:'sheet',quantityOnHand:0});
+    const order={supplier:'Order test supplier',reference:'PO-123',lines:[{id:item.id,quantity:5}]};
+    verifyResponse(await request('/api/supplier-orders'),401);
+    await write('/supplier-orders',order,201);
+    await write('/supplier-orders',order,200);
+    await write('/supplier-orders',{...order,lines:[{id:item.id,quantity:6}]},409);
+    const history=verifyResponse(await request('/api/supplier-orders',{auth:true}),200);
+    assert.equal(history.orders.filter(o=>o.reference===order.reference).length,1);
+    assert.deepEqual(history.orders.find(o=>o.reference===order.reference).lines,[{name:item.name,unit:'sheet',quantity:5}]);
+    assert.equal((await state()).inventory.find(i=>i.id===item.id).quantityOnHand,0);
+  });
   await check('complete item history pagination beyond bootstrap limits',async()=>{
     const item=await write('/inventory',{name:'Synthetic Long History',unit:'sheet',quantityOnHand:0});
     const db=new DatabaseSync(path.join(sandbox,'data','printshop-pos.db'));

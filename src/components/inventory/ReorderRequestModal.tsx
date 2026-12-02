@@ -1,4 +1,5 @@
 import React,{useMemo,useState} from 'react';
+import {apiRequest} from '../../services/apiClient.ts';
 import {useApp} from '../../context/AppContext.tsx';
 import {Modal} from '../ui/Overlays.tsx';
 import {Button} from '../ui/Primitives.tsx';
@@ -10,6 +11,8 @@ import {downloadCsv} from '../../services/hardwareService.ts';
 
 export function ReorderRequestModal({onClose, supplierName}:{onClose:()=>void; supplierName?:string}){
   const {inventory,inventoryState,loadingData,dataError,isOnline,settings,notify,session}=useApp();
+  const [orderReference, setOrderReference] = useState('');
+  const [recording, setRecording] = useState(false);
   const [scope,setScope]=useState<ReorderScope>('all');
   const [excluded,setExcluded]=useState<string[]>([]);
   const [overrides,setOverrides]=useState<Record<string,string>>({});
@@ -25,6 +28,23 @@ export function ReorderRequestModal({onClose, supplierName}:{onClose:()=>void; s
   const ready=Boolean(inventoryState.lastLoadedAt)&&!loadingData&&!dataError&&!inventoryState.error;
   const allowed=['admin','manager'].includes(session?.user.role||'');
   const canExport=allowed&&ready&&valid&&included.length>0&&Number.isFinite(total);
+  async function recordOrder() {
+    if (!supplierName || !canExport || !isOnline || recording || !orderReference.trim()) return;
+    setRecording(true);
+    try {
+      await apiRequest('/api/supplier-orders', {
+        method: 'POST',
+        body: JSON.stringify({ supplier: supplierName, reference: orderReference.trim(),
+          lines: included.map(row => ({ id: row.item.id, quantity: row.quantity })) }),
+      });
+      notify('Placed order recorded in supplier order history.', 'success');
+      onClose();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not confirm the order record.', 'error');
+    } finally {
+      setRecording(false);
+    }
+  }
   const money=(n:number)=>formatCurrency(n,settings.taxAndCurrency);
   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const reference='Reorder-request-'+date;
@@ -35,7 +55,7 @@ export function ReorderRequestModal({onClose, supplierName}:{onClose:()=>void; s
   return <Modal open onClose={onClose} title={supplierName ? `Reorder request · ${supplierName}` : "Supplier Reorder Request"} subtitle="Draft procurement estimate · No stock or expense changes" maxWidth="xl"
     footer={<div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={onClose}>Close</Button><Button variant="outline" size="sm" disabled={!canExport} onClick={()=>void copy()}>Copy Request</Button><Button variant="outline" size="sm" disabled={!canExport} onClick={exportCsv}>Export CSV</Button><Button size="sm" disabled={!canExport} onClick={print}>Print Request</Button></div>}>
     {!allowed?<p>Administrator or manager access required.</p>:<div className="space-y-4">
-      <p className="text-sm">Recommendations use available stock after reservations. Quantities and supplier prices are estimates; no order is submitted or saved.</p>
+      <p className="text-sm">Recommendations use available stock after reservations. Quantities and supplier prices are estimates; draft exports do not place an order.</p>
       {!isOnline&&<p className="text-xs text-[var(--pos-warning)]">Offline draft: verify current stock before ordering.</p>}
       {!ready&&<p role="alert">Inventory is not ready. Refresh before exporting.</p>}
       <label className="flex items-center gap-2 text-sm">Scope<select aria-label="Reorder scope" value={scope} onChange={e=>{setScope(e.target.value as ReorderScope);setExcluded([]);setOverrides({});}} className="border rounded p-2 bg-[var(--pos-surface)]"><option value="all">All low-stock items</option><option value="critical">Critical and exhausted only</option></select></label>
@@ -49,6 +69,15 @@ export function ReorderRequestModal({onClose, supplierName}:{onClose:()=>void; s
           <span className="text-sm font-semibold">{validOrderQuantity(Number(value))?money(Number(value)*r.item.unitCost):'Invalid quantity'}</span>
         </div>;})}
       </section>)}
+      {supplierName && <section className="space-y-2 border-t pt-3">
+        <h3 className="font-semibold">Record an order already placed</h3>
+        <label className="block">Supplier order reference
+          <input className="block border rounded p-2" maxLength={100} value={orderReference}
+            onChange={event => setOrderReference(event.target.value)} />
+        </label>
+        <Button size="sm" disabled={!isOnline || !canExport || !orderReference.trim() || recording}
+          onClick={() => void recordOrder()}>{recording ? 'Recording…' : 'Record placed order'}</Button>
+      </section>}
       <div className="border-t pt-3 flex flex-wrap justify-between gap-2"><span>{included.length} selected items · {groups.length} supplier groups</span><strong aria-label="Estimated procurement total">Estimated total: {valid&&Number.isFinite(total)?money(total):'Invalid quantity'}</strong></div>
     </div>}
   </Modal>;
