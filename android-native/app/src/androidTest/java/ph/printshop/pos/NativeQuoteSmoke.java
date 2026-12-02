@@ -2605,10 +2605,20 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     reopened.openOrdinaryShift(cashier,quoteShift,1000);
                     SavedQuotation convertible=reopened.prepareAuthorizedOrdinaryQuotation(cashier,convertId,selected,new CheckoutPlan.Inputs(1,1,1,null,null,null,CheckoutPlan.UsageBasis.BILLABLE_UNIT,0));
                     reopened.saveAuthorizedOrdinaryQuotation(cashier,selected,convertible,null);
+                    String quoteJobEvent = stockId();
+                    require(reopened.appendOrdinaryQuoteJob(cashier, convertId, quoteJobEvent, 0,
+                            ProductionWorkflow.Status.QUOTATION, "Synthetic job").revision == 1, "Create pre-sale job");
+                    require(reopened.appendOrdinaryQuoteJob(cashier, convertId, quoteJobEvent, 0,
+                            ProductionWorkflow.Status.QUOTATION, "Synthetic job").revision == 1, "Pre-sale job replay");
+                    reopened.appendOrdinaryQuoteJob(cashier, convertId, stockId(), 1,
+                            ProductionWorkflow.Status.AWAITING_APPROVAL, "Synthetic approval review");
                     CheckoutPlan.Proposal convertedPlan=reopened.prepareAuthorizedOrdinaryQuotationCash(cashier,quoteShift,convertId,stockId(),500);
                     CheckoutJournal.Record converted=reopened.convertAuthorizedOrdinaryQuotationCash(cashier,quoteShift,convertId,convertedPlan);
                     require("APPLIED".equals(converted.state)&&reopened.authorizedOrdinaryQuotation(cashier,convertId).cashCheckout.equals(converted.id),"Ordinary quote conversion");
                     require(reopened.convertAuthorizedOrdinaryQuotationCash(cashier,quoteShift,convertId,convertedPlan).id.equals(converted.id),"Conversion replay");
+                    require(converted.id.equals(reopened.ordinaryQuoteJob(cashier, convertId).receipt)
+                            && reopened.authorizedOrdinaryJobHistory(cashier, converted.id, 0).size() == 1,
+                            "Quotation conversion must hand over one job across replay");
                     require(reopened.expectedOrdinaryCash(cashier,quoteShift)==1250&&reopened.stockBalance(salePaper.id).quantity==1000,"Conversion duplicate stock or cash");
                     reopened.closeOrdinaryShift(cashier,quoteShift,1250,1250);
                     String ownerShift=stockId(),schedule=stockId(),occurrence=stockId();

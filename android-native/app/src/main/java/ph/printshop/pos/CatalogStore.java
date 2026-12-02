@@ -1025,6 +1025,20 @@ public final class CatalogStore extends SQLiteOpenHelper {
                 ProductionPolicy.onNewSale(db,actor,applied.serviceId,applied.id,System.currentTimeMillis());return applied;
         });
     }
+    QuoteProductionJournal.Job ordinaryQuoteJob(String token, String quoteId) {
+        return ordinaryOwnerTransaction(db -> QuoteProductionJournal.read(db,
+                CashierJournal.requireSession(db, token, System.currentTimeMillis()), quoteId));
+    }
+
+    QuoteProductionJournal.Job appendOrdinaryQuoteJob(String token, String quoteId, String eventId,
+            long priorRevision, ProductionWorkflow.Status target, String note) {
+        return ordinaryOwnerTransaction(db -> {
+            long now = System.currentTimeMillis();
+            return QuoteProductionJournal.append(db, CashierJournal.requireSession(db, token, now),
+                    quoteId, eventId, priorRevision, target, note, now);
+        });
+    }
+
     QuoteProductionJournal.Job authorizedFixtureQuoteJob(String token,String quote){
         return fixtureTransaction(db->QuoteProductionJournal.read(db,CashierJournal.requireSession(db,token,System.currentTimeMillis()),quote));
     }

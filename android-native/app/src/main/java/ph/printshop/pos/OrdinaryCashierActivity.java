@@ -499,12 +499,54 @@ public final class OrdinaryCashierActivity extends Activity {
         else if(q.cashCheckout!=null)button("Open cash receipt",()->receiptPreview(q.cashCheckout,false,()->quoteOpen(q.id)));
         else if(q.creditCheckout!=null)button("Open credit receipt",()->receiptPreview(q.creditCheckout,true,()->quoteOpen(q.id)));
         else{
+            button("Pre-sale production job", () -> openQuoteJob(q));
             if(q.convertible)button("Review quotation conversion",()->receiptRead(store->store.activeOrdinaryShift(token),shift->{if(shift==null){surface("Open a shift before conversion.");button("Back to shift",this::reload);}else quoteTender(q,shift.id);}));
             EditText reason=field("Cancellation reason",InputType.TYPE_CLASS_TEXT,160);
             button("Cancel quotation",()->{String note=reason.getText().toString();receiptRead(store->store.cancelAuthorizedOrdinaryQuotation(token,q.id,note),this::quoteDetail);});
         }
         button("Reload quotation",()->quoteOpen(q.id));button("Saved quotations",()->quoteHistory(0));button("Back to shift",this::reload);
     }
+    private void openQuoteJob(QuotationJournal.Record quote) {
+        receiptRead(store -> store.ordinaryQuoteJob(token, quote.id), job -> {
+            surface("Pre-sale production job");
+            label(quote.historical().serviceName, 20);
+            label("Quote " + quote.id, 16);
+            if (job == null) {
+                quoteJobAction(quote, 0, ProductionWorkflow.Status.QUOTATION, "Create job");
+            } else {
+                label(jobLabel(ProductionWorkflow.Status.valueOf(job.status)), 18);
+                label(job.note, 16);
+                if ("QUOTATION".equals(job.status)) {
+                    quoteJobAction(quote, job.revision, ProductionWorkflow.Status.AWAITING_APPROVAL, "Send for approval");
+                } else if ("AWAITING_APPROVAL".equals(job.status)) {
+                    quoteJobAction(quote, job.revision, ProductionWorkflow.Status.QUOTATION, "Return to quotation");
+                }
+                if ("QUOTATION".equals(job.status) || "AWAITING_APPROVAL".equals(job.status))
+                    quoteJobAction(quote, job.revision, ProductionWorkflow.Status.CANCELLED, "Cancel job");
+            }
+            button("Back to quotation", () -> quoteOpen(quote.id));
+        });
+    }
+
+    private void quoteJobAction(QuotationJournal.Record quote, long revision, ProductionWorkflow.Status target, String action) {
+        button(action, () -> {
+            surface(action);
+            label(quote.historical().serviceName, 20);
+            EditText note = field("Production note", InputType.TYPE_CLASS_TEXT, 160);
+            String eventId = java.util.UUID.randomUUID().toString();
+            confirm("I confirm this production change.", action, () -> {
+                String reason = note.getText().toString().trim();
+                if (reason.isEmpty()) {
+                    note.setError("Enter a production note.");
+                    return;
+                }
+                receiptRead(store -> store.appendOrdinaryQuoteJob(token, quote.id, eventId, revision, target, reason),
+                        saved -> openQuoteJob(quote));
+            });
+            button("Back to job", () -> openQuoteJob(quote));
+        });
+    }
+
     private void quoteTender(QuotationJournal.Record q,String shift){
         surface("Quotation conversion");label("Total: "+money(q.total),20);
         EditText tender=number("Cash received (PHP)","",true);
