@@ -8,6 +8,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {verify} from '../database-maintenance.mjs';
+import {calculateServicePrice,calculateCartItemTotals,calculateOrderTotals} from '../../src/shared/pricingEngine.ts';
 
 if(process.platform!=='win32'||process.arch!=='x64'||process.argv.length!==4)
  throw Error('Usage on Windows x64: node scripts/windows/package-upgrade.mjs BASELINE_PACKAGE CANDIDATE_PACKAGE');
@@ -55,12 +56,34 @@ async function request(url,body,status=200){
  return r.json();
 }
 try{
- let shift,customer,stock,legacyBackup,currentBackup,secretHash,movement;
+ let shift,customer,stock,legacyBackup,currentBackup,secretHash,movement,createdCustomer,saleMutation,cashierId;
+ const customerRequest = {clientMutationId:randomUUID(),name:'Synthetic paired customer'};
+ async function submitSale(mutation){
+  const batch = await request('/sync/batch',{mutations:[mutation]});
+  assert.equal(batch.results.length,1);
+  assert.equal(batch.results[0].clientMutationId,mutation.clientMutationId);
+  return batch.results[0].status;
+ }
+ async function verifyCustomerAndSaleRetry(){
+  const replay = await request('/sync/customers',customerRequest);
+  assert.deepEqual(replay,{...createdCustomer,status:'duplicate'});
+  await request('/sync/customers',{...customerRequest,name:'Changed after submission'},409);
+  const directory = await request('/sync/customers');
+  assert.deepEqual(directory.customers.filter(row=>row.name===customerRequest.name),[createdCustomer.customer]);
+  assert.equal(await submitSale(saleMutation),'duplicate');
+  const changed = {...saleMutation,payload:{...saleMutation.payload,notes:'Different request'}};
+  assert.equal(await submitSale(changed),'error');
+  const state = await request('/bootstrap');
+  assert.equal(state.transactions.filter(row=>row.id===saleMutation.payload.id).length,1);
+  assert.equal(state.customers.find(row=>row.id===createdCustomer.customer.id).outstandingBalance,20);
+  assert.equal(state.inventory.find(row=>row.id===stock.id).quantityOnHand,19);
+ }
  const backups=()=>fs.readdirSync(path.join(data,'backups')).filter(n=>n.endsWith('.db')).map(n=>path.join(data,'backups',n));
  const takeBackup=root=>{const before=new Set(fs.existsSync(path.join(data,'backups'))?backups():[]);command(root,'backup');const added=backups().filter(f=>!before.has(f));assert.equal(added.length,1);verify(added[0]);return added[0];};
  await check('bundled baseline installs and creates synthetic shop records',async()=>{
   command(baseline,'install');await start(old);
-  token=(await request('/auth/setup-admin',credentials,201)).token;
+  const auth=await request('/auth/setup-admin',credentials,201);
+  token=auth.token;cashierId=auth.user.id;
   shift=await request('/shifts/start',{openingCash:100},201);
   customer=await request('/customers',{name:'Synthetic Package Customer'},201);
   stock=await request('/inventory',{name:'Synthetic Package Paper',quantityOnHand:20,unit:'sheet',unitCost:2},201);
@@ -80,6 +103,24 @@ try{
   assert.equal(inspect(live,'PRAGMA user_version').user_version,4);
   movement={type:'cash_in',amount:0.25,reason:'Synthetic replay proof',clientMutationId:randomUUID()};
   const applied=await request('/shifts/'+shift.id+'/movement',movement);assert.equal(applied.duplicate,false);
+  createdCustomer = await request('/sync/customers',customerRequest,201);
+  assert.equal(createdCustomer.status,'applied');
+  assert.equal(createdCustomer.clientMutationId,customerRequest.clientMutationId);
+  const category = await request('/categories',{name:'Synthetic services'},201);
+  const service = await request('/services',{categoryId:category.id,name:'Synthetic print',pricingMethod:'fixed',
+   basePrice:20,consumables:[{inventoryItemId:stock.id,quantityPerUnit:1}]},201);
+  const tax = state.settings.taxAndCurrency;
+  const config = {quantity:1,pages:1,copies:1,width:1,height:1,dimensionUnit:'in',designFee:0,laborFee:0,isRush:false,selectedAttributes:{}};
+  const item = {id:randomUUID(),serviceId:service.id,serviceName:service.name,config,...calculateServicePrice(service,config,tax),
+   discountType:'none',discountValue:0,consumables:service.consumables};
+  Object.assign(item,calculateCartItemTotals(item,tax));
+  const totals = calculateOrderTotals([item],'none',0,tax);
+  assert.equal(totals.totalAmount,20);
+  const payload = {id:randomUUID(),clientMutationId:randomUUID(),type:'sale',items:[item],...totals,
+   cashierId,shiftId:shift.id,customerId:createdCustomer.customer.id,customerName:createdCustomer.customer.name,
+   orderDiscountType:'none',orderDiscountValue:0,amountPaid:0,balanceDue:20,changeAmount:0,paymentStatus:'unpaid',payments:[]};
+  saleMutation = {type:'CREATE_TRANSACTION',ownerId:cashierId,clientMutationId:payload.clientMutationId,payload};
+  assert.equal(await submitSale(saleMutation),'applied');
   currentBackup=takeBackup(next);
   assert.equal(inspect(currentBackup,'SELECT COUNT(*) AS n FROM drawer_movement_requests WHERE mutation_id=?',movement.clientMutationId).n,1);
  });
@@ -87,6 +128,7 @@ try{
   assert.throws(()=>restore(next,legacyBackup),/already active/i);
   assert.throws(()=>command(next,'run'),/already active/i);
   await crash();await start(next);
+  await verifyCustomerAndSaleRetry();
   const replay=await request('/shifts/'+shift.id+'/movement',movement);
   assert.equal(replay.duplicate,true);assert.equal(replay.expectedCash,100.25);
   await request('/shifts/'+shift.id+'/movement',{type:'cash_in',amount:2,reason:'Synthetic later movement',clientMutationId:randomUUID()});
@@ -99,6 +141,7 @@ try{
   const result=JSON.parse(restore(next,currentBackup).trim());assert.ok(result.previous);verify(result.previous);
   assert.equal(inspect(result.previous,'SELECT expected_cash FROM cashier_shifts WHERE id=?',shift.id).expected_cash,102.25);
   await start(next);
+  await verifyCustomerAndSaleRetry();
   const replay=await request('/shifts/'+shift.id+'/movement',movement);assert.equal(replay.duplicate,true);
   const state=await request('/bootstrap');assert.equal(state.shifts.find(s=>s.id===shift.id).expectedCash,100.25);
   await stop(next);
@@ -108,6 +151,9 @@ try{
   assert.equal(inspect(result.previous,'SELECT COUNT(*) AS n FROM drawer_movement_requests WHERE mutation_id=?',movement.clientMutationId).n,1);
   await start(next);
   token=(await request('/auth/login',credentials)).token;
+  const directory=await request('/sync/customers');
+  assert.ok(!directory.customers.some(row=>row.id===createdCustomer.customer.id));
+  assert.equal(inspect(live,'SELECT COUNT(*) AS n FROM customer_creation_requests WHERE mutation_id=?',customerRequest.clientMutationId).n,0);
   const state=await request('/bootstrap');assert.ok(state.customers.some(c=>c.id===customer.id));
   assert.equal(state.shifts.find(s=>s.id===shift.id).expectedCash,100);
   await stop(next);

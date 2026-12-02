@@ -14,3 +14,17 @@
 - Ordinary recurring expense exact software 46780784060 and Android 46780784145 passed. Cash refund/void candidate exposes existing owner-only cash compensation journal to ordinary operator, reviewed stage/apply/cancel, exact recovery and history; regression asserts cash replay, owner denial, invalid void after refund, no stock restoration. Credit reversal remains separate.
 - Verified latest supplier/order/backup/browser integration 08c6560: software 46855821765 and installed Android 46855821682 passed. Next candidate introduces authenticated minimal desktop customer directory on Android pairing screen, read-only, session-fenced and no local merge. Shared customer writes, financial synchronization and hosted server remain open. Housekeeping stale plan parked.
 - Known external gates: physical Windows DPI, Android/tablet, printer, fiscal review; no production data or promotion. Hourly sole scheduler retained; no verified event wake-up or production write fence. Issue #14 records exact CI and next action; prior incident evidence remains in Git history and issue #14.
+
+## Customer sync integration and branch recovery
+
+Integrated commit and recovery SHAs for seven merged feature branches removed by verified housekeeping run 46974548207. Windows and Linux push run 46915060333 and Android push run 46915060646 passed on develop at `9ac371e3d3bb9a065f94576f4dfb489032efddab`.
+
+- `feature/native-android-ordinary-auth` at `a4094d6a592fb9e310329a4ad9b65fd67ae13e14`
+- `feature/native-android-ordinary-cashier` at `2cec076a51947378683a59993692cfa6053943ad`
+- `feature/native-android-sync` at `1678d866d4989d8fa9593caef8a7e11f2f053d1f`
+- `feature/native-database-lifecycle` at `d7fad0040f5afd2ad96440f3f52bde3577ed0a69`
+- `feature/native-owner-backup` at `29c30a57d72bb36879dc178cac7a106bcea38003`
+- `feature/native-sync-restore` at `8b5ada349e1fc74ae0da86b46cf14df5b99fbeed`
+- `feature/customer-sync` at `9ac371e3d3bb9a065f94576f4dfb489032efddab`
+
+The Windows package lifecycle gate now exercises a synchronized customer and credit sale across a crash and backup restore, checking one receivable and one stock deduction on replay. Native operator sale submission remains open.
