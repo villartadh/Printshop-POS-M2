@@ -23,12 +23,17 @@ public final class SyncDesktopHttpsAcceptance {
         return SyncSessionExchange.exchange(request,active::get,Instant::now,SyncHttpsTransport::post).values().iterator().next();
     }
     public static void main(String[] args)throws Exception{
-        require(args.length==2,"synthetic endpoint and item required");
+        require(args.length==4,"synthetic endpoint, item and customers required");
         var origin=SyncOriginPolicy.parse(args[0]);
         require(origin.identity().matches("https://127\\.0\\.0\\.1:[0-9]+"),"loopback synthetic endpoint required");
         var session=SyncLoginExchange.login(origin,System.getenv("POS_SYNTHETIC_USER"),System.getenv("POS_SYNTHETIC_PASSWORD"),
             UUID.randomUUID().toString(),"Synthetic native HTTPS",Instant::now);
         var active=new SyncSessionExchange.ActiveSession();active.replace(session);
+        var customerRead=SyncSessionExchange.customers(active,Instant::now,SyncHttpsTransport::customers);
+        var customers=customerRead.current(Instant.now()).rows;
+        require(customers.size()==2,"unexpected directory size");
+        require(customers.stream().anyMatch(c->c.id.equals(args[2])&&c.name.equals("Synthetic HTTPS Customer A")),"customer A missing");
+        require(customers.stream().anyMatch(c->c.id.equals(args[3])&&c.name.equals("Synthetic HTTPS Customer B")),"customer B missing");
         require(quantity(active,args[1])==2000,"initial synthetic stock");
         var read=SyncSessionExchange.inventory(active,Instant::now,SyncHttpsTransport::inventory);
         var snap=read.current(Instant.now());int index=-1;
@@ -53,6 +58,8 @@ public final class SyncDesktopHttpsAcceptance {
         require(send(prepared(session,invalid),active)==SyncBatchPolicy.Resolution.RETAIN_CONFLICT,"insufficient stock did not conflict");
         require(quantity(active,args[1])==2125,"conflict changed desktop stock");
         active.replace(null);
+        try{customerRead.current(Instant.now());throw new AssertionError("stale customer directory accessible");}
+        catch(IllegalArgumentException expected){}
         try{
             SyncSessionExchange.exchange(request,active::get,Instant::now,(o,b,p)->{throw new AssertionError("logged-out session transmitted");});
             throw new AssertionError("logged-out request accepted");

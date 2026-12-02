@@ -65,6 +65,16 @@ try {
   // The temporary JVM truststore contains only this synthetic server certificate.
   const created=await request('/api/inventory',{body:{name:'Synthetic Native Paper',unit:'sheet',quantityOnHand:20,unitCost:1},headers:{Authorization:'Bearer '+session.payload.token}});
   assert.equal(created.status,201);
+  const customerFixtures=[];
+  for(const name of ['Synthetic HTTPS Customer A','Synthetic HTTPS Customer B']){
+    const response=await request('/api/customers',{body:{name,phone:'synthetic-private-phone',email:'synthetic@example.invalid',notes:'synthetic-private-note'},headers:{Authorization:'Bearer '+session.payload.token}});
+    assert.equal(response.status,201);
+    customerFixtures.push({id:response.payload.id,name});
+  }
+  assert.equal((await request('/api/sync/customers')).status,401);
+  const directory=await request('/api/sync/customers',{headers:{Authorization:'Bearer '+session.payload.token}});
+  assert.equal(directory.status,200);
+  assert.deepEqual(directory.payload.customers,[...customerFixtures].sort((a,b)=>a.id.localeCompare(b.id)));
   const classes=path.join(work,'native-classes'), trust=path.join(work,'native-trust.p12');
   await fs.mkdir(classes);
   execFileSync('keytool',['-importcert','-noprompt','-alias','synthetic-pos','-file',cert,
@@ -75,7 +85,7 @@ try {
     path.join(root,'android-native/tests/SyncDesktopHttpsAcceptance.java')],{stdio:'inherit'});
   await new Promise((resolve,reject)=>{
     const client=spawn('java',['-Djavax.net.ssl.trustStore='+trust,'-Djavax.net.ssl.trustStorePassword=synthetic-only',
-      '-cp',classes,'ph.printshop.pos.SyncDesktopHttpsAcceptance',origin,created.payload.id],{
+      '-cp',classes,'ph.printshop.pos.SyncDesktopHttpsAcceptance',origin,created.payload.id,...customerFixtures.map(c=>c.id)],{
       env:{...process.env,POS_SYNTHETIC_USER:credentials.username,POS_SYNTHETIC_PASSWORD:credentials.password},stdio:'inherit'
     });
     const kill=setTimeout(()=>client.kill(),60000);
@@ -96,7 +106,7 @@ try {
     execFileSync('adb',['reverse',port,port],{stdio:'ignore'});
     try{
       const instrumentArgs=['shell','am','instrument','-w','-r','-e','installed_sync','1','-e','sync_origin',origin,
-        '-e','sync_item',androidItem.payload.id,'-e','sync_cert',ca.toString('base64'),'-e','sync_user',credentials.username,
+        '-e','sync_item',androidItem.payload.id,'-e','sync_customer_a',customerFixtures[0].id,'-e','sync_customer_b',customerFixtures[1].id,'-e','sync_cert',ca.toString('base64'),'-e','sync_user',credentials.username,
         '-e','sync_password',credentials.password,'ph.printshop.pos.preview.test/ph.printshop.pos.NativeQuoteSmoke'];
       const output=await new Promise((resolve,reject)=>{
         const client=spawn('adb',instrumentArgs,{stdio:['ignore','pipe','ignore']});
@@ -107,7 +117,7 @@ try {
         client.once('exit',(code,signal)=>{clearTimeout(kill);if(code===0)resolve(evidence);else reject(new Error('Installed Android failed: '+(signal||code)));});
       });
       // Do not print instrumentation invocation arguments or unrestricted log output.
-      assert.ok(output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS')&&!output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL')&&output.includes('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS')&&/INSTRUMENTATION_CODE: -1(?:\r?\n|$)/.test(output),'Installed Android HTTPS marker missing');
+      assert.ok(output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS')&&!output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL')&&output.includes('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS')&&output.includes('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS')&&/INSTRUMENTATION_CODE: -1(?:\r?\n|$)/.test(output),'Installed Android HTTPS marker missing');
       const actual=await request('/api/inventory',{headers:{Authorization:'Bearer '+session.payload.token}});
       assert.equal(actual.status,200);
       assert.equal(actual.payload.items.find(i=>i.id===androidItem.payload.id).quantityOnHand,22);
@@ -118,6 +128,7 @@ try {
       assert.equal(movements.filter(m=>m.quantityDelta===-1&&m.note==='Synthetic competing desktop adjustment').length,1);
       assert.equal(movements.filter(m=>m.quantityDelta===1&&m.note==='Synthetic fresh replacement adjustment').length,1);
       assert.equal(movements.filter(m=>m.note==='Synthetic operator rejected stock change').length,0);
+      console.log('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS: authenticated customer names, navigation and disconnect clearing');
       console.log('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS: actual pairing, cancel, local save, explicit send, durable acknowledgment, rejection, review, closure and fresh replacement');
       console.log('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS: real desktop stock and installed SQLite acknowledgment verified');
     }finally{execFileSync('adb',['reverse','--remove',port],{stdio:'ignore'});}

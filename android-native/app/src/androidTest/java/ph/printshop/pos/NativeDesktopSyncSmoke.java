@@ -85,6 +85,18 @@ final class NativeDesktopSyncSmoke {
             click(test,screen,R.id.sync_confirm);
             awaitStatus(test,screen,"Connected — inventory not loaded");
             main(test,()->require(((android.widget.EditText)screen.findViewById(R.id.sync_password)).length()==0,"password retained"));
+            click(test,screen,R.id.sync_customer_load);
+            awaitStatus(test,screen,"Desktop customer directory · read only");
+            String first=readText(test,screen,R.id.sync_customer_details);
+            click(test,screen,R.id.sync_customer_next);
+            String second=readText(test,screen,R.id.sync_customer_details);
+            String a="Synthetic HTTPS Customer A\nServer ID: "+args.getString("sync_customer_a");
+            String b="Synthetic HTTPS Customer B\nServer ID: "+args.getString("sync_customer_b");
+            require((first.startsWith(a)&&second.startsWith(b))||(first.startsWith(b)&&second.startsWith(a)),"customer identity or navigation mismatch");
+            require(first.endsWith("1 / 2")&&second.endsWith("2 / 2"),"customer directory bounds incorrect");
+            main(test,()->require(screen.findViewById(R.id.sync_customer_next).getVisibility()==android.view.View.GONE,"customer next visible at final row"));
+            click(test,screen,R.id.sync_customer_previous);
+            require(first.equals(readText(test,screen,R.id.sync_customer_details)),"customer previous did not restore first");
             click(test,screen,R.id.sync_inventory_load);
             awaitStatus(test,screen,"Desktop inventory loaded — review a stock change below");
             boolean found=false;
@@ -100,6 +112,7 @@ final class NativeDesktopSyncSmoke {
                 click(test,screen,R.id.sync_inventory_next);
             }
             require(found,"operator fixture not found");
+            main(test,()->require(screen.findViewById(R.id.sync_customer_details).getVisibility()==android.view.View.GONE,"customer details retained during inventory"));
             field(test,screen,R.id.sync_adjustment_delta,"0.75");
             field(test,screen,R.id.sync_adjustment_reason,note);
             click(test,screen,R.id.sync_adjustment_review);
@@ -188,8 +201,11 @@ final class NativeDesktopSyncSmoke {
             click(test,screen,R.id.sync_recovery_send);
             awaitStatus(test,screen,"Desktop response recorded. Review unfinished changes again.");
             require(quantity(observer,id)==2200&&uiRows(test,id,"Synthetic fresh replacement adjustment","acknowledged")==1,"fresh replacement not acknowledged");
+            click(test,screen,R.id.sync_customer_load);
+            awaitStatus(test,screen,"Desktop customer directory · read only");
             click(test,screen,R.id.sync_cancel);
             awaitStatus(test,screen,"Not connected");
+            main(test,()->require(screen.findViewById(R.id.sync_customer_load).getVisibility()==android.view.View.GONE&&screen.findViewById(R.id.sync_customer_details).getVisibility()==android.view.View.GONE&&((android.widget.TextView)screen.findViewById(R.id.sync_customer_details)).length()==0,"disconnected customer directory retained"));
             main(test,()->require(screen.findViewById(R.id.sync_inventory_load).getVisibility()==android.view.View.GONE,"disconnected inventory exposed"));
         }finally{main(test,screen::finish);test.waitForIdleSync();}
     }

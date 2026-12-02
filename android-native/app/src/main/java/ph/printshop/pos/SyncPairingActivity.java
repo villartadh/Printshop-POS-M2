@@ -77,10 +77,10 @@ public final class SyncPairingActivity extends Activity {
         confirm=button(root,"Confirm and connect",R.id.sync_confirm);confirm.setVisibility(View.GONE);
         cancel=button(root,"Cancel / disconnect",R.id.sync_cancel);
         loadInventory=button(root,"Load desktop inventory",R.id.sync_inventory_load);loadInventory.setVisibility(View.GONE);
-        loadCustomers=button(root,"Load desktop customers",View.generateViewId());loadCustomers.setVisibility(View.GONE);
-        customerDetails=label(root,"",16);customerDetails.setVisibility(View.GONE);
-        previousCustomer=button(root,"Previous customer",View.generateViewId());previousCustomer.setVisibility(View.GONE);
-        nextCustomer=button(root,"Next customer",View.generateViewId());nextCustomer.setVisibility(View.GONE);
+        loadCustomers=button(root,"Load desktop customers",R.id.sync_customer_load);loadCustomers.setVisibility(View.GONE);
+        customerDetails=label(root,"",16);customerDetails.setId(R.id.sync_customer_details);customerDetails.setVisibility(View.GONE);
+        previousCustomer=button(root,"Previous customer",R.id.sync_customer_previous);previousCustomer.setVisibility(View.GONE);
+        nextCustomer=button(root,"Next customer",R.id.sync_customer_next);nextCustomer.setVisibility(View.GONE);
         loadCustomers.setOnClickListener(v->loadCustomers());previousCustomer.setOnClickListener(v->showCustomer(customerIndex-1));nextCustomer.setOnClickListener(v->showCustomer(customerIndex+1));
         loadRecovery=button(root,"Review unfinished stock changes",R.id.sync_recovery_load);loadRecovery.setVisibility(View.GONE);
         recoveryDetails=label(root,"",16);recoveryDetails.setId(R.id.sync_recovery_details);recoveryDetails.setVisibility(View.GONE);
