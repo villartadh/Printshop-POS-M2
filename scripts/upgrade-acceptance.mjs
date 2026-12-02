@@ -95,7 +95,7 @@ try{
   assert.equal(state.transactions.find(t=>t.id===sale.id).amountPaid,25);
   assert.equal(state.customers.find(c=>c.id===customer.id).outstandingBalance,15);
   inspect(live,db=>{
-   assert.equal(db.prepare('PRAGMA user_version').get().user_version,3);
+   assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
    for(const [table,prior] of Object.entries(oldRows))assert.deepEqual(rows(db,table,prior.columns.map(c=>'"'+c+'"').join(',')),prior.rows,table);
   });
   await request('/transactions',original,409); // legacy digest unavailable; never recreate paid sale
@@ -140,7 +140,7 @@ try{
   restoreStoppedDatabase(data,v1);
   await start(root);
   inspect(live,db=>{
-   assert.equal(db.prepare('PRAGMA user_version').get().user_version,3);
+   assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
    assert.deepEqual(rows(db,'transactions'),preserved);
    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM monetary_request_cancellations').get().n,0);
   });
@@ -155,7 +155,7 @@ try{
   restoreStoppedDatabase(data,v2);
   await start(root);
   inspect(live,db=>{
-   assert.equal(db.prepare('PRAGMA user_version').get().user_version,3);
+   assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
    assert.deepEqual(rows(db,'transactions'),sales);
    assert.equal(db.prepare('SELECT count(*) AS n FROM supplier_orders').get().n,0);
   });

@@ -1,3 +1,4 @@
+import { createSyncedCustomer, CustomerCreationError } from './syncCustomerCreation.ts';
 import {hostedPilot} from './hostedPilot.ts';
 import {MAX_SYNC_INVENTORY,projectSyncInventory,MAX_SYNC_CUSTOMERS,projectSyncCustomers} from '../shared/syncInventoryProjection.ts';
 import {transactionRequestDigest} from './transactionIdentity.ts';
@@ -2227,6 +2228,18 @@ apiRouter.get('/sync/customers',requireAuth,(req:AuthenticatedRequest,res)=>{
     return res.json(snapshot);
   }catch{
     return res.status(409).json({error:'Customer synchronization snapshot unavailable'});
+  }
+});
+
+// Explicit authenticated customer creation with durable exact replay.
+apiRouter.post('/sync/customers',requireAuth,requireRole(['admin','manager','cashier']),(req:AuthenticatedRequest,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try {
+    const result=createSyncedCustomer(db,req.authUser!.id,req.body);
+    return res.status(result.status==='applied'?201:200).json(result);
+  } catch(error) {
+    if(error instanceof CustomerCreationError)return res.status(error.statusCode).json({error:error.message});
+    return res.status(503).json({error:'Customer creation unavailable; retain the original request identity'});
   }
 });
 
