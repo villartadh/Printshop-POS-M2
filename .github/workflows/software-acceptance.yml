@@ -232,6 +232,59 @@ jobs:
           Compress-Archive -Path desktop-preview\* -DestinationPath $name
           $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -Encoding ascii DESKTOP-SHA256SUMS.txt "$hash  $name"
+          # Record portable bundle and code identities so pairing previews are matched by source, not filename.
+          $payloadDigest = (Get-Content verified-package/SHA256SUMS.txt).Split(' ')[0].ToLowerInvariant()
+          $appTree = (git rev-parse 'HEAD:src').Trim()
+          $androidTree = (git rev-parse 'HEAD:android-native').Trim()
+          $entry = (git rev-parse 'HEAD:server.ts').Trim()
+          if ($LASTEXITCODE -ne 0 -or $appTree -notmatch '^[0-9a-f]{40}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v0.9.7-windows-desktop-preview-r${{ github.run_number }}.${{ github.run_attempt }}
+          path: |
+            Printshop-POS-v0.9.7-Windows-Desktop-Preview-x64-r*.zip
+            DESKTOP-SHA256SUMS.txt
+            DESKTOP-PREVIEW.json
+          if-no-files-found: error
+          retention-days: 14
+ -or $androidTree -notmatch '^[0-9a-f]{40}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v0.9.7-windows-desktop-preview-r${{ github.run_number }}.${{ github.run_attempt }}
+          path: |
+            Printshop-POS-v0.9.7-Windows-Desktop-Preview-x64-r*.zip
+            DESKTOP-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+ -or $entry -notmatch '^[0-9a-f]{40}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v0.9.7-windows-desktop-preview-r${{ github.run_number }}.${{ github.run_attempt }}
+          path: |
+            Printshop-POS-v0.9.7-Windows-Desktop-Preview-x64-r*.zip
+            DESKTOP-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+ -or $payloadDigest -notmatch '^[0-9a-f]{64}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v0.9.7-windows-desktop-preview-r${{ github.run_number }}.${{ github.run_attempt }}
+          path: |
+            Printshop-POS-v0.9.7-Windows-Desktop-Preview-x64-r*.zip
+            DESKTOP-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+) { throw 'Missing verified preview source or payload identity' }
+          [ordered]@{
+            sourceSha = $env:GITHUB_SHA
+            appSourceTree = $appTree
+            serverEntryBlob = $entry
+            androidSourceTree = $androidTree
+            packagedAppSha256 = $payloadDigest
+            desktopZip = $name
+            desktopZipSha256 = $hash
+            scope = 'sample-data-preview-only'
+          } | ConvertTo-Json -Compress | Set-Content -Encoding ascii DESKTOP-PREVIEW.json
       - uses: actions/upload-artifact@v4
         with:
           name: v0.9.7-windows-desktop-preview-r${{ github.run_number }}.${{ github.run_attempt }}
