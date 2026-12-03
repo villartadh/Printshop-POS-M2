@@ -111,6 +111,45 @@ final class NativeDesktopSyncSmoke {
         require(firstRequest.get()!=null,"desktop did not respond before the simulated confirmation loss");
     }
 
+    /** Test-only desktop collections control, not an Android collection UI. */
+    private static void collectDuringRecovery(SyncOutboxStore.ActiveSession observer,String customer,
+        String reference,boolean duplicate)throws Exception{
+        require(customer!=null&&customer.matches("[A-Za-z0-9_-]{1,200}"),"invalid synthetic customer");
+        var session=observer.get();
+        long epoch=observer.epoch();
+        byte[] body=new org.json.JSONObject().put("amount",5).put("clientMutationId",reference)
+            .toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] reply=SyncSessionExchange.cashierExchange(observer,session,epoch,body,(origin,bearer,encoded)->{
+            // Same disposable HTTPS origin and ephemeral test trust as paired checkout.
+            var endpoint=java.net.URI.create(origin.identity()).resolve("/api/customers/"+customer+"/pay-balance");
+            var connection=(HttpsURLConnection)endpoint.toURL().openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
+            connection.setRequestMethod("POST");
+            connection.setRequestProperty("Authorization","Bearer "+bearer);
+            connection.setRequestProperty("Content-Type","application/json");
+            connection.setDoOutput(true);
+            try{
+                try(var out=connection.getOutputStream()){out.write(encoded);}
+                require(connection.getResponseCode()==200,"desktop collection rejected");
+                try(var in=connection.getInputStream();var out=new java.io.ByteArrayOutputStream()){
+                    var bytes=new byte[512];
+                    for(int count;(count=in.read(bytes))!=-1;){
+                        require(out.size()+count<=4096,"desktop collection response too large");
+                        out.write(bytes,0,count);
+                    }
+                    return out.toByteArray();
+                }
+            }finally{connection.disconnect();}
+        });
+        var result=new org.json.JSONObject(new String(reply,java.nio.charset.StandardCharsets.UTF_8));
+        require(result.getString("id").equals(customer)&&result.getString("clientMutationId").equals(reference),
+            "desktop collection reference mismatch");
+        require(result.getBoolean("duplicate")==duplicate&&result.getDouble("amount")==5.0&&
+            result.getDouble("outstandingBalance")==7.5,"desktop collection or replay state mismatch");
+    }
+
     /** Exercise production widgets and storage. Discard only the test sale's first server response. */
     private static void verifyOperator(android.app.Instrumentation test,Bundle args,SyncOutboxStore.ActiveSession observer,SyncOutboxStore observerStore,String id)throws Exception{
         var intent=new android.content.Intent(android.content.Intent.ACTION_MAIN);
@@ -123,6 +162,8 @@ final class NativeDesktopSyncSmoke {
             submitWithoutConfirmation(test,beforeRestart,args,firstRequest);
         }finally{main(test,beforeRestart::finish);}
         test.waitForIdleSync();
+        final String collectionReference=UUID.randomUUID().toString();
+        collectDuringRecovery(observer,args.getString("sync_customer_a"),collectionReference,false);
 
         android.app.Activity screen=test.startActivitySync(intent);
         final String note="Synthetic operator UI adjustment";
@@ -140,6 +181,7 @@ final class NativeDesktopSyncSmoke {
             });
             click(test,screen,R.id.desktop_sale_send);
             awaitSaleText(test,screen,"Desktop sale confirmed");
+            collectDuringRecovery(observer,args.getString("sync_customer_a"),collectionReference,true);
             main(test,()->require(screen.findViewById(R.id.desktop_sale_send).getVisibility()==android.view.View.GONE,
                 "confirmed sale still offered for retry"));
             // Only eight sheets remain. A reviewed nine-sheet sale must reject without
