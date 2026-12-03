@@ -175,7 +175,7 @@ interface AppContextValue {
   deleteHeldOrder: (id: string) => Promise<void>;
   voidTransaction: (id: string, reason: string) => Promise<void>;
   refundTransaction: (id: string, reason: string) => Promise<void>;
-  createCategory: (name: string) => Promise<void>;
+  createCategory: (name: string) => Promise<ServiceCategory>;
   deleteCategory: (id: string) => Promise<void>;
   saveService: (service: Partial<PrintService> & { id?: string }) => Promise<PrintService>;
   deleteService: (id: string) => Promise<void>;
@@ -591,6 +591,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     setCategories((prev) => [...prev, cat]);
     notify(`Category "${name}" added.`, 'success');
+    return cat;
   };
 
   const deleteCategory = async (id: string) => {

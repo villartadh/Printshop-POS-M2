@@ -118,6 +118,46 @@ try {
     assert.equal(settings.paymentMethods.find(m=>m.id==='gcash').enabled,false);
     assert.equal(await button('Configure business profile').count(),0);
   });
+  await check('first service creates a category in place and reports save errors',async()=>{
+    const initial=await api('/bootstrap');
+    assert.equal(initial.categories.length,0,'fresh catalog starts with no service categories');
+    assert.equal(initial.services.length,0,'fresh catalog starts with no services');
+    await click('Services & Pricing');
+    await click('Add Service');
+    const editor=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'New Printing Service'})});
+    await editor.getByText('Create your first service category to continue.',{exact:true}).waitFor();
+    await editor.getByLabel('Service Name',{exact:true}).fill('Synthetic First Printing Service');
+    const save=editor.getByRole('button',{name:'Save Service',exact:true});
+    assert.equal(await save.isDisabled(),true);
+    await editor.getByLabel('First category name',{exact:true}).fill('Synthetic First Category');
+    const createdCategory=page.waitForResponse(r=>r.url().endsWith('/api/categories')&&r.request().method()==='POST');
+    await editor.getByRole('button',{name:'Create Category',exact:true}).click();
+    const categoryResponse=await createdCategory;
+    assert.equal(categoryResponse.status(),201);
+    const category=await categoryResponse.json();
+    assert.equal(await editor.getByLabel('Service Name',{exact:true}).inputValue(),'Synthetic First Printing Service');
+    await page.waitForFunction(()=>[...document.querySelectorAll('[role=dialog] button')].some(b=>b.textContent?.trim()==='Save Service'&&!b.disabled));
+    assert.equal(await editor.getByLabel('Category',{exact:true}).inputValue(),category.id);
+    await page.route('**/api/services',route=>route.request().method()==='POST'
+      ?route.fulfill({status:409,json:{error:'Synthetic temporary service validation.'}}):route.continue(),{times:1});
+    await save.click();
+    const alert=editor.getByRole('alert');
+    await alert.waitFor();
+    assert.match(await alert.textContent(),/Service could not be saved/);
+    assert.equal(await editor.getByLabel('Service Name',{exact:true}).inputValue(),'Synthetic First Printing Service');
+    const createdService=page.waitForResponse(r=>r.url().endsWith('/api/services')&&r.request().method()==='POST');
+    await save.click();
+    const serviceResponse=await createdService;
+    assert.equal(serviceResponse.status(),201);
+    const service=await serviceResponse.json();
+    await editor.waitFor({state:'hidden'});
+    await waitText('Synthetic First Printing Service');
+    assert.equal((await api('/bootstrap')).services.filter(s=>s.name==='Synthetic First Printing Service').length,1);
+    for(const url of ['/services/'+service.id,'/categories/'+category.id]){
+      const result=await context.request.delete(origin+'/api'+url,{headers:{Authorization:'Bearer '+session.token}});
+      assert.equal(result.status(),200,url);
+    }
+  });
   await check('catalog fixture and authenticated first-run dashboard',async()=>{
     const category=await api('/categories',{name:'Browser Fixtures'});
     await api('/services',{name:'Synthetic Print',categoryId:category.id,pricingMethod:'fixed',basePrice:20,requiresProductionJob:true});

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Archive, Edit3, Plus, Star, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
@@ -44,6 +44,10 @@ export const ServicesModule: React.FC = () => {
   const [showArchived, setShowArchived] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [firstCategoryName, setFirstCategoryName] = useState('');
+  const [editorError, setEditorError] = useState('');
+  const [editorAction, setEditorAction] = useState<'category' | 'save' | null>(null);
+  const actionLock = useRef(false);
 
   // Service Form State
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
@@ -67,7 +71,17 @@ export const ServicesModule: React.FC = () => {
   const [consumableId, setConsumableId] = useState('');
   const [consumableQty, setConsumableQty] = useState('1');
 
+  const categoryAvailable = categories.some((category) => category.id === categoryId);
+  const resetEditorFeedback = () => {
+    setFirstCategoryName('');
+    setEditorError('');
+  };
+  const closeEditor = () => {
+    if (!actionLock.current) setEditorOpen(false);
+  };
+
   const openNewEditor = () => {
+    resetEditorFeedback();
     setEditingId(undefined);
     setName('');
     setSku(`SRV-${Date.now().toString().slice(-4)}`);
@@ -92,6 +106,7 @@ export const ServicesModule: React.FC = () => {
   };
 
   const openEditEditor = (s: PrintService) => {
+    resetEditorFeedback();
     setEditingId(s.id);
     setName(s.name);
     setSku(s.sku);
@@ -115,37 +130,71 @@ export const ServicesModule: React.FC = () => {
     setEditorOpen(true);
   };
 
+  const addFirstCategory = async () => {
+    if (!canEdit || actionLock.current || !firstCategoryName.trim()) return;
+    actionLock.current = true;
+    setEditorAction('category');
+    setEditorError('');
+    try {
+      const category = await createCategory(firstCategoryName.trim());
+      setCategoryId(category.id);
+      setFirstCategoryName('');
+    } catch {
+      setEditorError('Category could not be created. Check the name or try again.');
+    } finally {
+      actionLock.current = false;
+      setEditorAction(null);
+    }
+  };
+
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEdit || actionLock.current) return;
+    if (!categoryAvailable) {
+      setEditorError('Choose a service category before saving.');
+      return;
+    }
+    actionLock.current = true;
+    setEditorAction('save');
+    setEditorError('');
     const existing = services.find((s) => s.id === editingId);
-    await saveService({
-      id: editingId,
-      name,
-      sku,
-      categoryId,
-      description,
-      iconName,
-      pricingMethod,
-      basePrice: Number(basePrice) || 0,
-      unitLabel,
-      costEstimate: Number(costEstimate) || 0,
-      formulaExpression,
-      requiresConfiguration,
-      requiresProductionJob,
-      allowCustomDimensions,
-      allowPagesAndCopies,
-      allowRushFee,
-      rushFeePercent: Number(rushFeePercent) || 25,
-      defaultDesignFee: existing?.defaultDesignFee || 0,
-      bulkTiers: existing?.bulkTiers || [],
-      attributeGroups: existing?.attributeGroups || [],
-      consumables: consumableId
-        ? [{ inventoryItemId: consumableId, quantityPerUnit: Number(consumableQty) || 1 }]
-        : [],
-      isFavorite,
-      isArchived: existing?.isArchived || false,
-    });
-    setEditorOpen(false);
+    try {
+      await saveService({
+        id: editingId,
+        name,
+        sku,
+        categoryId,
+        description,
+        iconName,
+        pricingMethod,
+        basePrice: Number(basePrice) || 0,
+        unitLabel,
+        costEstimate: Number(costEstimate) || 0,
+        formulaExpression,
+        requiresConfiguration,
+        requiresProductionJob,
+        allowCustomDimensions,
+        allowPagesAndCopies,
+        allowRushFee,
+        rushFeePercent: Number(rushFeePercent) || 25,
+        defaultDesignFee: existing?.defaultDesignFee || 0,
+        bulkTiers: existing?.bulkTiers || [],
+        attributeGroups: existing?.attributeGroups || [],
+        consumables: consumableId
+          ? [{ inventoryItemId: consumableId, quantityPerUnit: Number(consumableQty) || 1 }]
+          : [],
+        isFavorite,
+        isArchived: existing?.isArchived || false,
+      });
+      setEditorOpen(false);
+    } catch (error) {
+      const detail = error instanceof Error && error.message.length <= 200 && !/[<>]/.test(error.message)
+        ? error.message : 'Please check the connection and try again.';
+      setEditorError('Service could not be saved. ' + detail);
+    } finally {
+      actionLock.current = false;
+      setEditorAction(null);
+    }
   };
 
   const filtered = useMemo(() => {
@@ -369,7 +418,7 @@ export const ServicesModule: React.FC = () => {
       {/* Service Editor Modal */}
       <Modal
         open={editorOpen}
-        onClose={() => setEditorOpen(false)}
+        onClose={closeEditor}
         title={editingId ? 'Edit Printing Service' : 'New Printing Service'}
         maxWidth="lg"
       >
@@ -384,12 +433,37 @@ export const ServicesModule: React.FC = () => {
             <Input label="SKU / Barcode" value={sku} onChange={(e) => setSku(e.target.value)} required />
           </div>
 
+          {categories.length === 0 && (
+            <section className="space-y-2 rounded-lg border border-[var(--pos-border)] p-3">
+              <p className="text-sm font-semibold" role="status">Create your first service category to continue.</p>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-[180px] flex-1">
+                  <Input
+                    label="First category name"
+                    placeholder="e.g. Printing"
+                    value={firstCategoryName}
+                    onChange={(e) => setFirstCategoryName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') { e.preventDefault(); void addFirstCategory(); }
+                    }}
+                  />
+                </div>
+                <Button type="button" variant="secondary" disabled={!firstCategoryName.trim() || !!editorAction}
+                  loading={editorAction === 'category'} onClick={() => void addFirstCategory()}>
+                  Create Category
+                </Button>
+              </div>
+            </section>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Select
               label="Category"
-              value={categoryId}
+              value={categoryAvailable ? categoryId : ''}
+              disabled={!categories.length}
+              required
               onChange={(e) => setCategoryId(e.target.value)}
-              options={categories.map((c) => ({ value: c.id, label: c.name }))}
+              options={[{ value: '', label: 'Choose a category' }, ...categories.map((c) => ({ value: c.id, label: c.name }))]}
             />
             <Select
               label="Pricing Method"
@@ -494,11 +568,12 @@ export const ServicesModule: React.FC = () => {
             ))}
           </div>
 
+          {editorError && <p role="alert" className="text-sm text-[#DC2626]">{editorError}</p>}
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setEditorOpen(false)}>
+            <Button variant="secondary" type="button" disabled={!!editorAction} onClick={closeEditor}>
               Cancel
             </Button>
-            <Button type="submit">Save Service</Button>
+            <Button type="submit" disabled={!categoryAvailable || !!editorAction} loading={editorAction === 'save'}>Save Service</Button>
           </div>
         </form>
       </Modal>
