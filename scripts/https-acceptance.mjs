@@ -166,9 +166,9 @@ try {
       assert.equal(ledger.transactions.length,1);
       const [sale]=ledger.transactions;
       assert.equal(sale.customerId,customerFixtures[0].id);
-      assert.equal(sale.amountPaid,12.5);assert.equal(sale.balanceDue,7.5);
-      assert.equal(ledger.customers.find(c=>c.id===sale.customerId).outstandingBalance,7.5);
-      assert.equal(ledger.shifts.find(s=>s.id===shift.id).expectedCash,112.5);
+      assert.equal(sale.amountPaid,13.75);assert.equal(sale.balanceDue,6.25);
+      assert.equal(ledger.customers.find(c=>c.id===sale.customerId).outstandingBalance,6.25);
+      assert.equal(ledger.shifts.find(s=>s.id===shift.id).expectedCash,113.75);
       assert.equal(ledger.inventory.find(i=>i.id===paper.id).quantityOnHand,8);
       assert.equal(ledger.stockMovements.filter(m=>m.inventoryItemId===paper.id&&m.movementType==='sale_deduction').length,1);
       const endpoint='/api/sync/customers/'+sale.customerId+'/receivable';
@@ -177,16 +177,16 @@ try {
       assert.equal(outstanding.status,200);
       assert.deepEqual(Object.keys(outstanding.payload).sort(),['customerId','outstandingCentavos','ownerId']);
       assert.equal(outstanding.payload.customerId,sale.customerId);
-      assert.equal(outstanding.payload.outstandingCentavos,750);
+      assert.equal(outstanding.payload.outstandingCentavos,625);
       assert.equal((await request('/api/sync/customers/synthetic-unknown/receivable',{headers:authHeaders})).status,404);
       // Exercise the existing payment endpoint over the same trusted HTTPS transport.
-      // Drop the first response at the caller. The installed app does not submit collections yet.
+      // The installed device collection already reconciled above. Separately drop this server fixture reply.
       const collectionPath='/api/customers/'+sale.customerId+'/pay-balance';
       const originalPayment={amount:2.25,clientMutationId:randomUUID()};
       assert.equal((await request(collectionPath,{body:originalPayment})).status,401);
       // Observe transport status only; an operator recovering from response loss has no acknowledgment bytes.
       assert.equal((await request(collectionPath,{body:originalPayment,headers:authHeaders,discardBody:true})).status,200);
-      assert.equal((await request(endpoint,{headers:authHeaders})).payload.outstandingCentavos,525);
+      assert.equal((await request(endpoint,{headers:authHeaders})).payload.outstandingCentavos,400);
       await restartServer();
       const recoveredLogin=await request('/api/auth/login',{body:credentials,headers:{Origin:origin}});
       assert.equal(recoveredLogin.status,200);
@@ -194,19 +194,20 @@ try {
       const retry=await request(collectionPath,{body:originalPayment,headers:recoveredAuth});
       assert.equal(retry.status,200);
       assert.deepEqual(retry.payload,{id:sale.customerId,clientMutationId:originalPayment.clientMutationId,
-        amount:2.25,outstandingBalance:5.25,duplicate:true});
+        amount:2.25,outstandingBalance:4,duplicate:true});
       assert.equal((await request(collectionPath,{body:{...originalPayment,amount:2.5},headers:recoveredAuth})).status,409);
       assert.equal((await request('/api/customers/'+customerFixtures[1].id+'/pay-balance',
         {body:originalPayment,headers:recoveredAuth})).status,409);
       const recoveredState=(await request('/api/bootstrap',{headers:recoveredAuth})).payload;
       assert.equal(recoveredState.transactions.length,1);
-      assert.equal(recoveredState.transactions[0].amountPaid,14.75);
-      assert.equal(recoveredState.transactions[0].balanceDue,5.25);
-      assert.equal(recoveredState.shifts.find(s=>s.id===shift.id).expectedCash,114.75);
+      assert.equal(recoveredState.transactions[0].amountPaid,16);
+      assert.equal(recoveredState.transactions[0].balanceDue,4);
+      assert.equal(recoveredState.shifts.find(s=>s.id===shift.id).expectedCash,116);
       assert.equal(recoveredState.inventory.find(i=>i.id===paper.id).quantityOnHand,8);
-      assert.equal((await request(endpoint,{headers:recoveredAuth})).payload.outstandingCentavos,525);
+      assert.equal((await request(endpoint,{headers:recoveredAuth})).payload.outstandingCentavos,400);
+      console.log('NATIVE_ANDROID_COLLECTION_PASS: installed cash collection replayed after reopening, with one desktop ledger effect');
       console.log('HTTPS_COLLECTION_RESTART_PASS: original request applied once and duplicate retry survived server restart');
-      console.log('NATIVE_PAIRED_SALE_PASS: Android repeated the exact sale after reopening, with one stock deduction and one desktop collection despite replay');
+      console.log('NATIVE_PAIRED_SALE_PASS: Android repeated the exact sale after reopening, with one stock deduction despite replay');
       console.log('NATIVE_INSTALLED_CUSTOMER_CREATION_PASS: actual UI creation and exact durable retry');
       console.log('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS: authenticated customer names, navigation and disconnect clearing');
       console.log('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS: actual pairing, cancel, local save, explicit send, durable acknowledgment, rejection, review, closure and fresh replacement');

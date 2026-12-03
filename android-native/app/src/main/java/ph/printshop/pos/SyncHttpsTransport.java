@@ -40,6 +40,12 @@ final class SyncHttpsTransport {
             throw new IOException("Invalid customer balance request");
         return send(java.net.URI.create(origin.identity()).resolve("/api/sync/customers/"+customerId+"/receivable"),bearer,null,4096);
     }
+    static byte[] collectCustomerCash(SyncOriginPolicy origin,String bearer,String customerId,byte[] body)throws IOException{
+        if(origin==null||bearer==null||bearer.length()>2048||!bearer.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")||
+            customerId==null||!customerId.matches("[A-Za-z0-9_-]{1,200}")||body==null||body.length==0||body.length>4096)
+            throw new IOException("Invalid desktop collection request");
+        return send(java.net.URI.create(origin.identity()).resolve("/api/customers/"+customerId+"/pay-balance"),bearer,body,4096);
+    }
     static byte[] saleReview(SyncOriginPolicy origin,String bearer,byte[] body)throws IOException{
         return send(java.net.URI.create(origin.identity()).resolve("/api/sync/sale-review"),bearer,body,MAX_REQUEST_BYTES);
     }

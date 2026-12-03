@@ -279,4 +279,9 @@
     <item name="desktop_sale_cancel_confirm" type="id"/>
     <item name="desktop_quantity" type="id"/>
     <item name="desktop_customer" type="id"/>
+    <item type="id" name="desktop_collection_summary"/>
+    <item type="id" name="desktop_collection_amount"/>
+    <item type="id" name="desktop_collection_review"/>
+    <item type="id" name="desktop_collection_confirm"/>
+    <item type="id" name="desktop_collection_edit"/>
 </resources>

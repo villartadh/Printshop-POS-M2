@@ -26,6 +26,7 @@ public final class SyncPairingActivity extends Activity {
     private final SyncPairingController pairing=new SyncPairingController(active,Instant::now);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     DesktopSalePanel desktopSale;
+    DesktopCollectionPanel desktopCollection;
     private EditText origin,username,password,deviceName;
     private Button review,confirm,cancel,loadInventory,previousItem,nextItem;
     private Button loadCustomers,previousCustomer,nextCustomer,useCustomer;
@@ -94,6 +95,11 @@ public final class SyncPairingActivity extends Activity {
         customerBalance=button(root,"Refresh desktop balance",R.id.sync_customer_balance);customerBalance.setVisibility(View.GONE);
         customerBalanceDetails=label(root,"",16);customerBalanceDetails.setId(R.id.sync_customer_balance_details);customerBalanceDetails.setVisibility(View.GONE);
         customerBalance.setOnClickListener(v->loadCustomerBalance());
+        desktopCollection=new DesktopCollectionPanel(this,root,active,worker,()->{
+            balanceEpoch++;
+            customerBalanceDetails.setText("");customerBalanceDetails.setVisibility(View.GONE);
+            customerBalance.setEnabled(true);
+        });
         useCustomer=button(root,"Use this customer for desktop checkout",View.generateViewId());useCustomer.setVisibility(View.GONE);
         useCustomer.setOnClickListener(v->{if(customerRead!=null&&pairing.connected())desktopSale.selectCustomer(customerRead.current(Instant.now()).rows.get(customerIndex).id);});
         previousCustomer=button(root,"Previous customer",R.id.sync_customer_previous);previousCustomer.setVisibility(View.GONE);
@@ -203,6 +209,7 @@ public final class SyncPairingActivity extends Activity {
                 boolean valid=connected&&pairing.connected();
                 fieldsEnabled(!valid);
                 desktopSale.bind(valid?active.get():null);
+                desktopCollection.bind(valid?active.get():null);
                 status.setText(valid?"Connected — inventory not loaded":"Connection failed or canceled.");
                 loadInventory.setVisibility(valid?View.VISIBLE:View.GONE);
                 loadCustomers.setVisibility(valid?View.VISIBLE:View.GONE);
@@ -321,6 +328,7 @@ public final class SyncPairingActivity extends Activity {
     }
     private void clearCustomerBalance(){
         balanceEpoch++;
+        if(desktopCollection!=null)desktopCollection.clearSelection();
         if(customerBalanceDetails!=null){customerBalanceDetails.setText("");customerBalanceDetails.setVisibility(View.GONE);}
         if(customerBalance!=null)customerBalance.setEnabled(true);
     }
@@ -328,10 +336,11 @@ public final class SyncPairingActivity extends Activity {
         if(!foreground||!pairing.connected()||customerRead==null||!customerBalance.isEnabled())return;
         final var session=active.get();
         if(session==null||!session.canCreateCustomer())return;
-        final String id;
-        try{id=customerRead.current(Instant.now()).rows.get(customerIndex).id;}
+        final String id,name;
+        try{var selected=customerRead.current(Instant.now()).rows.get(customerIndex);id=selected.id;name=selected.name;}
         catch(RuntimeException e){clearCustomers();return;}
         final long request=++balanceEpoch,generation=active.epoch();
+        desktopCollection.clearSelection();
         customerBalance.setEnabled(false);customerBalanceDetails.setText("Checking desktop balance…");customerBalanceDetails.setVisibility(View.VISIBLE);
         worker.execute(()->{
             Long amount=null;
@@ -353,6 +362,7 @@ public final class SyncPairingActivity extends Activity {
                 customerBalance.setEnabled(true);
                 customerBalanceDetails.setText(result==null?"Desktop balance unavailable — try again.":"Outstanding on desktop: PHP "+
                     java.math.BigDecimal.valueOf(result,2).toPlainString());
+                desktopCollection.select(id,name,result);
             });
         });
     }
@@ -578,6 +588,7 @@ public final class SyncPairingActivity extends Activity {
     }
     private void cancelConnection(){
         if(desktopSale!=null)desktopSale.bind(null);
+        if(desktopCollection!=null)desktopCollection.bind(null);
         ++uiEpoch;pairing.disconnect();reviewedOrigin=null;
         sessionTimer.removeCallbacks(expiryCheck);clearInventory();clearRecovery();
         if(customerPanel!=null){closeCustomerPanel();createCustomer.setVisibility(View.GONE);}

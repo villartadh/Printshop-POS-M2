@@ -61,6 +61,7 @@ final class NativeDesktopSyncSmoke {
                 require(c.moveToFirst()&&"acknowledged".equals(c.getString(0))&&c.getInt(1)==2&&!c.moveToNext(),"durable acknowledgment missing");
             }
             verifyOperator(test,args,active,store,id);
+            verifyAndroidCollection(test,args);
             active.replace(null);
             try{
                 store.synchronize(active,Instant::now,(o,b,p)->{throw new AssertionError("logged-out session transmitted");});
@@ -68,6 +69,80 @@ final class NativeDesktopSyncSmoke {
             }catch(IllegalArgumentException expected){}
         }finally{HttpsURLConnection.setDefaultSSLSocketFactory(previous);}
     }
+    private static void verifyAndroidCollection(android.app.Instrumentation test,Bundle args)throws Exception{
+        var intent=new android.content.Intent(android.content.Intent.ACTION_MAIN);
+        intent.setClassName(test.getTargetContext().getPackageName(),SyncPairingActivity.class.getName());
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        String customer=args.getString("sync_customer_a");
+        var original=new java.util.concurrent.atomic.AtomicReference<byte[]>();
+        var first=test.startActivitySync(intent);
+        try{
+            pair(test,first,args);
+            selectCollectionCustomer(test,first,customer);
+            awaitCustomerBalance(test,first,"Outstanding on desktop: PHP 7.50");
+            field(test,first,R.id.desktop_collection_amount,"1.25");
+            click(test,first,R.id.desktop_collection_review);
+            awaitCollection(test,first,"Record PHP 1.25 cash");
+            var paired=(SyncPairingActivity)first;
+            main(test,()->paired.desktopCollection.submitTransport=(origin,bearer,id,body)->{
+                require(customer.equals(id),"collection changed selected customer");
+                byte[] reply=SyncHttpsTransport.collectCustomerCash(origin,bearer,id,body);
+                try{
+                    var ack=new org.json.JSONObject(new String(reply,java.nio.charset.StandardCharsets.UTF_8));
+                    require(!ack.getBoolean("duplicate")&&ack.getDouble("outstandingBalance")==6.25,"first collection not recorded");
+                }catch(org.json.JSONException ex){throw new AssertionError(ex);}
+                require(original.compareAndSet(null,body.clone()),"first collection submitted more than once");
+                throw new IOException("Synthetic collection confirmation loss");
+            });
+            click(test,first,R.id.desktop_collection_confirm);
+            awaitCollection(test,first,"Payment unconfirmed");
+        }finally{main(test,first::finish);}
+        test.waitForIdleSync();
+        var reopened=test.startActivitySync(intent);
+        try{
+            pair(test,reopened,args);
+            require(first!=reopened,"collection screen was not reopened");
+            awaitCollection(test,reopened,"Saved payment · PHP 1.25");
+            var paired=(SyncPairingActivity)reopened;
+            main(test,()->paired.desktopCollection.submitTransport=(origin,bearer,id,body)->{
+                require(customer.equals(id)&&java.util.Arrays.equals(original.get(),body),"collection retry changed request");
+                byte[] reply=SyncHttpsTransport.collectCustomerCash(origin,bearer,id,body);
+                try{
+                    var ack=new org.json.JSONObject(new String(reply,java.nio.charset.StandardCharsets.UTF_8));
+                    require(ack.getBoolean("duplicate")&&ack.getDouble("outstandingBalance")==6.25,"retry changed the desktop balance");
+                }catch(org.json.JSONException ex){throw new AssertionError(ex);}
+                return reply;
+            });
+            click(test,reopened,R.id.desktop_collection_confirm);
+            awaitCollection(test,reopened,"Desktop payment confirmed");
+            selectCollectionCustomer(test,reopened,customer);
+            awaitCustomerBalance(test,reopened,"Outstanding on desktop: PHP 6.25");
+        }finally{main(test,reopened::finish);}
+        test.waitForIdleSync();
+    }
+
+    private static void selectCollectionCustomer(android.app.Instrumentation test,android.app.Activity screen,String id){
+        click(test,screen,R.id.sync_customer_load);
+        awaitStatus(test,screen,"Desktop customer directory · read only");
+        for(int i=0;i<10;i++){
+            if(readText(test,screen,R.id.sync_customer_details).contains("Server ID: "+id+"\n")){
+                click(test,screen,R.id.sync_customer_balance);
+                return;
+            }
+            click(test,screen,R.id.sync_customer_next);
+        }
+        throw new AssertionError("payment test customer not found");
+    }
+
+    private static void awaitCollection(android.app.Instrumentation test,android.app.Activity screen,String expected){
+        long deadline=android.os.SystemClock.elapsedRealtime()+15000;
+        do{
+            if(readText(test,screen,R.id.desktop_collection_summary).contains(expected))return;
+            android.os.SystemClock.sleep(50);
+        }while(android.os.SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError("desktop payment did not reach "+expected);
+    }
+
     private static void pair(android.app.Instrumentation test,android.app.Activity screen,Bundle args)throws Exception{
         test.waitForIdleSync();
         field(test,screen,R.id.sync_origin,args.getString("sync_origin"));

@@ -62,6 +62,8 @@ jobs:
           java -cp /tmp/quote-classes ph.printshop.pos.RecoveryArchiveTest
           javac -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncBatchPolicy.java android-native/tests/SyncBatchPolicyTest.java
           java -cp /tmp/quote-classes ph.printshop.pos.SyncBatchPolicyTest
+          javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncAckDecoder.java android-native/app/src/main/java/ph/printshop/pos/SyncCollectionRequest.java android-native/tests/SyncCollectionRequestTest.java
+          java -cp /tmp/quote-classes ph.printshop.pos.SyncCollectionRequestTest
           javac -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncOriginPolicy.java android-native/tests/SyncOriginPolicyTest.java
           java -cp /tmp/quote-classes ph.printshop.pos.SyncOriginPolicyTest
           javac -cp /tmp/quote-classes -d /tmp/quote-classes android-native/app/src/main/java/ph/printshop/pos/SyncAckDecoder.java android-native/tests/SyncAckDecoderTest.java
