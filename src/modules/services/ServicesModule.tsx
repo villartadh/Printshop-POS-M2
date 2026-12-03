@@ -8,6 +8,8 @@ import { DataTable } from '../../components/ui/DataTable.tsx';
 import { Modal } from '../../components/ui/Overlays.tsx';
 import { AVAILABLE_SERVICE_ICONS, ServiceIcon } from '../../components/ui/ServiceIcon.tsx';
 
+type ConsumableRow = { key: number; inventoryItemId: string; quantity: string };
+
 const PRICING_METHODS: Array<{ value: PricingMethod; label: string }> = [
   { value: 'per_page', label: 'Per Page' },
   { value: 'per_sheet', label: 'Per Sheet' },
@@ -68,8 +70,13 @@ export const ServicesModule: React.FC = () => {
   const [allowRushFee, setAllowRushFee] = useState(true);
   const [rushFeePercent, setRushFeePercent] = useState('25');
   const [isFavorite, setIsFavorite] = useState(false);
-  const [consumableId, setConsumableId] = useState('');
-  const [consumableQty, setConsumableQty] = useState('1');
+  const [consumables, setConsumables] = useState<ConsumableRow[]>([]);
+  const nextConsumableKey = useRef(0);
+  const activeMaterials = inventory.filter((item) => !item.archivedAt);
+  const updateConsumable = (key: number, change: Partial<Omit<ConsumableRow, 'key'>>) => {
+    setConsumables((rows) => rows.map((row) => row.key === key ? { ...row, ...change } : row));
+    setEditorError('');
+  };
 
   const categoryAvailable = categories.some((category) => category.id === categoryId);
   const resetEditorFeedback = () => {
@@ -100,8 +107,7 @@ export const ServicesModule: React.FC = () => {
     setAllowRushFee(true);
     setRushFeePercent('25');
     setIsFavorite(false);
-    setConsumableId('');
-    setConsumableQty('1');
+    setConsumables([]);
     setEditorOpen(true);
   };
 
@@ -125,8 +131,11 @@ export const ServicesModule: React.FC = () => {
     setAllowRushFee(s.allowRushFee);
     setRushFeePercent(String(s.rushFeePercent));
     setIsFavorite(s.isFavorite);
-    setConsumableId(s.consumables[0]?.inventoryItemId || '');
-    setConsumableQty(String(s.consumables[0]?.quantityPerUnit || 1));
+    setConsumables(s.consumables.map((binding) => ({
+      key: nextConsumableKey.current++,
+      inventoryItemId: binding.inventoryItemId,
+      quantity: String(binding.quantityPerUnit),
+    })));
     setEditorOpen(true);
   };
 
@@ -154,6 +163,25 @@ export const ServicesModule: React.FC = () => {
       setEditorError('Choose a service category before saving.');
       return;
     }
+    const bindings: PrintService['consumables'] = [];
+    const seenMaterials = new Set<string>();
+    for (const [index, row] of consumables.entries()) {
+      if (!activeMaterials.some((item) => item.id === row.inventoryItemId)) {
+        setEditorError(`Choose an active inventory material for consumable ${index + 1}, or remove that row.`);
+        return;
+      }
+      if (seenMaterials.has(row.inventoryItemId)) {
+        setEditorError('Each inventory material can only be linked once. Combine its quantities in one row.');
+        return;
+      }
+      const quantityPerUnit = Number(row.quantity);
+      if (!/^\d+(?:\.\d{1,2})?$/.test(row.quantity) || !Number.isFinite(quantityPerUnit) || quantityPerUnit < 0.01) {
+        setEditorError(`Enter a positive quantity with up to two decimal places for consumable ${index + 1}.`);
+        return;
+      }
+      seenMaterials.add(row.inventoryItemId);
+      bindings.push({ inventoryItemId: row.inventoryItemId, quantityPerUnit });
+    }
     actionLock.current = true;
     setEditorAction('save');
     setEditorError('');
@@ -180,9 +208,7 @@ export const ServicesModule: React.FC = () => {
         defaultDesignFee: existing?.defaultDesignFee || 0,
         bulkTiers: existing?.bulkTiers || [],
         attributeGroups: existing?.attributeGroups || [],
-        consumables: consumableId
-          ? [{ inventoryItemId: consumableId, quantityPerUnit: Number(consumableQty) || 1 }]
-          : [],
+        consumables: bindings,
         isFavorite,
         isArchived: existing?.isArchived || false,
       });
@@ -522,27 +548,53 @@ export const ServicesModule: React.FC = () => {
             onChange={(e) => setDescription(e.target.value)}
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Select
-              label="Consumable Deduction Binding (Optional)"
-              value={consumableId}
-              onChange={(e) => setConsumableId(e.target.value)}
-              options={[
-                { value: '', label: 'None' },
-                ...inventory.map((i) => ({ value: i.id, label: `${i.name} (${i.unit})` })),
-              ]}
-            />
-            {consumableId && (
-              <Input
-                label="Quantity Consumed per Unit"
-                type="number"
-                min="0.1"
-                step="0.1"
-                value={consumableQty}
-                onChange={(e) => setConsumableQty(e.target.value)}
-              />
+          <fieldset className="space-y-3" disabled={!!editorAction}>
+            <legend className="text-sm font-semibold">Inventory consumables (optional)</legend>
+            <p className="text-xs text-[var(--pos-text-muted)]">
+              Link each material and set the stock used per billable unit of this service.
+            </p>
+            {consumables.map((row, index) => (
+              <div key={row.key} className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                <Select
+                  id={`consumable-material-${row.key}`}
+                  label={`Inventory material ${index + 1}`}
+                  value={row.inventoryItemId}
+                  onChange={(e) => updateConsumable(row.key, { inventoryItemId: e.target.value })}
+                  options={[
+                    { value: '', label: 'Choose inventory material' },
+                    ...(row.inventoryItemId && !activeMaterials.some((i) => i.id === row.inventoryItemId)
+                      ? [{ value: row.inventoryItemId, label: 'Unavailable material (replace or remove)' }] : []),
+                    ...activeMaterials.map((i) => ({ value: i.id, label: `${i.name} (${i.unit})` })),
+                  ]}
+                />
+                <Input
+                  id={`consumable-quantity-${row.key}`}
+                  label={`Quantity per unit ${index + 1}`}
+                  type="text"
+                  inputMode="decimal"
+                  value={row.quantity}
+                  onChange={(e) => updateConsumable(row.key, { quantity: e.target.value })}
+                />
+                <Button type="button" variant="secondary" aria-label={`Remove consumable ${index + 1}`}
+                  onClick={() => {
+                    setConsumables((rows) => rows.filter((entry) => entry.key !== row.key));
+                    setEditorError('');
+                  }}>
+                  Remove
+                </Button>
+              </div>
+            ))}
+            <Button type="button" variant="secondary" disabled={activeMaterials.length === 0} onClick={() => {
+              const key = nextConsumableKey.current++;
+              setConsumables((rows) => [...rows, { key, inventoryItemId: '', quantity: '1' }]);
+              setEditorError('');
+            }}>
+              Add consumable
+            </Button>
+            {activeMaterials.length === 0 && (
+              <p className="text-xs text-[var(--pos-text-muted)]">Add an active item in Inventory first.</p>
             )}
-          </div>
+          </fieldset>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
             {[

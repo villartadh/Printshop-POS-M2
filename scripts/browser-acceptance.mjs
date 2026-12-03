@@ -158,15 +158,66 @@ try {
       assert.equal(result.status(),200,url);
     }
   });
+  await check('service editor preserves several inventory consumables',async()=>{
+    const category=await api('/categories',{name:'Synthetic Consumable Category'});
+    const paper=await api('/inventory',{name:'Synthetic Recipe Paper',unit:'sheet',quantityOnHand:100});
+    const ink=await api('/inventory',{name:'Synthetic Recipe Ink',unit:'ml',quantityOnHand:20});
+    await page.reload(); await signIn();
+    await click('Services & Pricing'); await click('Add Service');
+    const editor=page.getByRole('dialog');
+    await editor.getByLabel('Service Name',{exact:true}).fill('Synthetic Multi-Material Print');
+    await editor.getByLabel('Category',{exact:true}).selectOption(category.id);
+    const add=editor.getByRole('button',{name:'Add consumable',exact:true});
+    const save=editor.getByRole('button',{name:'Save Service',exact:true});
+    await add.click(); await add.click();
+    await editor.getByLabel('Inventory material 1',{exact:true}).selectOption(paper.id);
+    await editor.getByLabel('Inventory material 2',{exact:true}).selectOption(paper.id);
+    await save.click();
+    await editor.getByText(/Each inventory material can only be linked once/).waitFor();
+    await editor.getByLabel('Inventory material 2',{exact:true}).selectOption(ink.id);
+    const qty=editor.getByLabel('Quantity per unit 2',{exact:true});
+    await qty.fill('0');
+    await save.click();
+    await editor.getByText(/Enter a positive quantity/).waitFor();
+    await qty.fill('0.25');
+    await save.click();
+    await editor.waitFor({state:'hidden'});
+    const original=(await api('/bootstrap')).services.find(s=>s.name==='Synthetic Multi-Material Print');
+    assert.deepEqual(original.consumables,[{inventoryItemId:paper.id,quantityPerUnit:1},{inventoryItemId:ink.id,quantityPerUnit:0.25}]);
+    const row=page.getByRole('row').filter({hasText:'Synthetic Multi-Material Print'});
+    await row.getByTitle('Edit',{exact:true}).click();
+    assert.equal(await editor.getByLabel('Inventory material 1',{exact:true}).inputValue(),paper.id);
+    assert.equal(await editor.getByLabel('Inventory material 2',{exact:true}).inputValue(),ink.id);
+    assert.equal(await qty.inputValue(),'0.25');
+    await editor.getByRole('button',{name:'Remove consumable 1',exact:true}).click();
+    assert.equal(await editor.getByLabel('Inventory material 1',{exact:true}).inputValue(),ink.id);
+    await save.click();
+    await editor.waitFor({state:'hidden'});
+    const after=await api('/bootstrap');
+    assert.deepEqual(after.services.find(s=>s.id===original.id).consumables,[{inventoryItemId:ink.id,quantityPerUnit:0.25}]);
+    assert.equal(after.inventory.find(i=>i.id===paper.id).quantityOnHand,100);
+    assert.equal(after.inventory.find(i=>i.id===ink.id).quantityOnHand,20);
+  });
   await check('catalog fixture and authenticated first-run dashboard',async()=>{
     const category=await api('/categories',{name:'Browser Fixtures'});
     await api('/services',{name:'Synthetic Print',categoryId:category.id,pricingMethod:'fixed',basePrice:20,requiresProductionJob:true});
+    await api('/services',{name:'Synthetic Stackable Print',categoryId:category.id,pricingMethod:'fixed',basePrice:2,requiresConfiguration:false,requiresProductionJob:false});
     await api('/customers',{name:'Synthetic Customer'});
     await api('/shifts/start',{openingCash:100});
     await page.reload();
     await signIn();
     await click('POS Terminal');
     await waitText('Synthetic Print');
+  });
+  await check('identical service taps increment one cart line',async()=>{
+    const tile=page.getByRole('button').filter({has:page.getByText('Synthetic Stackable Print',{exact:true})}).first();
+    await tile.click();
+    await tile.click();
+    await page.getByRole('heading',{name:'Current order (1)',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Remove item',exact:true}).count(),1);
+    await page.getByText('₱4.00',{exact:true}).first().waitFor();
+    await click('Clear');
+    await page.getByRole('heading',{name:'Current order (0)',exact:true}).waitFor();
   });
   await check('reservation-aware inventory notification center and read tracking',async()=>{
     const item=await api('/inventory',{name:'Synthetic Alert Paper',unit:'sheet',quantityOnHand:100,reservedQuantity:90,reorderLevel:50,minimumThreshold:20,unitCost:2,supplier:'Synthetic Paper Supplier',reorderQuantity:40});

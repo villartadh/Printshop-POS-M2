@@ -26,7 +26,7 @@ async function main(){
   for(const p of ['node_modules/tsx/package.json','node_modules/better-sqlite3/package.json','dist/index.html'])if(!fs.existsSync(path.join(root,p)))throw new Error('Missing prerequisite: '+p+'; run install and build first.');
   sandbox=fs.mkdtempSync(path.join(os.tmpdir(),'printshop-pos-acceptance-'));fs.cpSync(path.join(root,'dist'),path.join(sandbox,'dist'),{recursive:true});
   const port=await freePort(), instance=randomUUID(), base=`http://127.0.0.1:${port}`;
-  const password=randomUUID();let token,shift,customer,stock,service,paid,partial,originalPaidRequest;
+  const password=randomUUID();let token,shift,customer,stock,ink,service,paid,partial,originalPaidRequest;
   const request=async(url,{method='GET',body,auth=false,headers={}}={})=>{const r=await fetch(base+url,{method,headers:{...(body!==undefined?{'Content-Type':'application/json'}:{}),...(auth?{Authorization:'Bearer '+token}:{}),...headers},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(5000)});const raw=await r.text();let data;try{data=JSON.parse(raw);}catch{data=raw;}return {status:r.status,body:data,headers:r.headers};};
   const start=async()=>{child=spawn(process.execPath,['--import',import.meta.resolve('tsx'),path.join(root,'scripts/start.ts')],{cwd:sandbox,env:acceptanceEnv(port,instance),stdio:'ignore'});spawnFailed=false;child.once('error',()=>{spawnFailed=true;});exitPromise=new Promise(resolve=>{child.once('exit',resolve);child.once('error',resolve);});for(let i=0;i<60;i++){if(spawnFailed||child.exitCode!==null||child.signalCode!==null)throw new Error('Isolated server exited during startup');try{assertInstance(verifyResponse(await request('/api/health'),200),instance);return;}catch{}await new Promise(r=>setTimeout(r,500));}throw new Error('Isolated server health timeout');};
   const stop=async()=>{if(!child)return;const p=child;if(p.exitCode===null&&p.signalCode===null&&!spawnFailed)p.kill();const timer=setTimeout(()=>p.kill('SIGKILL'),5000);try{await exitPromise;}finally{clearTimeout(timer);child=null;}};
@@ -136,9 +136,10 @@ async function main(){
   await check('synthetic catalog and customer setup', async () => {
     const category = await write('/categories',{name:'Acceptance Services'});
     stock = await write('/inventory',{name:'Acceptance Paper',unit:'sheet',quantityOnHand:20,unitCost:1});
+    ink = await write('/inventory',{name:'Acceptance Ink',unit:'ml',quantityOnHand:10,unitCost:2});
     service = await write('/services',{name:'Acceptance Prints',categoryId:category.id,
       pricingMethod:'fixed',basePrice:20,requiresProductionJob:true,
-      consumables:[{inventoryItemId:stock.id,quantityPerUnit:1}]});
+      consumables:[{inventoryItemId:stock.id,quantityPerUnit:1},{inventoryItemId:ink.id,quantityPerUnit:0.25}]});
     customer = await write('/customers',{name:'Acceptance Customer'});
   });
   await check('authenticated minimal sync inventory identity',async()=>{
@@ -233,6 +234,14 @@ async function main(){
     assert.equal(later.item.unitCost,3);
     assert.equal(later.movement.purchaseUnitCost,undefined);
   });
+  await check('second consumable shortage rolls back first deduction and checkout',async()=>{
+    await write('/inventory/'+ink.id,{reservedQuantity:9.75},200,'PATCH');
+    const before=await state();
+    await write('/transactions',makeOrder('sale',50),409);
+    const after=await state();
+    for(const key of ['inventory','stockMovements','transactions','customers','shifts']) assert.deepEqual(after[key],before[key]);
+    await write('/inventory/'+ink.id,{reservedQuantity:0},200,'PATCH');
+  });
   await check('authoritative catalog checkout, tender/change and duplicate', async () => {
     const sale = makeOrder('sale',50);
     originalPaidRequest=structuredClone(sale);
@@ -245,6 +254,7 @@ async function main(){
     await write('/transactions',{...sale,payments:[{...sale.payments[0],amount:60}],changeAmount:20},409);
     const data = await state();
     assert.equal(data.inventory.find(i=>i.id===stock.id).quantityOnHand,18);
+    assert.equal(data.inventory.find(i=>i.id===ink.id).quantityOnHand,9.5);
     assert.equal(data.shifts.find(s=>s.id===shift.id).expectedCash,540);
   });
   await check('cash refund preserves physical stock history and reconciles shift once', async () => {

@@ -24,6 +24,7 @@ import {
   formatCurrency,
   getDefaultServiceSelection,
 } from '../../shared/pricingEngine.ts';
+import { addIdenticalCartService, usesCartCopies } from '../../shared/cartGrouping.ts';
 import type {
   CartItem,
   PaymentEntry,
@@ -176,7 +177,8 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
       consumables: service.consumables,
     };
     const totals = calculateCartItemTotals(baseItem, taxCurr);
-    setCart((prev) => [...prev, { ...baseItem, ...totals }]);
+    const item = { ...baseItem, ...totals };
+    setCart((prev) => sourceOrderId ? [...prev, item] : addIdenticalCartService(prev, item, service, taxCurr));
   };
 
   const handleQuickAddService = (service: PrintService) => {
@@ -496,7 +498,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
                 </div>
               </div>
               <div className="flex items-center justify-between gap-2">
-                {services.find(s => s.id === item.serviceId)?.allowPagesAndCopies ? <span className="text-xs">{item.config.pages}p × {item.config.copies}c</span> : <QuantityStepper
+                {services.some(s => s.id === item.serviceId && usesCartCopies(s)) ? <span className="text-xs">{item.config.pages}p × {item.config.copies}c</span> : <QuantityStepper
                   compact
                   value={item.config.quantity}
                   onChange={(next) => handleUpdateCartQuantity(item.id, next)}
