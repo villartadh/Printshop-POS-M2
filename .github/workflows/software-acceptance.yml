@@ -171,3 +171,68 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
+
+  desktop-window-preview:
+    if: github.event_name == 'pull_request' && github.head_ref == 'feature/windows-desktop-window'
+    needs: acceptance
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: v0.9.7-windows-x64-candidate
+          path: verified-package
+      - name: Assemble pinned, standalone desktop window
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $electron = 'electron-v45.6.0-win32-x64.zip'
+          $pin = 'db3d574a51ccedc5b113002b364a9f5d89def2764dc42f9c3bbcf4fb49759ce9'
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/electron/electron/releases/download/v45.6.0/$electron" -OutFile $electron
+          $appDigest = (Get-Content verified-package/SHA256SUMS.txt).Split(' ')[0]
+          python tools/windows-desktop-shell/pack.py $electron $pin verified-package/Printshop-POS-v0.9.7-Windows-x64.zip $appDigest 'desktop-preview'
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop assembly failed' }
+      - name: Launch desktop twice and verify persistent isolated data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'pos-window-test'
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA | Out-Null
+          $home = Join-Path $env:LOCALAPPDATA 'Printshop POS Desktop Smoke'
+          $proof = Join-Path $home 'desktop-smoke.json'
+          $app = (Resolve-Path 'desktop-preview/Printshop POS.exe').Path
+          $browserPids = @(Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue | ForEach-Object Id)
+          foreach ($run in 1..2) {
+            if (Test-Path $proof) { Remove-Item $proof }
+            $p = Start-Process -FilePath $app -ArgumentList '--pos-m2-smoke' -PassThru
+            if (-not $p.WaitForExit(45000)) { Stop-Process -Id $p.Id -Force; throw 'Desktop app did not finish its real window test' }
+            if ($p.ExitCode -ne 0 -or -not (Test-Path $proof)) { throw 'Desktop proof missing' }
+            $result = Get-Content $proof -Raw | ConvertFrom-Json
+            if (-not ($result.mounted -and $result.nodeHidden -and $result.database)) { throw 'Invalid window proof' }
+          }
+          if (-not (Get-ChildItem (Join-Path $home 'data/backups') -Filter 'before-start-*.db')) { throw 'Second launch did not reopen the prior preview database' }
+          $newBrowsers = @(Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $browserPids })
+          if ($newBrowsers.Count -gt 0) { throw 'Unexpected external browser process started' }
+          Write-Host 'POS_DESKTOP_WINDOW_PASS: real app window mounted twice, no external browser, existing test database preserved'
+      - name: Package verified portable Windows preview
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'Printshop-POS-v0.9.7-Windows-Desktop-Preview-x64.zip'
+          Compress-Archive -Path desktop-preview\* -DestinationPath $name
+          $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Encoding ascii DESKTOP-SHA256SUMS.txt "$hash  $name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v0.9.7-windows-desktop-preview
+          path: |
+            Printshop-POS-v0.9.7-Windows-Desktop-Preview-x64.zip
+            DESKTOP-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
