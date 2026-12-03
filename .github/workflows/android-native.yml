@@ -3,11 +3,15 @@ on:
   pull_request:
     paths:
       - 'android-native/**'
+      - 'scripts/windows/**'
+      - 'tools/windows-desktop-shell/**'
       - '.github/workflows/android-native.yml'
   push:
     branches: [develop]
     paths:
       - 'android-native/**'
+      - 'scripts/windows/**'
+      - 'tools/windows-desktop-shell/**'
       - '.github/workflows/android-native.yml'
   workflow_dispatch:
 permissions:
