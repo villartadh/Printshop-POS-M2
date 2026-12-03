@@ -41,4 +41,14 @@ function protectWindow(contents, receipt = false) {
     } : {action: 'deny'});
   if (!receipt) contents.on('did-create-window', window => protectWindow(window.webContents, true));
 }
-module.exports = {sidecarEnvironment, origin, isPosUrl, webPreferences, protectWindow};
+function configureDesktopChrome(window) {
+  // Hide the menu in normal use; Alt still reveals the native menu.
+  window.setMenuBarVisibility(false);
+  window.on('leave-full-screen', () => window.setMenuBarVisibility(false));
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.key !== 'F11' || input.alt || input.control || input.meta || input.shift || input.isComposing) return;
+    event.preventDefault();
+    if (input.type === 'keyDown' && !input.isAutoRepeat) window.setFullScreen(!window.isFullScreen());
+  });
+}
+module.exports = {sidecarEnvironment, origin, isPosUrl, webPreferences, protectWindow, configureDesktopChrome};

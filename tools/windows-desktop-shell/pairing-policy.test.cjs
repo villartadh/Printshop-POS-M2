@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {sidecarEnvironment, origin, isPosUrl} = require('./policy.cjs');
+const {sidecarEnvironment, origin, isPosUrl, configureDesktopChrome} = require('./policy.cjs');
 const tls = {POS_HTTPS_ORIGIN:'https://pos.example.test:3443', POS_HTTPS_BIND:'192.0.2.10',
   POS_HTTPS_CERT:'C:\\POS TLS\\cert.pem', POS_HTTPS_KEY:'C:\\POS TLS\\key.pem'};
 const opt = {POS_DESKTOP_PAIRING:'1', Path:'trusted', NODE_OPTIONS:'not passed', POS_DATA_DIR:'not passed', ...tls};
@@ -23,4 +23,34 @@ test('partial, noncanonical and broad-bind configurations fail closed', () => {
     assert.throws(() => sidecarEnvironment({...opt, ...override}));
   }
   assert.equal(sidecarEnvironment({...opt, POS_HTTPS_BIND:'::1'}).POS_HTTPS_BIND,'::1');
+});
+
+test('normal window hides the menu and plain F11 toggles fullscreen exactly once per press', () => {
+  const {EventEmitter} = require('node:events');
+  const window = new EventEmitter();
+  window.webContents = new EventEmitter();
+  const menu = [], fullscreen = [];
+  let active = false, intercepted = 0;
+  window.setMenuBarVisibility = value => menu.push(value);
+  window.isFullScreen = () => active;
+  window.setFullScreen = value => {
+    fullscreen.push(value);
+    active = value;
+    if (!value) window.emit('leave-full-screen');
+  };
+  const event = {preventDefault: () => { intercepted++; }};
+  const input = details => window.webContents.emit('before-input-event', event, {key:'F11', type:'keyDown', ...details});
+  configureDesktopChrome(window);
+  assert.deepEqual(menu,[false]);
+  input({key:'Alt'});
+  input({control:true});
+  input({key:'F12'});
+  assert.equal(intercepted,0);
+  input({});
+  input({isAutoRepeat:true});
+  input({type:'keyUp'});
+  input({});
+  assert.equal(intercepted,4);
+  assert.deepEqual(fullscreen,[true,false]);
+  assert.deepEqual(menu,[false,false]);
 });

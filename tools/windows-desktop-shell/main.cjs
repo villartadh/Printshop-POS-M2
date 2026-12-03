@@ -4,7 +4,7 @@ const {fork} = require('node:child_process');
 const {join} = require('node:path');
 const {writeFileSync,existsSync} = require('node:fs');
 const smoke = process.argv.includes('--pos-m2-smoke');
-const {sidecarEnvironment, origin, webPreferences, protectWindow} = require('./policy.cjs');
+const {sidecarEnvironment, origin, webPreferences, protectWindow, configureDesktopChrome} = require('./policy.cjs');
 let child, mainWindow, closing = false, forceQuit = false;
 if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
@@ -63,7 +63,8 @@ else {
       if (closing || ready || message?.type !== 'ready' || message.origin !== origin) return;
       ready = true;
       clearTimeout(startTimeout);
-      mainWindow = new BrowserWindow({width:1280, height:850, minWidth:900, minHeight:600, show:false, webPreferences});
+      mainWindow = new BrowserWindow({width:1280, height:850, minWidth:900, minHeight:600, show:false, autoHideMenuBar:true, webPreferences});
+      configureDesktopChrome(mainWindow);
       protectWindow(mainWindow.webContents);
       mainWindow.once('ready-to-show', () => mainWindow.show());
       mainWindow.loadURL(origin).then(async () => {
@@ -72,7 +73,10 @@ else {
           const state = await mainWindow.webContents.executeJavaScript(
             '({mounted: Boolean(document.querySelector("#root")?.childElementCount), nodeHidden: typeof window.process === "undefined"})');
           if (state.mounted && state.nodeHidden && existsSync(join(home, 'data', 'printshop-pos.db'))) {
-            writeFileSync(join(home, 'desktop-smoke.json'), JSON.stringify({origin, mounted:true,nodeHidden:true,database:true}), {flag:'wx'});
+            const menuHidden = !mainWindow.isMenuBarVisible() && mainWindow.isMenuBarAutoHide();
+            const nativeControls = mainWindow.isMinimizable() && mainWindow.isMaximizable() && mainWindow.isClosable();
+            if (!menuHidden || !nativeControls || mainWindow.isFullScreen()) throw Error('Unexpected desktop window chrome');
+            writeFileSync(join(home, 'desktop-smoke.json'), JSON.stringify({origin, mounted:true,nodeHidden:true,database:true,menuHidden,nativeControls}), {flag:'wx'});
             app.quit();return;
           }
           await new Promise(resolve => setTimeout(resolve,250));
