@@ -161,12 +161,23 @@ try {
   await check('catalog fixture and authenticated first-run dashboard',async()=>{
     const category=await api('/categories',{name:'Browser Fixtures'});
     await api('/services',{name:'Synthetic Print',categoryId:category.id,pricingMethod:'fixed',basePrice:20,requiresProductionJob:true});
+    await api('/services',{name:'Synthetic Stackable Print',categoryId:category.id,pricingMethod:'fixed',basePrice:2,requiresConfiguration:false,requiresProductionJob:false});
     await api('/customers',{name:'Synthetic Customer'});
     await api('/shifts/start',{openingCash:100});
     await page.reload();
     await signIn();
     await click('POS Terminal');
     await waitText('Synthetic Print');
+  });
+  await check('identical service taps increment one cart line',async()=>{
+    const tile=page.getByRole('button').filter({has:page.getByText('Synthetic Stackable Print',{exact:true})}).first();
+    await tile.click();
+    await tile.click();
+    await page.getByRole('heading',{name:'Current order (1)',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Remove item',exact:true}).count(),1);
+    await page.getByText('₱4.00',{exact:true}).first().waitFor();
+    await click('Clear');
+    await page.getByRole('heading',{name:'Current order (0)',exact:true}).waitFor();
   });
   await check('reservation-aware inventory notification center and read tracking',async()=>{
     const item=await api('/inventory',{name:'Synthetic Alert Paper',unit:'sheet',quantityOnHand:100,reservedQuantity:90,reorderLevel:50,minimumThreshold:20,unitCost:2,supplier:'Synthetic Paper Supplier',reorderQuantity:40});
