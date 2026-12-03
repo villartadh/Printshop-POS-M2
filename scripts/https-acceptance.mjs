@@ -22,16 +22,18 @@ try {
   do {tlsPort=await freePort();} while(tlsPort===httpPort);
   const local = 'http://127.0.0.1:'+httpPort, origin = 'https://127.0.0.1:'+tlsPort;
   const instance = randomUUID();
-  server = spawn(process.execPath,[path.join(root,'scripts/start.ts')],{
+  const startServer = () => spawn(process.execPath,[path.join(root,'scripts/start.ts')],{
     cwd:work,env:{...acceptanceEnv(httpPort,instance),POS_HTTPS_ORIGIN:origin,POS_HTTPS_BIND:'127.0.0.1',
       POS_HTTPS_CERT:cert,POS_HTTPS_KEY:key},stdio:'ignore'
   });
-  const request = (url,{body,headers={}}={})=>new Promise((resolve,reject)=>{
+  server = startServer();
+  const request = (url,{body,headers={},discardBody=false}={})=>new Promise((resolve,reject)=>{
     const request = https.request(origin+url,{
       ca, servername:'localhost', method:body ? 'POST' : 'GET',
       headers:{...(body ? {'Content-Type':'application/json'} : {}),...headers},
       timeout:3000
     },response=>{
+      if(discardBody){response.resume();response.once('end',()=>resolve({status:response.statusCode}));return;}
       let payload='';
       response.setEncoding('utf8').on('data',chunk=>payload+=chunk);
       response.on('end',()=>resolve({status:response.statusCode,payload:JSON.parse(payload)}));
@@ -39,12 +41,24 @@ try {
     request.on('error',reject).on('timeout',()=>request.destroy(new Error('HTTPS request timeout')));
     request.end(body ? JSON.stringify(body) : undefined);
   });
-  let health;
-  for(let i=0;i<60 && server.exitCode===null;i++){
-    try {health=await request('/api/health');break;} catch {await delay(100);}
+  async function waitForServer() {
+    let health;
+    for(let i=0;i<60 && server.exitCode===null && server.signalCode===null;i++){
+      try {health=await request('/api/health');break;} catch {await delay(100);}
+    }
+    assert.equal(health?.status,200);
+    assertInstance(health.payload,instance);
   }
-  assert.equal(health?.status,200);
-  assertInstance(health.payload,instance);
+  await waitForServer();
+  async function restartServer() {
+    const previous=server;
+    const stopped=new Promise((resolve)=>previous.once('exit',resolve));
+    const force=setTimeout(()=>previous.kill('SIGKILL'),5000);
+    try { if(previous.exitCode===null&&previous.signalCode===null){previous.kill();await stopped;} }
+    finally {clearTimeout(force);}
+    server=startServer();
+    await waitForServer();
+  }
   assert.equal((await request('/api/health',{headers:{Host:'bad.invalid'}})).status,403);
   assert.equal((await request('/api/health',{headers:{Origin:'https://bad.invalid'}})).status,403);
   const credentials = {username:'tls-acceptance',fullName:'Synthetic TLS',password:randomUUID()};
@@ -165,6 +179,33 @@ try {
       assert.equal(outstanding.payload.customerId,sale.customerId);
       assert.equal(outstanding.payload.outstandingCentavos,750);
       assert.equal((await request('/api/sync/customers/synthetic-unknown/receivable',{headers:authHeaders})).status,404);
+      // Exercise the existing payment endpoint over the same trusted HTTPS transport.
+      // Drop the first response at the caller. The installed app does not submit collections yet.
+      const collectionPath='/api/customers/'+sale.customerId+'/pay-balance';
+      const originalPayment={amount:2.25,clientMutationId:randomUUID()};
+      assert.equal((await request(collectionPath,{body:originalPayment})).status,401);
+      // Observe transport status only; an operator recovering from response loss has no acknowledgment bytes.
+      assert.equal((await request(collectionPath,{body:originalPayment,headers:authHeaders,discardBody:true})).status,200);
+      assert.equal((await request(endpoint,{headers:authHeaders})).payload.outstandingCentavos,525);
+      await restartServer();
+      const recoveredLogin=await request('/api/auth/login',{body:credentials,headers:{Origin:origin}});
+      assert.equal(recoveredLogin.status,200);
+      const recoveredAuth={Authorization:'Bearer '+recoveredLogin.payload.token};
+      const retry=await request(collectionPath,{body:originalPayment,headers:recoveredAuth});
+      assert.equal(retry.status,200);
+      assert.deepEqual(retry.payload,{id:sale.customerId,clientMutationId:originalPayment.clientMutationId,
+        amount:2.25,outstandingBalance:5.25,duplicate:true});
+      assert.equal((await request(collectionPath,{body:{...originalPayment,amount:2.5},headers:recoveredAuth})).status,409);
+      assert.equal((await request('/api/customers/'+customerFixtures[1].id+'/pay-balance',
+        {body:originalPayment,headers:recoveredAuth})).status,409);
+      const recoveredState=(await request('/api/bootstrap',{headers:recoveredAuth})).payload;
+      assert.equal(recoveredState.transactions.length,1);
+      assert.equal(recoveredState.transactions[0].amountPaid,14.75);
+      assert.equal(recoveredState.transactions[0].balanceDue,5.25);
+      assert.equal(recoveredState.shifts.find(s=>s.id===shift.id).expectedCash,114.75);
+      assert.equal(recoveredState.inventory.find(i=>i.id===paper.id).quantityOnHand,8);
+      assert.equal((await request(endpoint,{headers:recoveredAuth})).payload.outstandingCentavos,525);
+      console.log('HTTPS_COLLECTION_RESTART_PASS: original request applied once and duplicate retry survived server restart');
       console.log('NATIVE_PAIRED_SALE_PASS: Android repeated the exact sale after reopening, with one stock deduction and one desktop collection despite replay');
       console.log('NATIVE_INSTALLED_CUSTOMER_CREATION_PASS: actual UI creation and exact durable retry');
       console.log('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS: authenticated customer names, navigation and disconnect clearing');
