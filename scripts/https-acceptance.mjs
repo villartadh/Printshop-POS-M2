@@ -157,6 +157,14 @@ try {
       assert.equal(ledger.shifts.find(s=>s.id===shift.id).expectedCash,112.5);
       assert.equal(ledger.inventory.find(i=>i.id===paper.id).quantityOnHand,8);
       assert.equal(ledger.stockMovements.filter(m=>m.inventoryItemId===paper.id&&m.movementType==='sale_deduction').length,1);
+      const endpoint='/api/sync/customers/'+sale.customerId+'/receivable';
+      assert.equal((await request(endpoint)).status,401);
+      const outstanding=await request(endpoint,{headers:authHeaders});
+      assert.equal(outstanding.status,200);
+      assert.deepEqual(Object.keys(outstanding.payload).sort(),['customerId','outstandingCentavos','ownerId']);
+      assert.equal(outstanding.payload.customerId,sale.customerId);
+      assert.equal(outstanding.payload.outstandingCentavos,750);
+      assert.equal((await request('/api/sync/customers/synthetic-unknown/receivable',{headers:authHeaders})).status,404);
       console.log('NATIVE_PAIRED_SALE_PASS: Android repeated the exact sale after reopening, with one stock deduction and one desktop collection despite replay');
       console.log('NATIVE_INSTALLED_CUSTOMER_CREATION_PASS: actual UI creation and exact durable retry');
       console.log('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS: authenticated customer names, navigation and disconnect clearing');

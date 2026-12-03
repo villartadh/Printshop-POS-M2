@@ -212,6 +212,15 @@ final class NativeDesktopSyncSmoke {
             main(test,()->require(screen.findViewById(R.id.sync_customer_next).getVisibility()==android.view.View.GONE,"customer next visible at final row"));
             click(test,screen,R.id.sync_customer_previous);
             require(first.equals(readText(test,screen,R.id.sync_customer_details)),"customer previous did not restore first");
+            // Request one selected financial balance explicitly; changing customer clears it.
+            if(!first.startsWith(a))click(test,screen,R.id.sync_customer_next);
+            click(test,screen,R.id.sync_customer_balance);
+            awaitCustomerBalance(test,screen,"Outstanding on desktop: PHP 7.50");
+            if(first.startsWith(a))click(test,screen,R.id.sync_customer_next);
+            else click(test,screen,R.id.sync_customer_previous);
+            require(readText(test,screen,R.id.sync_customer_balance_details).isEmpty(),"previous customer's balance remained visible");
+            click(test,screen,R.id.sync_customer_balance);
+            awaitCustomerBalance(test,screen,"Outstanding on desktop: PHP 0.00");
             // First ordinary operator creation; no injected transport.
             click(test,screen,R.id.sync_customer_create);
             field(test,screen,R.id.sync_customer_name,"Synthetic Android customer creation");
@@ -388,6 +397,13 @@ final class NativeDesktopSyncSmoke {
         do{test.waitForIdleSync();if(expected.equals(readText(test,screen,R.id.sync_status)))return;android.os.SystemClock.sleep(50);}
         while(android.os.SystemClock.elapsedRealtime()<deadline);
         throw new AssertionError("operator status not reached: "+expected);
+    }
+
+    private static void awaitCustomerBalance(android.app.Instrumentation test,android.app.Activity screen,String expected){
+        long deadline=android.os.SystemClock.elapsedRealtime()+15000;
+        do{if(readText(test,screen,R.id.sync_customer_balance_details).equals(expected))return;android.os.SystemClock.sleep(50);}
+        while(android.os.SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError("desktop customer balance not reached");
     }
 
     private static void awaitSaleText(android.app.Instrumentation test,android.app.Activity screen,String expected){

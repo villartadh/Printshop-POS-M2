@@ -2234,6 +2234,18 @@ apiRouter.get('/sync/customers',requireAuth,(req:AuthenticatedRequest,res)=>{
   }
 });
 
+// Selected customer only; the paired directory remains identity-only.
+apiRouter.get('/sync/customers/:id/receivable',requireAuth,requireRole(['admin','manager','cashier']),(req:AuthenticatedRequest,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const customerId=String(req.params.id);
+  if(!/^[A-Za-z0-9_-]{1,200}$/.test(customerId))return res.status(400).json({error:'Invalid customer'});
+  const row=db.prepare('SELECT outstanding_balance FROM customers WHERE id=? AND is_demo=0').get(customerId) as {outstanding_balance:number}|undefined;
+  if(!row)return res.status(404).json({error:'Customer not found'});
+  const amount=row.outstanding_balance;
+  if(!isLedgerMoney(amount)||amount<0)return res.status(409).json({error:'Customer balance requires reconciliation'});
+  return res.json({ownerId:req.authUser!.id,customerId,outstandingCentavos:cents(amount)});
+});
+
 // Explicit authenticated customer creation with durable exact replay.
 apiRouter.post('/sync/customers',requireAuth,requireRole(['admin','manager','cashier']),(req:AuthenticatedRequest,res)=>{
   res.setHeader('Cache-Control','no-store');

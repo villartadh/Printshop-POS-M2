@@ -29,7 +29,9 @@ public final class SyncPairingActivity extends Activity {
     private EditText origin,username,password,deviceName;
     private Button review,confirm,cancel,loadInventory,previousItem,nextItem;
     private Button loadCustomers,previousCustomer,nextCustomer,useCustomer;
-    private TextView customerDetails;
+    private TextView customerDetails,customerBalanceDetails;
+    private Button customerBalance;
+    private long balanceEpoch;
     private Button createCustomer,reviewCustomer,sendCustomer,closeCustomer;
     private LinearLayout customerPanel;
     private EditText customerName;
@@ -89,6 +91,9 @@ public final class SyncPairingActivity extends Activity {
         loadInventory=button(root,"Load desktop inventory",R.id.sync_inventory_load);loadInventory.setVisibility(View.GONE);
         loadCustomers=button(root,"Load desktop customers",R.id.sync_customer_load);loadCustomers.setVisibility(View.GONE);
         customerDetails=label(root,"",16);customerDetails.setId(R.id.sync_customer_details);customerDetails.setVisibility(View.GONE);
+        customerBalance=button(root,"Refresh desktop balance",R.id.sync_customer_balance);customerBalance.setVisibility(View.GONE);
+        customerBalanceDetails=label(root,"",16);customerBalanceDetails.setId(R.id.sync_customer_balance_details);customerBalanceDetails.setVisibility(View.GONE);
+        customerBalance.setOnClickListener(v->loadCustomerBalance());
         useCustomer=button(root,"Use this customer for desktop checkout",View.generateViewId());useCustomer.setVisibility(View.GONE);
         useCustomer.setOnClickListener(v->{if(customerRead!=null&&pairing.connected())desktopSale.selectCustomer(customerRead.current(Instant.now()).rows.get(customerIndex).id);});
         previousCustomer=button(root,"Previous customer",R.id.sync_customer_previous);previousCustomer.setVisibility(View.GONE);
@@ -277,6 +282,7 @@ public final class SyncPairingActivity extends Activity {
         });
     }
     private void clearCustomers(){
+        clearCustomerBalance();if(customerBalance!=null)customerBalance.setVisibility(View.GONE);
         customerRead=null;customerIndex=0;if(useCustomer!=null)useCustomer.setVisibility(View.GONE);
         if(customerDetails!=null){customerDetails.setText("");customerDetails.setVisibility(View.GONE);previousCustomer.setVisibility(View.GONE);nextCustomer.setVisibility(View.GONE);loadCustomers.setEnabled(true);}
     }
@@ -303,13 +309,52 @@ public final class SyncPairingActivity extends Activity {
         if(customerRead==null)return;
         try{
             var rows=customerRead.current(Instant.now()).rows;
+            clearCustomerBalance();
             customerIndex=Math.max(0,Math.min(index,rows.size()-1));customerDetails.setVisibility(View.VISIBLE);
+            customerBalance.setVisibility(!rows.isEmpty()&&active.get()!=null&&active.get().canCreateCustomer()?View.VISIBLE:View.GONE);
             status.setText("Desktop customer directory · read only");
             if(rows.isEmpty())customerDetails.setText("No customers.");
             else{var c=rows.get(customerIndex);customerDetails.setText(c.name+"\nServer ID: "+c.id+"\n"+(customerIndex+1)+" / "+rows.size());}
             useCustomer.setVisibility(rows.isEmpty()?View.GONE:View.VISIBLE);
             previousCustomer.setVisibility(customerIndex>0?View.VISIBLE:View.GONE);nextCustomer.setVisibility(customerIndex+1<rows.size()?View.VISIBLE:View.GONE);
         }catch(RuntimeException ex){clearCustomers();status.setText("Session changed — reconnect.");}
+    }
+    private void clearCustomerBalance(){
+        balanceEpoch++;
+        if(customerBalanceDetails!=null){customerBalanceDetails.setText("");customerBalanceDetails.setVisibility(View.GONE);}
+        if(customerBalance!=null)customerBalance.setEnabled(true);
+    }
+    private void loadCustomerBalance(){
+        if(!foreground||!pairing.connected()||customerRead==null||!customerBalance.isEnabled())return;
+        final var session=active.get();
+        if(session==null||!session.canCreateCustomer())return;
+        final String id;
+        try{id=customerRead.current(Instant.now()).rows.get(customerIndex).id;}
+        catch(RuntimeException e){clearCustomers();return;}
+        final long request=++balanceEpoch,generation=active.epoch();
+        customerBalance.setEnabled(false);customerBalanceDetails.setText("Checking desktop balance…");customerBalanceDetails.setVisibility(View.VISIBLE);
+        worker.execute(()->{
+            Long amount=null;
+            try{
+                byte[] raw=SyncSessionExchange.cashierExchange(active,session,generation,new byte[0],
+                    (server,bearer,ignored)->SyncHttpsTransport.customerReceivable(server,bearer,id));
+                var response=new org.json.JSONObject(new String(raw,java.nio.charset.StandardCharsets.UTF_8));
+                Object value=response.get("outstandingCentavos");
+                if(response.length()==3&&session.owner.equals(response.get("ownerId"))&&id.equals(response.get("customerId"))&&
+                    (value instanceof Integer||value instanceof Long)){
+                    long whole=((Number)value).longValue();
+                    if(whole>=0&&whole<=100000000000L)amount=whole;
+                }
+            }catch(java.io.IOException|org.json.JSONException|RuntimeException ignored){}
+            final Long result=amount;
+            runOnUiThread(()->{
+                if(!foreground||isFinishing()||isDestroyed()||request!=balanceEpoch)return;
+                if(!pairing.connected()||active.match(session,generation)!=session){clearCustomers();return;}
+                customerBalance.setEnabled(true);
+                customerBalanceDetails.setText(result==null?"Desktop balance unavailable — try again.":"Outstanding on desktop: PHP "+
+                    java.math.BigDecimal.valueOf(result,2).toPlainString());
+            });
+        });
     }
     private void loadInventory(){
         if(saving||draft!=null||recoveryLoading)return;

@@ -34,6 +34,12 @@ final class SyncHttpsTransport {
             throw new IllegalArgumentException("Invalid synchronization customer request");
         return send(origin.customersEndpoint(),bearer,null,1024*1024);
     }
+    static byte[] customerReceivable(SyncOriginPolicy origin,String bearer,String customerId)throws IOException{
+        if(origin==null||bearer==null||bearer.length()>2048||!bearer.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")||
+            customerId==null||!customerId.matches("[A-Za-z0-9_-]{1,200}"))
+            throw new IOException("Invalid customer balance request");
+        return send(java.net.URI.create(origin.identity()).resolve("/api/sync/customers/"+customerId+"/receivable"),bearer,null,4096);
+    }
     static byte[] saleReview(SyncOriginPolicy origin,String bearer,byte[] body)throws IOException{
         return send(java.net.URI.create(origin.identity()).resolve("/api/sync/sale-review"),bearer,body,MAX_REQUEST_BYTES);
     }
