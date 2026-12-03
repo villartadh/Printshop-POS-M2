@@ -4,7 +4,7 @@ const {fork} = require('node:child_process');
 const {join} = require('node:path');
 const {writeFileSync,existsSync} = require('node:fs');
 const smoke = process.argv.includes('--pos-m2-smoke');
-const {origin, webPreferences, protectWindow} = require('./policy.cjs');
+const {sidecarEnvironment, origin, webPreferences, protectWindow} = require('./policy.cjs');
 let child, mainWindow, closing = false, forceQuit = false;
 if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
@@ -31,8 +31,13 @@ else {
     const source = join(process.resourcesPath, 'pos');
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
-    const env = Object.fromEntries(Object.entries(process.env)
-      .filter(([key]) => /^(SystemRoot|WINDIR|TEMP|TMP|LOCALAPPDATA|USERPROFILE|PATH)$/i.test(key)));
+    let env;
+    try { env = sidecarEnvironment(process.env, {smoke}); }
+    catch {
+      if (!smoke) dialog.showErrorBox('Printshop POS', 'Android pairing setup is incomplete or invalid. Verify the HTTPS settings, or turn off pairing to launch locally.');
+      app.exit(1);
+      return;
+    }
     child = fork(join(source, 'scripts', 'windows', 'desktop-sidecar.mjs'), [home], {
       execPath: join(source, 'runtime', 'node.exe'), cwd: source, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env,
     });

@@ -1,4 +1,23 @@
 'use strict';
+
+const {isIP} = require('node:net');
+const tlsKeys = ['POS_HTTPS_ORIGIN', 'POS_HTTPS_BIND', 'POS_HTTPS_CERT', 'POS_HTTPS_KEY'];
+function sidecarEnvironment(parent, {smoke = false} = {}) {
+  const result = Object.fromEntries(Object.entries(parent)
+    .filter(([key]) => /^(SystemRoot|WINDIR|TEMP|TMP|LOCALAPPDATA|USERPROFILE|PATH)$/i.test(key)));
+  if (smoke || parent.POS_DESKTOP_PAIRING !== '1') return result;
+  const [configuredOrigin, bind, cert, key] = tlsKeys.map(name => parent[name]);
+  if (![configuredOrigin, bind, cert, key].every(value => typeof value === 'string' && value.trim() === value && value.length > 0))
+    throw Error('Incomplete desktop pairing configuration');
+  const url = new URL(configuredOrigin);
+  const family = isIP(bind);
+  if (url.protocol !== 'https:' || url.origin !== configuredOrigin || !family || bind === '0.0.0.0' ||
+      (family === 6 && ['[::]', '[::ffff:0:0]'].includes(new URL('https://[' + bind + ']').hostname)) ||
+      url.port === '0' || url.port === '3000') throw Error('Invalid desktop pairing configuration');
+  for (const name of tlsKeys) result[name] = parent[name];
+  return result;
+}
+
 const origin = 'http://127.0.0.1:3000';
 function isPosUrl(value) {
   try {
@@ -22,4 +41,4 @@ function protectWindow(contents, receipt = false) {
     } : {action: 'deny'});
   if (!receipt) contents.on('did-create-window', window => protectWindow(window.webContents, true));
 }
-module.exports = {origin, isPosUrl, webPreferences, protectWindow};
+module.exports = {sidecarEnvironment, origin, isPosUrl, webPreferences, protectWindow};
