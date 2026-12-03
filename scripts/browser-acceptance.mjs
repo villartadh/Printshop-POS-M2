@@ -774,6 +774,43 @@ try {
       await fs.writeFile(path.join(evidence,'mobile-acceptance.json'),JSON.stringify({scope:'Android Chromium touch emulation, not physical device or installed PWA',manifestDisplay:manifest.display,serviceWorker:true,touchCheckout:true,offlineSaleReconciled:true,tabletViewports:[[768,1024],[1024,768]]},null,2));
     }catch(error){await p?.screenshot({path:path.join(evidence,'failed-mobile-touch.png')}).catch(()=>{});throw error;}finally{await mobile.close();}
   });
+  await check('document service editor finds inventory sizes and POS uses independent print rates',async()=>{
+    const category=await api('/categories',{name:'Document price fixture'});
+    const short=await api('/inventory',{name:'Fixture Short Bond Paper',unit:'sheet',itemType:'consumable',quantityOnHand:20});
+    const a4=await api('/inventory',{name:'Fixture A4 Bondpaper',unit:'sheet',itemType:'consumable',quantityOnHand:20});
+    await api('/inventory',{name:'Fixture A4 Bond Paper in reams',unit:'ream',itemType:'consumable',quantityOnHand:1});
+    await page.reload(); await signIn();
+    await click('Services & Pricing'); await click('Add Service');
+    const editor=page.getByRole('dialog');
+    await editor.getByLabel('Service Name',{exact:true}).fill('Fixture Size and Color Print');
+    await editor.getByLabel('Category',{exact:true}).selectOption(category.id);
+    await editor.getByLabel('Price document printing by paper size and color').check();
+    assert.equal(await editor.getByLabel('Short bond paper',{exact:true}).inputValue(),short.id);
+    assert.equal(await editor.getByLabel('A4 bond paper',{exact:true}).inputValue(),a4.id);
+    assert.equal(await editor.getByLabel('Long bond paper',{exact:true}).count(),0);
+    await editor.getByLabel('Short Black & White / page',{exact:true}).fill('1.25');
+    await editor.getByLabel('A4 Black & White / page',{exact:true}).fill('2.25');
+    await editor.getByLabel('A4 Colored / page',{exact:true}).fill('8.75');
+    await editor.getByRole('button',{name:'Save Service',exact:true}).click();
+    await editor.waitFor({state:'hidden'});
+    const row=page.getByRole('row').filter({hasText:'Fixture Size and Color Print'});
+    await row.getByTitle('Edit',{exact:true}).click();
+    assert.equal(await editor.getByLabel('A4 Colored / page',{exact:true}).inputValue(),'8.75');
+    await editor.getByRole('button',{name:'Cancel',exact:true}).click();
+    await click('POS Terminal');
+    const tile=page.getByRole('button').filter({has:page.getByText('Fixture Size and Color Print',{exact:true})}).first();
+    await tile.click();
+    const config=page.getByRole('dialog');
+    assert.equal(await config.getByRole('button',{name:/^Colored/}).count(),0);
+    await config.getByRole('button',{name:'A4',exact:true}).click();
+    await config.getByRole('button',{name:/^Colored/}).click();
+    await config.getByRole('button',{name:/Add to Order.*8\.75/}).click();
+    await tile.click();
+    await config.getByRole('button',{name:/Add to Order.*1\.25/}).click();
+    await page.getByRole('heading',{name:'Current order (2)',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Remove item',exact:true}).first().click();
+    await page.getByRole('button',{name:'Remove item',exact:true}).first().click();
+  });
   await check('logout and password login',async()=>{
     await page.getByRole('button',{name:'Lock Terminal / Switch User',exact:true}).filter({visible:true}).first().click();
     await click('Sign Out Completely');

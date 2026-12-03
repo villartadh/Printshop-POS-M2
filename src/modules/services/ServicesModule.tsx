@@ -2,12 +2,17 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Archive, Edit3, Plus, Star, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
+import { documentRows, hasDocumentPricing, isPaperMaterial, makeDocumentGroups, PAPER_SIZES, PRINT_MODES,
+  type DocumentRow, type PaperSize, type PrintMode } from '../../shared/documentPrinting.ts';
 import type { PricingMethod, PrintService } from '../../shared/types.ts';
 import { Button, Card, Input, Select, StatusIndicator } from '../../components/ui/Primitives.tsx';
 import { DataTable } from '../../components/ui/DataTable.tsx';
 import { Modal } from '../../components/ui/Overlays.tsx';
 import { AVAILABLE_SERVICE_ICONS, ServiceIcon } from '../../components/ui/ServiceIcon.tsx';
 
+type PaperDraft = {material: string; bw: string; color: string};
+type PaperDrafts = Partial<Record<PaperSize, PaperDraft>>;
+const blankPaper = {material:'', bw:'', color:''};
 type ConsumableRow = { key: number; inventoryItemId: string; quantity: string };
 
 const PRICING_METHODS: Array<{ value: PricingMethod; label: string }> = [
@@ -71,8 +76,20 @@ export const ServicesModule: React.FC = () => {
   const [rushFeePercent, setRushFeePercent] = useState('25');
   const [isFavorite, setIsFavorite] = useState(false);
   const [consumables, setConsumables] = useState<ConsumableRow[]>([]);
+  const [documentRates, setDocumentRates] = useState(false);
+  const [paperDrafts, setPaperDrafts] = useState<PaperDrafts>({});
   const nextConsumableKey = useRef(0);
   const activeMaterials = inventory.filter((item) => !item.archivedAt);
+  const paperOptions = (size: PaperSize) => activeMaterials.filter(item => isPaperMaterial(item,size));
+  const paperDraft = (size: PaperSize) => {
+    const choices = paperOptions(size);
+    return paperDrafts[size] ?? {...blankPaper, material: choices.length === 1 ? choices[0].id : ''};
+  };
+  const updatePaper = (size: PaperSize, fields: Partial<PaperDraft>) => {
+    const next = {...paperDraft(size), ...fields};
+    setPaperDrafts(old => ({...old, [size]:next}));
+    setEditorError('');
+  };
   const updateConsumable = (key: number, change: Partial<Omit<ConsumableRow, 'key'>>) => {
     setConsumables((rows) => rows.map((row) => row.key === key ? { ...row, ...change } : row));
     setEditorError('');
@@ -108,6 +125,8 @@ export const ServicesModule: React.FC = () => {
     setRushFeePercent('25');
     setIsFavorite(false);
     setConsumables([]);
+    setDocumentRates(false);
+    setPaperDrafts({});
     setEditorOpen(true);
   };
 
@@ -131,6 +150,10 @@ export const ServicesModule: React.FC = () => {
     setAllowRushFee(s.allowRushFee);
     setRushFeePercent(String(s.rushFeePercent));
     setIsFavorite(s.isFavorite);
+    setDocumentRates(hasDocumentPricing(s));
+    setPaperDrafts(Object.fromEntries(documentRows(s).map(r=>[r.size,{
+      material:r.inventoryItemId, bw:String(r.rates.bw ?? ''), color:String(r.rates.color ?? ''),
+    }])));
     setConsumables(s.consumables.map((binding) => ({
       key: nextConsumableKey.current++,
       inventoryItemId: binding.inventoryItemId,
@@ -182,10 +205,44 @@ export const ServicesModule: React.FC = () => {
       seenMaterials.add(row.inventoryItemId);
       bindings.push({ inventoryItemId: row.inventoryItemId, quantityPerUnit });
     }
+    const existing = services.find((s) => s.id === editingId);
+    if (!documentRates && existing && hasDocumentPricing(existing) && !(Number(basePrice) > 0)) {
+      setEditorError('Set a new base price before removing the document price grid.');
+      return;
+    }
+    const printRows: DocumentRow[] = [];
+    if (documentRates) {
+      for (const size of PAPER_SIZES) {
+        const row = paperDraft(size);
+        const rates: DocumentRow['rates'] = {};
+        for (const {id,label} of PRINT_MODES) {
+          const raw = row[id];
+          if (!raw) continue;
+          if (!/^\d+(?:\.\d{1,2})?$/.test(raw) || Number(raw) < 0.01 || Number(raw) > 1e6) {
+            setEditorError(`Enter a positive ${size} ${label} price with up to two decimal places.`);
+            return;
+          }
+          rates[id as PrintMode] = Number(raw);
+        }
+        if (!Object.keys(rates).length) continue;
+        if (!paperOptions(size).some(item => item.id === row.material)) {
+          setEditorError(`Choose active ${size} bond paper stocked in sheets.`);
+          return;
+        }
+        if (seenMaterials.has(row.material)) {
+          setEditorError(`Remove ${size} paper from extra consumables to avoid deducting it twice.`);
+          return;
+        }
+        printRows.push({size, inventoryItemId:row.material, rates});
+      }
+      if (!printRows.length) {
+        setEditorError('Set at least one price for an available paper size.');
+        return;
+      }
+    }
     actionLock.current = true;
     setEditorAction('save');
     setEditorError('');
-    const existing = services.find((s) => s.id === editingId);
     try {
       await saveService({
         id: editingId,
@@ -194,20 +251,21 @@ export const ServicesModule: React.FC = () => {
         categoryId,
         description,
         iconName,
-        pricingMethod,
-        basePrice: Number(basePrice) || 0,
-        unitLabel,
+        pricingMethod: documentRates ? 'per_page' : pricingMethod,
+        basePrice: documentRates ? 0 : Number(basePrice) || 0,
+        unitLabel: documentRates ? 'page' : unitLabel,
         costEstimate: Number(costEstimate) || 0,
         formulaExpression,
-        requiresConfiguration,
+        requiresConfiguration: documentRates || requiresConfiguration,
         requiresProductionJob,
-        allowCustomDimensions,
-        allowPagesAndCopies,
+        allowCustomDimensions: !documentRates && allowCustomDimensions,
+        allowPagesAndCopies: documentRates || allowPagesAndCopies,
         allowRushFee,
         rushFeePercent: Number(rushFeePercent) || 25,
         defaultDesignFee: existing?.defaultDesignFee || 0,
-        bulkTiers: existing?.bulkTiers || [],
-        attributeGroups: existing?.attributeGroups || [],
+        bulkTiers: documentRates ? [] : existing?.bulkTiers || [],
+        attributeGroups: documentRates ? makeDocumentGroups(printRows)
+          : existing && !hasDocumentPricing(existing) ? existing.attributeGroups : [],
         consumables: bindings,
         isFavorite,
         isArchived: existing?.isArchived || false,
@@ -493,7 +551,8 @@ export const ServicesModule: React.FC = () => {
             />
             <Select
               label="Pricing Method"
-              value={pricingMethod}
+              value={documentRates ? 'per_page' : pricingMethod}
+              disabled={documentRates}
               onChange={(e) => setPricingMethod(e.target.value as PricingMethod)}
               options={PRICING_METHODS}
             />
@@ -511,14 +570,16 @@ export const ServicesModule: React.FC = () => {
               type="number"
               min="0"
               step="0.01"
-              value={basePrice}
+              value={documentRates ? '' : basePrice}
+              disabled={documentRates}
               onChange={(e) => setBasePrice(e.target.value)}
               required
             />
             <Input
               label="Unit Label"
               placeholder="page, sq ft, pc"
-              value={unitLabel}
+              value={documentRates ? 'page' : unitLabel}
+              disabled={documentRates}
               onChange={(e) => setUnitLabel(e.target.value)}
               required
             />
@@ -532,7 +593,7 @@ export const ServicesModule: React.FC = () => {
             />
           </div>
 
-          {pricingMethod === 'formula' && (
+          {!documentRates && pricingMethod === 'formula' && (
             <Input
               label="Custom Pricing Formula"
               placeholder="e.g. base * areaSqFt * copies + designFee"
@@ -550,6 +611,34 @@ export const ServicesModule: React.FC = () => {
 
           <fieldset className="space-y-3" disabled={!!editorAction}>
             <legend className="text-sm font-semibold">Inventory consumables (optional)</legend>
+            <label className="flex gap-2 items-center text-sm font-medium">
+              <input type="checkbox" checked={documentRates} onChange={e=>{setDocumentRates(e.target.checked);setEditorError('');}} />
+              Price document printing by paper size and color
+            </label>
+            {documentRates && (
+              <section className="space-y-3">
+                <p className="text-xs text-[var(--pos-text-muted)]">
+                  Matching bond paper comes from Inventory. Record stock in sheets. Set a price per printed page;
+                  leave a price blank to hide that choice. The grid replaces base rates and other pricing options.
+                  Single-sided printing only. Do not add the same paper below.
+                </p>
+                {PAPER_SIZES.filter(size => paperOptions(size).length || paperDrafts[size]?.material).map(size => {
+                  const row = paperDraft(size);
+                  const choices = paperOptions(size);
+                  const valid = choices.some(item=>item.id === row.material);
+                  return <div key={size} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <Select label={`${size} bond paper`} value={valid ? row.material : ''} onChange={e=>updatePaper(size,{material:e.target.value})}
+                      options={[{value:'',label:choices.length ? 'Choose bond paper' : 'Unavailable (relink or clear rates)'},
+                        ...choices.map(item=>({value:item.id,label:`${item.name} · ${item.sku}`}))]} />
+                    {PRINT_MODES.map(({id,label}) => (
+                      <Input key={id} label={`${size} ${label} / page`} type="number" step=".01" min=".01" max="1000000"
+                        value={row[id]} onChange={e=>updatePaper(size,{[id]:e.target.value})} />
+                    ))}
+                  </div>;
+                })}
+                {!PAPER_SIZES.some(size=>paperOptions(size).length) && <p className="text-xs">Add Short, A4, Long, or A3 bond paper in Inventory first.</p>}
+              </section>
+            )}
             <p className="text-xs text-[var(--pos-text-muted)]">
               Link each material and set the stock used per billable unit of this service.
             </p>
@@ -604,7 +693,7 @@ export const ServicesModule: React.FC = () => {
               { label: 'Pages & Copies Controls', checked: allowPagesAndCopies, set: setAllowPagesAndCopies },
               { label: 'Allow Rush Fee', checked: allowRushFee, set: setAllowRushFee },
               { label: 'Pin to Favorites', checked: isFavorite, set: setIsFavorite },
-            ].map((flag) => (
+            ].filter(flag => !documentRates || !['Show Configurator on Tap','Custom Width × Height','Pages & Copies Controls'].includes(flag.label)).map((flag) => (
               <label
                 key={flag.label}
                 className="flex items-center gap-2 p-2.5 rounded-lg border border-[var(--pos-border)] cursor-pointer"

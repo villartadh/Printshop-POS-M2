@@ -181,6 +181,8 @@ export interface ServiceAttributeOption {
   label: string;
   priceDelta: number;
   priceMultiplier?: number;
+  /** Set only by the document printing price grid on a paper-size option. */
+  documentPaper?: import('./documentPrinting.ts').DocumentPaper;
 }
 
 export interface ServiceAttributeGroup {

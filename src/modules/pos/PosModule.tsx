@@ -174,7 +174,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
       lineSubtotal: calc.lineSubtotal,
       costTotal: calc.estimatedCost,
       requiresProductionJob: service.requiresProductionJob,
-      consumables: service.consumables,
+      consumables: calc.consumables,
     };
     const totals = calculateCartItemTotals(baseItem, taxCurr);
     const item = { ...baseItem, ...totals };

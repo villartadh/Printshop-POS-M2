@@ -43,6 +43,7 @@ import type {
   Transaction,
 } from '../shared/types.ts';
 import { calculateServicePrice,calculateCartItemTotals,calculateOrderTotals } from '../shared/pricingEngine.ts';
+import { documentRows, hasDocumentPricing, isPaperMaterial, resolveDocumentPrint, validateDocumentPricing } from '../shared/documentPrinting.ts';
 import { verifyCatalogPricing } from '../shared/authoritativePricing.ts';
 import { validateTransaction } from '../shared/transactionValidation.ts';
 import { DEFAULT_SETTINGS } from '../shared/defaults.ts';
@@ -760,6 +761,20 @@ function hasInactiveConsumable(bindings: unknown): boolean {
   return !Array.isArray(bindings)||bindings.some(b=>!b||typeof b.inventoryItemId!=='string'||!db.prepare('SELECT id FROM inventory_items WHERE id=? AND archived_at IS NULL').get(b.inventoryItemId));
 }
 
+function lookupDocumentMaterial(id: string) {
+  const row = db.prepare("SELECT * FROM inventory_items WHERE id = ? AND archived_at IS NULL").get(id) as Record<string, unknown> | undefined;
+  return row ? mapInventoryItemRow(row) : undefined;
+}
+
+function inventoryInService(id: string) {
+  return (db.prepare("SELECT consumables_json, attribute_groups_json FROM services").all() as {consumables_json:string;attribute_groups_json:string}[]).some(s => {
+    const bindings = parseJsonSafe<unknown>(s.consumables_json, []);
+    const attributeGroups = parseJsonSafe<PrintService["attributeGroups"]>(s.attribute_groups_json, []);
+    return !Array.isArray(bindings) || bindings.some(b=>b?.inventoryItemId===id) ||
+      (hasDocumentPricing({ attributeGroups }) && documentRows({ attributeGroups }).some(r=>r.inventoryItemId===id));
+  });
+}
+
 apiRouter.post(
   '/services',
   requireAuth,
@@ -770,6 +785,8 @@ apiRouter.post(
       return res.status(400).json({ error: 'Service name, category, and pricing method are required.' });
     }
     if(hasInactiveConsumable(s.consumables))return res.status(409).json({error:'Service consumables must reference active inventory items.'});
+    const documentError = validateDocumentPricing(s, lookupDocumentMaterial);
+    if (documentError) return res.status(409).json({error: documentError});
     const id = s.id || genId('srv');
     const now = new Date().toISOString();
     db.prepare(`
@@ -829,6 +846,8 @@ apiRouter.put(
     const existing = db.prepare('SELECT id FROM services WHERE id = ?').get(id);
     if (!existing) return res.status(404).json({ error: 'Service not found.' });
     if(hasInactiveConsumable(s.consumables))return res.status(409).json({error:'Service consumables must reference active inventory items.'});
+    const documentError = validateDocumentPricing(s, lookupDocumentMaterial);
+    if (documentError) return res.status(409).json({error: documentError});
 
     const now = new Date().toISOString();
     db.prepare(`
@@ -918,7 +937,18 @@ function applyTransactionCreation(
   const pricingSettings = settingsRow ? parseJsonSafe(settingsRow.value_json, DEFAULT_SETTINGS) : DEFAULT_SETTINGS;
   payload = verifyCatalogPricing(payload, id => {
     const row = db.prepare('SELECT * FROM services WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-    return row ? mapServiceRow(row) : undefined;
+    if (!row) return undefined;
+    const service = mapServiceRow(row);
+    if (hasDocumentPricing(service)) {
+      const invalid = (payload.items as CartItem[]).filter(i=>i.serviceId===id).some(i => {
+        if (!i.config?.selectedAttributes) return true;
+        const print = resolveDocumentPrint(service,i.config);
+        const material = print && lookupDocumentMaterial(print.row.inventoryItemId);
+        return !print || !material || !isPaperMaterial(material,print.row.size);
+      });
+      if (invalid) throw Object.assign(new Error("Selected paper or print mode is unavailable. Refresh the cart."),{statusCode:409});
+    }
+    return service;
   }, pricingSettings, actorRole);
   const txId = payload.id || genId('txn');
   const receiptNumber =
@@ -1308,10 +1338,7 @@ apiRouter.post('/inventory/:id/archive',requireAuth,requireRole(['admin','manage
     if(!item)return {status:404,error:'Inventory item not found.'};
     if(item.archived_at)return {status:200,item:mapInventoryItemRow(item)};
     if(Number(item.quantity_on_hand)!==0||Number(item.reserved_quantity)!==0)return {status:409,error:'Reconcile all physical and reserved stock before archiving.'};
-    const linked=(db.prepare('SELECT consumables_json FROM services').all() as {consumables_json:string}[]).some(s=>{
-      const bindings=parseJsonSafe<unknown>(s.consumables_json,[]);
-      return !Array.isArray(bindings)||bindings.some(b=>b?.inventoryItemId===id);
-    });
+    const linked = inventoryInService(id);
     if(linked)return {status:409,error:'Remove all service bindings before archiving.'};
     const now=new Date().toISOString();
     db.prepare('UPDATE inventory_items SET archived_at=?,archive_reason=?,updated_at=? WHERE id=?').run(now,reason.trim(),now,id);
@@ -1759,7 +1786,7 @@ apiRouter.delete(
     if (existing.quantity_on_hand !== 0 || db.prepare('SELECT 1 FROM stock_movements WHERE inventory_item_id = ? LIMIT 1').get(id)) {
       return res.status(409).json({error:'Inventory with stock or movement history cannot be deleted.'});
     }
-    const linked = (db.prepare('SELECT consumables_json FROM services').all() as {consumables_json:string}[]).some(s=>parseJsonSafe<{inventoryItemId:string}[]>(s.consumables_json,[]).some(b=>b.inventoryItemId===id));
+    const linked = inventoryInService(id);
     if (linked) return res.status(409).json({error:'Inventory is linked to a service. Remove the binding first.'});
     const run = db.transaction(() => {
       db.prepare('DELETE FROM inventory_items WHERE id = ?').run(id);

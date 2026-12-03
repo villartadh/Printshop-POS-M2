@@ -11,6 +11,7 @@ import { snapshot } from './database-maintenance.mjs';
 import {reviewSnapshot} from './ledger-review.mjs';
 import {createHash} from 'node:crypto';
 import { calculateServicePrice, calculateCartItemTotals, calculateOrderTotals } from '../src/shared/pricingEngine.ts';
+import { makeDocumentGroups, PAPER_SIZES } from '../src/shared/documentPrinting.ts';
 import { DEFAULT_SETTINGS } from '../src/shared/defaults.ts';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export function acceptanceEnv(port, instance){return {...Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE|APPDATA|LOCALAPPDATA)$/i.test(k))),NODE_ENV:'production',HOST:'127.0.0.1',PORT:String(port),LDC_INSTANCE:instance,SEED_DEMO:'false'};}
@@ -740,6 +741,68 @@ async function main(){
     assert.ok(!('users' in exported)&&!('sessions' in exported)&&!('session_secret' in exported));
     assert.ok(exported.expenses.every(e=>!('request_digest' in e)&&!('client_mutation_id' in e)&&!('actor_id' in e)));
     assert.ok(!JSON.stringify(exported).includes('password_hash')&&!JSON.stringify(exported).includes('pin_hash'));
+  });
+  await check('document price matrix, selected stock, immutable receipt and idempotent checkout', async () => {
+    const docShift = await write('/shifts/start',{openingCash:0});
+    const category = await write('/categories',{name:'Document matrix fixtures'});
+    const papers = await Promise.all(PAPER_SIZES.map(size=>write('/inventory',{
+      name:`Synthetic ${size} Bondpaper`,unit:'sheet',itemType:'consumable',quantityOnHand:7,
+    })));
+    const noStock = await write('/inventory',{name:'Empty A3 Bond Paper',unit:'sheet',itemType:'consumable',quantityOnHand:0});
+    const ink = await write('/inventory',{name:'Synthetic document ink',unit:'ml',quantityOnHand:6});
+    const rows = PAPER_SIZES.map((size,i)=>({size,inventoryItemId:papers[i].id,
+      rates:{bw:1+i,color:[7.25,9.5,8.75,12][i]}}));
+    const body={name:'Synthetic matrix print',categoryId:category.id,pricingMethod:'per_page',unitLabel:'page',
+      requiresConfiguration:true,allowPagesAndCopies:true,allowCustomDimensions:false,basePrice:0,
+      consumables:[{inventoryItemId:ink.id,quantityPerUnit:0.25}],attributeGroups:makeDocumentGroups(rows)};
+    const document = await write('/services',body);
+    await write('/services',{...body,attributeGroups:makeDocumentGroups([{...rows[0],inventoryItemId:papers[1].id}])},409);
+    await write('/services',{...body,consumables:[{inventoryItemId:papers[0].id,quantityPerUnit:1}]},409);
+    const getStock=async()=>{const snap=await state(); return [...papers,ink,noStock].map(p=>snap.inventory.find(q=>q.id===p.id).quantityOnHand);};
+    const line=(svc,size,mode,pages)=>{
+      const config={quantity:1,pages,copies:1,width:1,height:1,dimensionUnit:'ft',designFee:0,laborFee:0,isRush:false,notes:'',
+        selectedAttributes:{paperSize:size,colorMode:mode}};
+      const item={id:randomUUID(),serviceId:svc.id,serviceName:svc.name,config,...calculateServicePrice(svc,config,DEFAULT_SETTINGS.taxAndCurrency),
+        discountType:'none',discountValue:0};
+      return {...item,...calculateCartItemTotals(item,DEFAULT_SETTINGS.taxAndCurrency)};
+    };
+    const saleFor=(items)=>{
+      const totals=calculateOrderTotals(items,'none',0,DEFAULT_SETTINGS.taxAndCurrency);
+      return {id:randomUUID(),clientMutationId:randomUUID(),type:'sale',shiftId:docShift.id,items,...totals,
+        orderDiscountType:'none',orderDiscountValue:0,amountPaid:totals.totalAmount,balanceDue:0,changeAmount:0,
+        paymentStatus:'paid',payments:[{methodId:'cash',methodType:'cash',amount:totals.totalAmount,verificationStatus:'verified'}]};
+    };
+    for (const row of rows) for (const [mode,rate] of Object.entries(row.rates)) {
+      const item=line(document,row.size,mode,1);
+      assert.equal(item.unitPrice,rate);
+      assert.deepEqual(item.consumables.map(b=>b.inventoryItemId),[ink.id,row.inventoryItemId]);
+    }
+    const sale=saleFor([line(document,'A4','color',2),line(document,'Short','bw',1)]);
+    const stored=(await write('/transactions',sale)).transaction;
+    assert.equal(stored.totalAmount,20);
+    assert.deepEqual(stored.items.map(i=>i.displaySummary),['2p × 1c · A4 · Colored','Short · Black & White']);
+    const after=[6,5,7,7,5.25,0];
+    assert.deepEqual(await getStock(),after);
+    const res=await write('/transactions',sale,200);assert.equal(res.duplicate,true);
+    assert.deepEqual(await getStock(),after);
+    const updatedRows=rows.map(r=>r.size==='A4'?{...r,rates:{bw:2}}:r.size==='A3'?{...r,inventoryItemId:noStock.id}:r);
+    const staleBinding=saleFor([line(document,'A3','color',1)]);
+    const update=await write('/services/'+document.id,{...document,attributeGroups:makeDocumentGroups(updatedRows)},200,'PUT');
+    await write('/transactions',staleBinding,409);
+    const wrongCatalog={...update,attributeGroups:makeDocumentGroups(updatedRows.map(r=>r.size==='Long'?{...r,rates:{bw:1}}:r))};
+    const wrongPrice=saleFor([line(wrongCatalog,'Long','bw',1)]);
+    await write('/transactions',wrongPrice,409);
+    await write('/inventory/'+noStock.id+'/archive',{reason:'Synthetic archive blocked by mapping'},409);
+    await write('/transactions',saleFor([line(document,'A4','color',1)]),409);
+    await write('/transactions',saleFor([line(update,'Long','bw',1),line(update,'A3','color',1)]),409);
+    assert.deepEqual(await getStock(),after);
+    assert.equal((await write('/transactions',sale,200)).transaction.totalAmount,20);
+    assert.deepEqual(await getStock(),after);
+    const ledger=new DatabaseSync(path.join(sandbox,'data','printshop-pos.db'),{readOnly:true});
+    try{
+      assert.equal(ledger.prepare('SELECT COUNT(*) AS n FROM transactions WHERE client_mutation_id=?').get(sale.clientMutationId).n,1);
+    }finally{ledger.close();}
+    await write('/shifts/'+docShift.id+'/close',{actualCash:20},200);
   });
   await check('logout revokes session',async()=>{verifyResponse(await request('/api/auth/logout',{method:'POST',auth:true}),200);verifyResponse(await request('/api/bootstrap',{auth:true}),401);});
   await stop();report.status='PASS';
