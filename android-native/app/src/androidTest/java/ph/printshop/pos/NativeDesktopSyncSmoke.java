@@ -17,7 +17,7 @@ import javax.net.ssl.TrustManagerFactory;
  * Test-process trust is scoped to the supplied ephemeral certificate;
  * platform hostname verification and application source are unchanged. */
 final class NativeDesktopSyncSmoke {
-    static void verify(android.app.Instrumentation test,Bundle args)throws Exception {
+    static String verify(android.app.Instrumentation test,Bundle args)throws Exception {
         String originText=args.getString("sync_origin"), id=args.getString("sync_item");
         require(originText!=null&&originText.matches("https://127\\.0\\.0\\.1:[0-9]+"),"loopback required");
         require(id!=null&&!id.isEmpty(),"fixture item required");
@@ -28,7 +28,10 @@ final class NativeDesktopSyncSmoke {
         var tls=SSLContext.getInstance("TLS");tls.init(null,tm.getTrustManagers(),null);
         var previous=HttpsURLConnection.getDefaultSSLSocketFactory();
         HttpsURLConnection.setDefaultSSLSocketFactory(tls.getSocketFactory());
-        try(SQLiteDatabase db=SQLiteDatabase.create(null)){
+        try{
+            String phase=args.getString("collection_restart_phase");
+            if(phase!=null)return verifyRestartCollection(test,args,phase);
+            try(SQLiteDatabase db=SQLiteDatabase.create(null)){
             db.beginTransaction();
             try{SyncOutboxSchema.install(db);SyncOutboxSchema.installConflictJournal(db);SyncOutboxSchema.installConflictClosures(db);db.setTransactionSuccessful();}
             finally{db.endTransaction();}
@@ -67,8 +70,63 @@ final class NativeDesktopSyncSmoke {
                 store.synchronize(active,Instant::now,(o,b,p)->{throw new AssertionError("logged-out session transmitted");});
                 throw new AssertionError("logged-out session accepted");
             }catch(IllegalArgumentException expected){}
+            }
+            return null;
         }finally{HttpsURLConnection.setDefaultSSLSocketFactory(previous);}
     }
+    private static String verifyRestartCollection(android.app.Instrumentation test,Bundle args,String phase)throws Exception{
+        boolean prepare="prepare".equals(phase);
+        require(prepare||"recover".equals(phase),"unknown collection restart phase");
+        var intent=new android.content.Intent(android.content.Intent.ACTION_MAIN);
+        intent.setClassName(test.getTargetContext().getPackageName(),SyncPairingActivity.class.getName());
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        String customer=args.getString("sync_customer_a");
+        var requestDigest=new java.util.concurrent.atomic.AtomicReference<String>();
+        var screen=test.startActivitySync(intent);
+        try{
+            pair(test,screen,args);
+            if(prepare){
+                selectCollectionCustomer(test,screen,customer);
+                awaitCustomerBalance(test,screen,"Outstanding on desktop: PHP 4.00");
+                field(test,screen,R.id.desktop_collection_amount,"0.75");
+                click(test,screen,R.id.desktop_collection_review);
+                awaitCollection(test,screen,"Record PHP 0.75 cash");
+            }else{
+                awaitCollection(test,screen,"Saved payment · PHP 0.75");
+            }
+            var paired=(SyncPairingActivity)screen;
+            main(test,()->paired.desktopCollection.submitTransport=(origin,bearer,id,body)->{
+                require(customer.equals(id),"restarted collection changed customer");
+                byte[] response=SyncHttpsTransport.collectCustomerCash(origin,bearer,id,body);
+                try{
+                    var ack=new org.json.JSONObject(new String(response,java.nio.charset.StandardCharsets.UTF_8));
+                    require(ack.getBoolean("duplicate")==!prepare&&ack.getDouble("outstandingBalance")==3.25,
+                        "unexpected historical collection acknowledgment");
+                }catch(org.json.JSONException ex){throw new AssertionError(ex);}
+                require(requestDigest.compareAndSet(null,digest(body)),"unexpected repeated collection transmission");
+                if(prepare)throw new IOException("Synthetic loss before full process restart");
+                return response;
+            });
+            click(test,screen,R.id.desktop_collection_confirm);
+            awaitCollection(test,screen,prepare?"Payment unconfirmed":"Desktop payment confirmed");
+            if(!prepare){
+                selectCollectionCustomer(test,screen,customer);
+                awaitCustomerBalance(test,screen,"Outstanding on desktop: PHP 2.75");
+            }
+            require(requestDigest.get()!=null,"restart phase did not reach desktop");
+            return requestDigest.get();
+        }finally{main(test,screen::finish);test.waitForIdleSync();}
+    }
+
+    private static String digest(byte[] body){
+        try{
+            var digest=java.security.MessageDigest.getInstance("SHA-256").digest(body);
+            var result=new StringBuilder(64);
+            for(byte b:digest)result.append(Integer.toHexString(0x100|(b&255)).substring(1));
+            return result.toString();
+        }catch(java.security.NoSuchAlgorithmException ex){throw new AssertionError(ex);}
+    }
+
     private static void verifyAndroidCollection(android.app.Instrumentation test,Bundle args)throws Exception{
         var intent=new android.content.Intent(android.content.Intent.ACTION_MAIN);
         intent.setClassName(test.getTargetContext().getPackageName(),SyncPairingActivity.class.getName());

@@ -21,8 +21,10 @@ public final class NativeQuoteSmoke extends Instrumentation {
         Bundle evidence = new Bundle();
         if(syncArgs!=null){
             try{
-                NativeDesktopSyncSmoke.verify(this,syncArgs);
-                evidence.putString("stream","NATIVE_INSTALLED_DESKTOP_HTTPS_PASS\nNATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS\nNATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS\nNATIVE_INSTALLED_CUSTOMER_CREATION_PASS\n");
+                String digest=NativeDesktopSyncSmoke.verify(this,syncArgs);
+                if(digest!=null)evidence.putString("stream","NATIVE_COLLECTION_RESTART_PHASE: "+
+                    syncArgs.getString("collection_restart_phase")+" pid="+android.os.Process.myPid()+" digest="+digest+"\n");
+                else evidence.putString("stream","NATIVE_INSTALLED_DESKTOP_HTTPS_PASS\nNATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS\nNATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS\nNATIVE_INSTALLED_CUSTOMER_CREATION_PASS\n");
                 finish(Activity.RESULT_OK,evidence);
             }catch(Throwable failure){
                 evidence.putString("stream","NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL: "+failure.getClass().getSimpleName()+"\n");

@@ -137,15 +137,17 @@ try {
     try{
       const instrumentArgs=['shell','am','instrument','-w','-r','-e','installed_sync','1','-e','sync_origin',origin,
         '-e','sync_item',androidItem.payload.id,'-e','sync_customer_a',customerFixtures[0].id,'-e','sync_customer_b',customerFixtures[1].id,'-e','sync_cert',ca.toString('base64'),'-e','sync_user',credentials.username,
-        '-e','sync_password',credentials.password,'ph.printshop.pos.preview.test/ph.printshop.pos.NativeQuoteSmoke'];
-      const output=await new Promise((resolve,reject)=>{
-        const client=spawn('adb',instrumentArgs,{stdio:['ignore','pipe','ignore']});
+         '-e','sync_password',credentials.password];
+      const instrument=(extra=[])=>new Promise((resolve,reject)=>{
+        const args=[...instrumentArgs,...extra,'ph.printshop.pos.preview.test/ph.printshop.pos.NativeQuoteSmoke'];
+        const client=spawn('adb',args,{stdio:['ignore','pipe','ignore']});
         let evidence='';
         const kill=setTimeout(()=>client.kill(),120000);
         client.stdout.setEncoding('utf8').on('data',chunk=>{evidence+=chunk;if(evidence.length>100000)client.kill();});
         client.once('error',()=>{clearTimeout(kill);reject(new Error('Installed Android invocation failed'));});
         client.once('exit',(code,signal)=>{clearTimeout(kill);if(code===0)resolve(evidence);else reject(new Error('Installed Android failed: '+(signal||code)));});
       });
+      const output=await instrument();
       // Do not print instrumentation invocation arguments or unrestricted log output.
       assert.ok(output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_PASS')&&!output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL')&&output.includes('NATIVE_INSTALLED_CUSTOMER_DIRECTORY_PASS')&&output.includes('NATIVE_INSTALLED_CUSTOMER_CREATION_PASS')&&output.includes('NATIVE_INSTALLED_OPERATOR_SYNC_UI_PASS')&&/INSTRUMENTATION_CODE: -1(?:\r?\n|$)/.test(output),'Installed Android HTTPS marker missing');
       const actual=await request('/api/inventory',{headers:{Authorization:'Bearer '+session.payload.token}});
@@ -205,6 +207,37 @@ try {
       assert.equal(recoveredState.shifts.find(s=>s.id===shift.id).expectedCash,116);
       assert.equal(recoveredState.inventory.find(i=>i.id===paper.id).quantityOnHand,8);
       assert.equal((await request(endpoint,{headers:recoveredAuth})).payload.outstandingCentavos,400);
+      async function collectionPhase(phase){
+        const output=await instrument(['-e','collection_restart_phase',phase]);
+        const matches=[...output.matchAll(/NATIVE_COLLECTION_RESTART_PHASE: (prepare|recover) pid=([1-9][0-9]*) digest=([0-9a-f]{64})(?:\r?\n|$)/g)];
+        assert.ok(!output.includes('NATIVE_INSTALLED_DESKTOP_HTTPS_FAIL')&&/INSTRUMENTATION_CODE: -1(?:\r?\n|$)/.test(output),
+          'Installed collection restart phase did not finish successfully: '+phase);
+        assert.ok(matches.length===1&&matches[0][1]===phase,'Installed collection restart phase evidence missing: '+phase);
+        return {pid:matches[0][2],digest:matches[0][3]};
+      }
+      const displaced=await collectionPhase('prepare');
+      assert.equal((await request(endpoint,{headers:recoveredAuth})).payload.outstandingCentavos,325);
+      execFileSync('adb',['shell','am','force-stop','ph.printshop.pos.preview'],{timeout:10000,stdio:'ignore'});
+      await restartServer();
+      const secondLogin=await request('/api/auth/login',{body:credentials,headers:{Origin:origin}});
+      assert.equal(secondLogin.status,200);
+      const secondAuth={Authorization:'Bearer '+secondLogin.payload.token};
+      const desktopCollection=await request(collectionPath,{headers:secondAuth,body:{amount:0.5,clientMutationId:randomUUID()}});
+      assert.equal(desktopCollection.status,200);
+      assert.equal(desktopCollection.payload.duplicate,false);
+      assert.equal(desktopCollection.payload.outstandingBalance,2.75);
+      const restored=await collectionPhase('recover');
+      assert.notEqual(displaced.pid,restored.pid,'Android process did not restart');
+      assert.equal(displaced.digest,restored.digest,'Android restarted with different request bytes');
+      const finalLedger=(await request('/api/bootstrap',{headers:secondAuth})).payload;
+      assert.equal(finalLedger.transactions.length,1);
+      assert.equal(finalLedger.transactions[0].amountPaid,17.25);
+      assert.equal(finalLedger.transactions[0].balanceDue,2.75);
+      assert.equal(finalLedger.shifts.find(s=>s.id===shift.id).expectedCash,117.25);
+      assert.equal(finalLedger.inventory.find(i=>i.id===paper.id).quantityOnHand,8);
+      assert.equal(finalLedger.stockMovements.filter(m=>m.inventoryItemId===paper.id&&m.movementType==='sale_deduction').length,1);
+      assert.equal((await request(endpoint,{headers:secondAuth})).payload.outstandingCentavos,275);
+      console.log('NATIVE_BIDIRECTIONAL_COLLECTION_RESTART_PASS: Android process and desktop server restarted; exact retry and desktop balance refresh reconciled');
       console.log('NATIVE_ANDROID_COLLECTION_PASS: installed cash collection replayed after reopening, with one desktop ledger effect');
       console.log('HTTPS_COLLECTION_RESTART_PASS: original request applied once and duplicate retry survived server restart');
       console.log('NATIVE_PAIRED_SALE_PASS: Android repeated the exact sale after reopening, with one stock deduction despite replay');
