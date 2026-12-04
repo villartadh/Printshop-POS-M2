@@ -24,6 +24,8 @@ final class SyncLoginExchange {
                 ",\"deviceName\":"+SyncRequestEncoder.quote(deviceName)+"}").getBytes(StandardCharsets.UTF_8);
             reply=SyncHttpsTransport.login(origin,raw);
             return SyncLoginDecoder.decode(reply,origin,deviceId,deviceName,clock.get());
+        }catch(SyncHttpsTransport.LoginFailure e){
+            throw e;
         }catch(IOException|RuntimeException e){
             throw new IOException("Synchronization login failed");
         }finally{

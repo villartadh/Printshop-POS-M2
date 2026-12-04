@@ -60,6 +60,24 @@ final class SyncPairingControllerTest {
         reject(()->fail.finish(one,"synthetic-password"));check(calls.get()==before);
         p.finish(one,"synthetic-password");check(p.connected());
         reject(()->p.finish(one,"synthetic-password"));check(calls.get()==before+1);
+        for(var platformError:java.util.List.of(new javax.net.ssl.SSLHandshakeException("private host"),
+            new java.net.UnknownHostException("private host"),new java.net.SocketTimeoutException("private host"),
+            new java.net.ConnectException("private host"))){
+            var categorized=SyncHttpsTransport.knownLoginFailure(platformError);
+            if(categorized==null||categorized.getCause()!=null||categorized.getMessage().contains("private host")||
+                categorized.problem.operatorMessage.contains("private host")||
+                categorized.problem!=(platformError instanceof javax.net.ssl.SSLException
+                ?SyncHttpsTransport.LoginProblem.TRUST:SyncHttpsTransport.LoginProblem.REACHABILITY))
+                throw new AssertionError("Typed login diagnostic leaked information or had the wrong category");
+            var typed=new SyncPairingController(active,now::get,(o,u,w,d,n,c)->{throw categorized;});
+            try{connect(typed);throw new AssertionError("Expected typed failure");}
+            catch(SyncHttpsTransport.LoginFailure seen){if(seen!=categorized)throw new AssertionError("Category was lost");}
+            var outOfDate=new SyncPairingController(active,now::get,(o,u,w,d,n,c)->{active.replace(null);throw categorized;});
+            try{connect(outOfDate);throw new AssertionError("Expected cancellation");}
+            catch(IOException ex){if(ex instanceof SyncHttpsTransport.LoginFailure)throw new AssertionError("Stale attempt returned diagnostics");}
+        }
+        if(SyncHttpsTransport.knownLoginFailure(new IOException("private host"))!=null)
+            throw new AssertionError("Unknown I/O error should remain generic");
         System.out.println("SyncPairingController: "+checks+" checks PASS");
     }
 }

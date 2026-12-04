@@ -201,16 +201,19 @@ public final class SyncPairingActivity extends Activity {
         status.setText("Connecting securely…");
         worker.execute(()->{
             boolean success=false;
+            String problem="Connection failed or canceled.";
             try{pairing.finish(attempt,secret);success=pairing.connected();}
+            catch(SyncHttpsTransport.LoginFailure known){problem=known.problem.operatorMessage;}
             catch(java.io.IOException|RuntimeException ignored){/* Never expose server or credential details. */}
             final boolean connected=success;
+            final String failureMessage=problem;
             runOnUiThread(()->{
                 if(!foreground||epoch!=uiEpoch||isFinishing()||isDestroyed())return;
                 boolean valid=connected&&pairing.connected();
                 fieldsEnabled(!valid);
                 desktopSale.bind(valid?active.get():null);
                 desktopCollection.bind(valid?active.get():null);
-                status.setText(valid?"Connected — inventory not loaded":"Connection failed or canceled.");
+                status.setText(valid?"Connected — inventory not loaded":failureMessage);
                 loadInventory.setVisibility(valid?View.VISIBLE:View.GONE);
                 loadCustomers.setVisibility(valid?View.VISIBLE:View.GONE);
                 createCustomer.setVisibility(valid&&active.get()!=null&&active.get().canCreateCustomer()?View.VISIBLE:View.GONE);

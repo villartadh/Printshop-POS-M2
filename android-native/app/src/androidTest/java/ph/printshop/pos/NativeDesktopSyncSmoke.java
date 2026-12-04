@@ -291,6 +291,13 @@ final class NativeDesktopSyncSmoke {
         var firstRequest=new java.util.concurrent.atomic.AtomicReference<byte[]>();
         android.app.Activity beforeRestart=test.startActivitySync(intent);
         try{
+            field(test,beforeRestart,R.id.sync_origin,args.getString("sync_origin"));
+            field(test,beforeRestart,R.id.sync_username,args.getString("sync_user"));
+            field(test,beforeRestart,R.id.sync_password,args.getString("sync_password")+"-incorrect");
+            click(test,beforeRestart,R.id.sync_review);
+            click(test,beforeRestart,R.id.sync_confirm);
+            awaitStatus(test,beforeRestart,"Desktop sign-in was rejected. Check the username, password and pairing permissions.");
+            main(test,()->require(((android.widget.EditText)beforeRestart.findViewById(R.id.sync_password)).length()==0,"failed login retained password"));
             pair(test,beforeRestart,args);
             submitWithoutConfirmation(test,beforeRestart,args,firstRequest);
         }finally{main(test,beforeRestart::finish);}

@@ -63,6 +63,11 @@ final class SyncPairingController {
             if(result==null||now==null||!now.isBefore(result.expires)||
                 !attempt.origin.identity().equals(result.origin.identity())||
                 !active.installIfCurrent(attempt.epoch,result))throw new IOException("Pairing unavailable");
+        }catch(SyncHttpsTransport.LoginFailure ex){
+            synchronized(active){
+                if(active.epoch()==attempt.epoch&&active.get()==null)throw ex;
+            }
+            throw new IOException("Synchronization pairing failed or canceled");
         }catch(IOException|RuntimeException ex){
             throw new IOException("Synchronization pairing failed or canceled");
         }
