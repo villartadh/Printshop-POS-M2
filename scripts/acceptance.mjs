@@ -752,7 +752,7 @@ async function main(){
     const ink = await write('/inventory',{name:'Synthetic document ink',unit:'ml',quantityOnHand:6});
     const rows = PAPER_SIZES.map((size,i)=>({size,inventoryItemId:papers[i].id,
       rates:{bw:1+i,color:[7.25,9.5,8.75,12][i]}}));
-    const body={name:'Synthetic matrix print',categoryId:category.id,pricingMethod:'per_page',unitLabel:'page',
+    const body={sku:'PAIR-MATRIX',name:'Synthetic matrix print',categoryId:category.id,pricingMethod:'per_page',unitLabel:'page',
       requiresConfiguration:true,allowPagesAndCopies:true,allowCustomDimensions:false,basePrice:0,
       consumables:[{inventoryItemId:ink.id,quantityPerUnit:0.25}],attributeGroups:makeDocumentGroups(rows)};
     const document = await write('/services',body);
@@ -802,7 +802,24 @@ async function main(){
     try{
       assert.equal(ledger.prepare('SELECT COUNT(*) AS n FROM transactions WHERE client_mutation_id=?').get(sale.clientMutationId).n,1);
     }finally{ledger.close();}
-    await write('/shifts/'+docShift.id+'/close',{actualCash:20},200);
+    const reviewInput={sku:document.sku,quantity:2,cashCentavos:10000,supportsDocumentSelection:true};
+    const options=await write('/sync/sale-review',reviewInput,200);
+    assert.equal(options.sale,undefined);
+    assert.deepEqual(options.documentOptions.filter(o=>o.paperSize==='A4').map(o=>o.colorMode),['bw']);
+    await write('/sync/sale-review',{...reviewInput,documentSelection:{paperSize:'A4',colorMode:'color'}},409);
+    for(const row of updatedRows) for(const [colorMode,rate] of Object.entries(row.rates)){
+      const quote=await write('/sync/sale-review',{...reviewInput,documentSelection:{paperSize:row.size,colorMode}},200);
+      assert.equal(quote.sale.items[0].unitPrice,rate);
+      assert.equal(quote.sale.totalAmount,2*rate);
+    }
+    assert.deepEqual(await getStock(),after);
+    const {sale:paired}=await write('/sync/sale-review',{...reviewInput,documentSelection:{paperSize:'A4',colorMode:'bw'}},200);
+    const batch={mutations:[{type:'CREATE_TRANSACTION',ownerId:paired.cashierId,clientMutationId:paired.clientMutationId,payload:paired}]};
+    for(const status of ['applied','duplicate']){
+      assert.equal((await write('/sync/batch',batch,200)).results[0].status,status);
+      assert.deepEqual(await getStock(),[6,3,7,7,4.75,0]);
+    }
+    await write('/shifts/'+docShift.id+'/close',{actualCash:24},200);
   });
   await check('logout revokes session',async()=>{verifyResponse(await request('/api/auth/logout',{method:'POST',auth:true}),200);verifyResponse(await request('/api/bootstrap',{auth:true}),401);});
   await stop();report.status='PASS';

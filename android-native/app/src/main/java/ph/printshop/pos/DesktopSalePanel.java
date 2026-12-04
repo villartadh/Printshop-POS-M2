@@ -22,6 +22,7 @@ final class DesktopSalePanel {
     private final LinearLayout panel;
     private final EditText sku,cash,quantity,customer;
     private final TextView summary;
+    private final LinearLayout documentChoices;
     private final Button review,send,resolve,confirmNoFunds;
     private final LinearLayout cancellationForm;
     private final EditText cancellationReason;
@@ -33,12 +34,15 @@ final class DesktopSalePanel {
         this.activity=activity;this.active=active;this.worker=worker;
         pending=activity.getSharedPreferences("desktop_sale_pending_v1",Context.MODE_PRIVATE);
         panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);root.addView(panel);
-        sku=input("Desktop fixed-price service SKU",R.id.desktop_sku);
-        quantity=input("Quantity",R.id.desktop_quantity);quantity.setInputType(InputType.TYPE_CLASS_NUMBER);
+        sku=input("Desktop service SKU",R.id.desktop_sku);
+        quantity=input("Quantity (single-sided pages for Document Printing)",R.id.desktop_quantity);quantity.setInputType(InputType.TYPE_CLASS_NUMBER);
         customer=input("Desktop customer ID (optional for fully paid sales)",R.id.desktop_customer);
         cash=input("Cash received (PHP)",R.id.desktop_cash);
         cash.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
         review=button("Review desktop sale",R.id.desktop_sale_review);
+        documentChoices=new LinearLayout(activity);
+        documentChoices.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(documentChoices);
         summary=new TextView(activity);summary.setId(R.id.desktop_sale_summary);summary.setSaveEnabled(false);panel.addView(summary);
         send=button("Confirm and send to desktop",R.id.desktop_sale_send);
         resolve=button("Reconcile saved sale",R.id.desktop_sale_resolve);
@@ -71,6 +75,7 @@ final class DesktopSalePanel {
         }
     }
     private void edit(boolean enabled){
+        documentChoices.removeAllViews();
         sku.setEnabled(enabled);quantity.setEnabled(enabled);customer.setEnabled(enabled);cash.setEnabled(enabled);review.setEnabled(enabled);
         send.setVisibility(enabled?View.GONE:View.VISIBLE);send.setEnabled(!enabled);
         resolve.setVisibility(View.GONE);resolve.setEnabled(false);hideCancellation();
@@ -79,7 +84,12 @@ final class DesktopSalePanel {
         JSONObject response=new JSONObject(raw),s=response.getJSONObject("sale");
         reviewed=raw;edit(false);
         String currency="PHP ";
-        summary.setText(s.getJSONArray("items").getJSONObject(0).getString("serviceName")+" × "+s.getJSONArray("items").getJSONObject(0).getJSONObject("config").getInt("quantity")+" · "+s.getString("customerName")+"\nTotal "+currency+s.getString("totalAmount")+
+        JSONObject item=s.getJSONArray("items").getJSONObject(0), config=item.getJSONObject("config");
+        JSONObject attributes=config.optJSONObject("selectedAttributes");
+        String detail=attributes!=null&&attributes.has("paperSize")
+            ? " · "+item.getString("displaySummary")
+            : " × "+config.getInt("quantity");
+        summary.setText(item.getString("serviceName")+detail+" · "+s.getString("customerName")+"\nTotal "+currency+s.getString("totalAmount")+
             " · Paid "+currency+s.getString("amountPaid")+" · Change "+currency+s.getString("changeAmount")+" · Balance "+currency+s.getString("balanceDue"));
         send.setText(retry?"Retry saved desktop sale":"Confirm and send to desktop");
         if(retry) showRecovery();
@@ -91,7 +101,8 @@ final class DesktopSalePanel {
     private boolean current(SyncSessionExchange.Session s,long epoch,long ticket){
         return generation==ticket&&s!=null&&active.match(s,epoch)!=null&&Instant.now().isBefore(s.expires);
     }
-    private void review(){
+    private void review(){ review(null,null); }
+    private void review(String paperSize,String colorMode){
         if(reviewed!=null){reviewed=null;edit(true);review.setText("Review desktop sale");summary.setText("");return;}
         final String number=sku.getText().toString().trim();
         final long tender;final int count;final String customerId=customer.getText().toString().trim();
@@ -102,18 +113,51 @@ final class DesktopSalePanel {
         worker.execute(()->{
             try{
                 JSONObject input=new JSONObject().put("sku",number).put("quantity",count).put("customerId",customerId.isEmpty()?JSONObject.NULL:customerId).put("cashCentavos",tender);
+                input.put("supportsDocumentSelection",true);
+                if(paperSize!=null)input.put("documentSelection",new JSONObject().put("paperSize",paperSize).put("colorMode",colorMode));
                 byte[] data=SyncSessionExchange.cashierExchange(active,s,epoch,input.toString().getBytes(StandardCharsets.UTF_8),SyncHttpsTransport::saleReview);
                 String raw=new String(data,StandardCharsets.UTF_8);
-                JSONObject response=new JSONObject(raw),sale=response.getJSONObject("sale");
+                JSONObject response=new JSONObject(raw);
+                if(!number.equals(response.getString("sku")))throw new JSONException("Unexpected service");
+                if(paperSize==null&&response.has("documentOptions")){
+                    JSONArray options=response.getJSONArray("documentOptions");
+                    if(options.length()<1||options.length()>8)throw new JSONException("Invalid document options");
+                    String[][] choices=new String[options.length()][3];
+                    for(int i=0;i<options.length();i++){
+                        JSONObject option=options.getJSONObject(i);
+                        choices[i][0]=option.getString("paperSize");
+                        choices[i][1]=option.getString("colorMode");
+                        choices[i][2]=choices[i][0]+" · "+option.getString("label")+" · PHP "+option.getString("rate")+"/page";
+                    }
+                    activity.runOnUiThread(()->{
+                        if(!current(s,epoch,ticket))return;
+                        summary.setText("Choose a paper size and print mode.");
+                        for(String[] choice:choices){
+                            Button button=new Button(activity);button.setText(choice[2]);documentChoices.addView(button);
+                            button.setTag("document:"+choice[0]+":"+choice[1]);
+                            button.setOnClickListener(v->review(choice[0],choice[1]));
+                        }
+                        Button back=new Button(activity);back.setText("Edit sale");documentChoices.addView(back);
+                        back.setOnClickListener(v->{edit(true);summary.setText("");});
+                    });
+                    return;
+                }
+                JSONObject sale=response.getJSONObject("sale");
                 JSONArray items=sale.getJSONArray("items");
                 JSONObject line=items.getJSONObject(0);
                 long received=QuoteMath.parseCentavos(sale.getString("amountPaid"))+QuoteMath.parseCentavos(sale.getString("changeAmount"));
-                if(items.length()!=1||!number.equals(line.getString("sku"))||line.getJSONObject("config").getInt("quantity")!=count||
+                JSONObject config=line.getJSONObject("config");
+                JSONObject attrs=config.getJSONObject("selectedAttributes");
+                boolean matchesSelection=paperSize==null
+                    ? attrs.length()==0 && config.getInt("quantity")==count && config.getInt("pages")==1
+                    : paperSize.equals(attrs.getString("paperSize")) && colorMode.equals(attrs.getString("colorMode"))
+                        && config.getInt("pages")==count && config.getInt("quantity")==1;
+                if(items.length()!=1||!number.equals(line.getString("sku"))||!matchesSelection||config.getInt("copies")!=1||
                     received!=tender||!(customerId.isEmpty()?sale.isNull("customerId"):customerId.equals(sale.getString("customerId")))||
                     !number.equals(response.getString("sku"))||!s.owner.equals(sale.getString("cashierId"))||
                     !sale.getString("id").equals(sale.getString("clientMutationId"))||!"sale".equals(sale.getString("type")))throw new JSONException("Unexpected sale");
                 activity.runOnUiThread(()->{if(current(s,epoch,ticket))try{display(raw,false);}catch(JSONException ex){bind(s);}});
-            }catch(Exception ex){activity.runOnUiThread(()->{if(current(s,epoch,ticket)){edit(true);summary.setText("Review unavailable. Check the fixed-price SKU, customer, cash and open desktop shift.");}});}
+            }catch(Exception ex){activity.runOnUiThread(()->{if(current(s,epoch,ticket)){edit(true);summary.setText("Review unavailable. Check the SKU, print options, customer, cash and open desktop shift.");}});}
         });
     }
     private void submit(){

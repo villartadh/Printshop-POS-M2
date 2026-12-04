@@ -299,6 +299,18 @@ final class NativeDesktopSyncSmoke {
             awaitStatus(test,beforeRestart,"Desktop sign-in was rejected. Check the username, password and pairing permissions.");
             main(test,()->require(((android.widget.EditText)beforeRestart.findViewById(R.id.sync_password)).length()==0,"failed login retained password"));
             pair(test,beforeRestart,args);
+            field(test,beforeRestart,R.id.desktop_sku,"PAIR-DOC");
+            field(test,beforeRestart,R.id.desktop_quantity,"2");
+            field(test,beforeRestart,R.id.desktop_cash,"20");
+            click(test,beforeRestart,R.id.desktop_sale_review);
+            awaitSaleText(test,beforeRestart,"Choose a paper size");
+            main(test,()->{
+                android.view.View color=beforeRestart.getWindow().getDecorView().findViewWithTag("document:A4:color");
+                require(color!=null&&color.performClick(),"A4 color choice unavailable");
+            });
+            awaitSaleText(test,beforeRestart,"Total PHP 14.5");
+            awaitSaleText(test,beforeRestart,"A4 · Colored");
+            click(test,beforeRestart,R.id.desktop_sale_review);
             submitWithoutConfirmation(test,beforeRestart,args,firstRequest);
         }finally{main(test,beforeRestart::finish);}
         test.waitForIdleSync();

@@ -43,7 +43,7 @@ import type {
   Transaction,
 } from '../shared/types.ts';
 import { calculateServicePrice,calculateCartItemTotals,calculateOrderTotals } from '../shared/pricingEngine.ts';
-import { documentRows, hasDocumentPricing, isPaperMaterial, resolveDocumentPrint, validateDocumentPricing } from '../shared/documentPrinting.ts';
+import { PRINT_MODES, documentRows, hasDocumentPricing, isPaperMaterial, resolveDocumentPrint, validateDocumentPricing } from '../shared/documentPrinting.ts';
 import { verifyCatalogPricing } from '../shared/authoritativePricing.ts';
 import { validateTransaction } from '../shared/transactionValidation.ts';
 import { DEFAULT_SETTINGS } from '../shared/defaults.ts';
@@ -2287,10 +2287,10 @@ apiRouter.post('/sync/customers',requireAuth,requireRole(['admin','manager','cas
 
 // ---------- SYNC BATCH (OFFLINE QUEUE) ----------
 
-// Price one fixed-price desktop service for explicit review. Only the later batch writes a sale.
+// Price a supported desktop service for explicit cashier review. Only the later batch writes a sale.
 apiRouter.post('/sync/sale-review', requireAuth, requireRole(['admin','manager','cashier']), (req:AuthenticatedRequest,res)=>{
   res.setHeader('Cache-Control','no-store');
-  const {sku,quantity,customerId,cashCentavos} = req.body ?? {};
+  const {sku,quantity,customerId,cashCentavos,documentSelection} = req.body ?? {};
   if(typeof sku !== 'string' || !sku.trim() || sku.length>200 || !Number.isSafeInteger(quantity) || quantity<1 || quantity>100000 ||
      (customerId!=null && (typeof customerId!=='string' || !customerId || customerId.length>200)) ||
      !Number.isSafeInteger(cashCentavos) || cashCentavos<0 || cashCentavos>100000000000)
@@ -2299,7 +2299,23 @@ apiRouter.post('/sync/sale-review', requireAuth, requireRole(['admin','manager',
   const rows=db.prepare("SELECT * FROM services WHERE sku=? AND is_archived=0 AND is_demo=0 LIMIT 2").all(sku.trim()) as Record<string,unknown>[];
   if(rows.length!==1)return res.status(409).json({error:'A unique active desktop SKU is required.'});
   const service=mapServiceRow(rows[0]);
-  if(service.pricingMethod!=='fixed'||service.requiresConfiguration||service.attributeGroups.length)
+  const document = hasDocumentPricing(service);
+  if (document && req.body.supportsDocumentSelection === true && documentSelection == null) {
+    const options = documentRows(service).flatMap(row => {
+      const material = lookupDocumentMaterial(row.inventoryItemId);
+      if (!material || !isPaperMaterial(material, row.size)) return [];
+      return PRINT_MODES.flatMap(mode => {
+        const rate = row.rates[mode.id];
+        return typeof rate === 'number' && Number.isFinite(rate) && rate > 0
+          ? [{paperSize:row.size, colorMode:mode.id, label:mode.label, rate}] : [];
+      });
+    });
+    if (!options.length) return res.status(409).json({error:'No configured paper and print mode are available.'});
+    return res.json({sku:service.sku, documentOptions:options});
+  }
+  if (document && (!documentSelection || typeof documentSelection.paperSize !== 'string' || typeof documentSelection.colorMode !== 'string'))
+    return res.status(409).json({error:'Choose a configured paper size and print mode.'});
+  if (!document && (documentSelection != null || service.pricingMethod!=='fixed' || service.requiresConfiguration || service.attributeGroups.length))
     return res.status(409).json({error:'This service requires desktop configuration.'});
   const shift=db.prepare("SELECT id FROM cashier_shifts WHERE cashier_id=? AND status='open'").get(actor.id) as {id:string}|undefined;
   if(!shift)return res.status(409).json({error:'Open a shift on the desktop before selling.'});
@@ -2308,12 +2324,23 @@ apiRouter.post('/sync/sale-review', requireAuth, requireRole(['admin','manager',
   const row=db.prepare("SELECT value_json FROM app_settings WHERE key='app_settings'").get() as {value_json:string}|undefined;
   const settings=row?parseJsonSafe(row.value_json,DEFAULT_SETTINGS):DEFAULT_SETTINGS;
   const tax=settings.taxAndCurrency;
-  const config={quantity,pages:1,copies:1,width:1,height:1,dimensionUnit:'in' as const,designFee:service.defaultDesignFee,laborFee:0,isRush:false,selectedAttributes:{},notes:''};
+  const selectedAttributes: Record<string,string> = {};
+  if (document) {
+    selectedAttributes.paperSize = documentSelection.paperSize;
+    selectedAttributes.colorMode = documentSelection.colorMode;
+  }
+  const config={quantity:document?1:quantity,pages:document?quantity:1,copies:1,width:1,height:1,dimensionUnit:'in' as const,designFee:service.defaultDesignFee,laborFee:0,isRush:false,selectedAttributes,notes:''};
+  if (document) {
+    const print = resolveDocumentPrint(service,config);
+    const material = print && lookupDocumentMaterial(print.row.inventoryItemId);
+    if (!print || !material || !isPaperMaterial(material,print.row.size))
+      return res.status(409).json({error:'This paper and print mode are unavailable.'});
+  }
   const price=calculateServicePrice(service,config,tax);
   const item:CartItem={id:crypto.randomUUID(),serviceId:service.id,sku:service.sku,serviceName:service.name,pricingMethod:service.pricingMethod,
     unitLabel:service.unitLabel,config,unitPrice:price.unitPrice,effectiveQuantity:price.effectiveQuantity,displaySummary:price.displaySummary,
     discountType:'none',discountValue:0,lineSubtotal:price.lineSubtotal,lineDiscount:0,lineTotal:0,costTotal:price.estimatedCost,
-    requiresProductionJob:service.requiresProductionJob,consumables:service.consumables};
+    requiresProductionJob:service.requiresProductionJob,consumables:price.consumables};
   Object.assign(item,calculateCartItemTotals(item,tax));
   const totals=calculateOrderTotals([item],'none',0,tax);
   const total=cents(totals.totalAmount), paid=Math.min(cashCentavos,total);

@@ -1,3 +1,4 @@
+import { makeDocumentGroups } from '../src/shared/documentPrinting.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import https from 'node:https';
@@ -95,10 +96,13 @@ try {
     assert.equal(reply.status,status,url);return reply.payload;
   };
   const shift=await salePost('shifts/start',{openingCash:100});
-  const paper=await salePost('inventory',{name:'Synthetic checkout paper',unit:'sheet',quantityOnHand:10,unitCost:1});
+  const paper=await salePost('inventory',{name:'Synthetic A4 Bondpaper',itemType:'consumable',unit:'sheet',quantityOnHand:10,unitCost:1});
   const category=await salePost('categories',{name:'Synthetic checkout services'});
   await salePost('services',{categoryId:category.id,sku:'PAIR-PRINT',name:'Paired print',basePrice:10,pricingMethod:'fixed',
     consumables:[{inventoryItemId:paper.id,quantityPerUnit:1}]});
+  await salePost('services',{categoryId:category.id,sku:'PAIR-DOC',name:'Paired document',basePrice:0,
+    pricingMethod:'per_page',unitLabel:'page',requiresConfiguration:true,allowPagesAndCopies:true,allowCustomDimensions:false,
+    consumables:[],attributeGroups:makeDocumentGroups([{size:'A4',inventoryItemId:paper.id,rates:{bw:4,color:7.25}}])});
   const reviewInput={sku:'PAIR-PRINT',quantity:2,cashCentavos:750,customerId:customerFixtures[0].id};
   assert.equal((await request('/api/sync/sale-review',{body:reviewInput})).status,401);
   await salePost('sync/sale-review',{...reviewInput,customerId:null},400);
