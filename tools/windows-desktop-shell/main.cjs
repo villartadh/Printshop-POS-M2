@@ -4,7 +4,7 @@ const {fork} = require('node:child_process');
 const {join} = require('node:path');
 const {writeFileSync,existsSync} = require('node:fs');
 const smoke = process.argv.includes('--pos-m2-smoke');
-const {sidecarEnvironment, origin, webPreferences, protectWindow, configureDesktopChrome} = require('./policy.cjs');
+const {sidecarEnvironment, pairingStartupProblem, origin, webPreferences, protectWindow, configureDesktopChrome} = require('./policy.cjs');
 let child, mainWindow, closing = false, forceQuit = false;
 if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
@@ -38,6 +38,12 @@ else {
       app.exit(1);
       return;
     }
+    const pairingProblem = pairingStartupProblem(env);
+    if (pairingProblem) {
+      dialog.showErrorBox('Printshop POS Android pairing', pairingProblem + ' To use POS without pairing, start the EXE without pairing enabled.');
+      app.exit(1);
+      return;
+    }
     child = fork(join(source, 'scripts', 'windows', 'desktop-sidecar.mjs'), [home], {
       execPath: join(source, 'runtime', 'node.exe'), cwd: source, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env,
     });
@@ -46,7 +52,9 @@ else {
     function fail() {
       if (failed || closing) return;
       failed = true;
-      if (!smoke) dialog.showErrorBox('Printshop POS', 'Could not start the desktop preview. Close any other POS instance and try again.');
+      if (!smoke) dialog.showErrorBox('Printshop POS', env.POS_HTTPS_ORIGIN
+        ? 'Could not start the paired preview. Close other POS instances and check that the selected Windows network address is assigned and the HTTPS port is available.'
+        : 'Could not start the desktop preview. Close any other POS instance and try again.');
       app.quit();
     }
     const startTimeout = setTimeout(fail, 25000);

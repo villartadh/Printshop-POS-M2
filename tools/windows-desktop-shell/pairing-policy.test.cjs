@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {sidecarEnvironment, origin, isPosUrl, configureDesktopChrome} = require('./policy.cjs');
+const {sidecarEnvironment, pairingStartupProblem, origin, isPosUrl, configureDesktopChrome} = require('./policy.cjs');
 const tls = {POS_HTTPS_ORIGIN:'https://pos.example.test:3443', POS_HTTPS_BIND:'192.0.2.10',
   POS_HTTPS_CERT:'C:\\POS TLS\\cert.pem', POS_HTTPS_KEY:'C:\\POS TLS\\key.pem'};
 const opt = {POS_DESKTOP_PAIRING:'1', Path:'trusted', NODE_OPTIONS:'not passed', POS_DATA_DIR:'not passed', ...tls};
@@ -53,4 +53,37 @@ test('normal window hides the menu and plain F11 toggles fullscreen exactly once
   assert.equal(intercepted,4);
   assert.deepEqual(fullscreen,[true,false]);
   assert.deepEqual(menu,[false,false]);
+});
+
+test('pairing certificate preflight is opt-in and gives specific, redacted next steps', () => {
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  const check = (options = {}, env = tls) => {
+    const inspect = {
+      now: () => now,
+      read(path) {
+        if (options.unreadable && path === tls.POS_HTTPS_KEY) throw Error('Do not include ' + path);
+        return path;
+      },
+      Certificate: class {
+        validFrom = '2026-12-02T00:00:00Z';
+        validTo = options.expired ? '2026-12-02T12:00:00Z' : '2026-12-04T00:00:00Z';
+        constructor() { if (options.invalidCert) throw Error('Do not include raw PEM'); }
+        checkHost(name, policy) { assert.equal(policy.subject, 'never'); return name === 'pos.example.test'; }
+        checkIP(ip) { return ip === '192.0.2.10'; }
+        checkPrivateKey(key) { return key === tls.POS_HTTPS_KEY && !options.wrongKey; }
+      },
+      key(value) { if (options.invalidKey) throw Error('Do not include raw key'); return value; },
+    };
+    return pairingStartupProblem(env, inspect);
+  };
+  assert.equal(pairingStartupProblem({}, { read() { throw Error('unexpected read'); } }), null);
+  assert.equal(check(), null);
+  assert.equal(check({}, {...tls, POS_HTTPS_ORIGIN:'https://192.0.2.10:3443'}), null);
+  assert.match(check({}, {...tls, POS_HTTPS_CERT:'relative.pem'}), /full path/);
+  assert.match(check({unreadable:true}), /^Could not read POS_HTTPS_KEY\./);
+  assert.match(check({invalidCert:true}), /readable PEM certificate/);
+  assert.match(check({expired:true}), /expired or not yet valid/);
+  assert.match(check({}, {...tls, POS_HTTPS_ORIGIN:'https://other.example.test:3443'}), /same host/);
+  assert.match(check({wrongKey:true}), /do not match/);
+  assert.match(check({invalidKey:true}), /unencrypted PEM key/);
 });

@@ -1,6 +1,9 @@
 'use strict';
 
 const {isIP} = require('node:net');
+const {openSync, fstatSync, readSync, closeSync} = require('node:fs');
+const {win32} = require('node:path');
+const {X509Certificate, createPrivateKey} = require('node:crypto');
 const tlsKeys = ['POS_HTTPS_ORIGIN', 'POS_HTTPS_BIND', 'POS_HTTPS_CERT', 'POS_HTTPS_KEY'];
 function sidecarEnvironment(parent, {smoke = false} = {}) {
   const result = Object.fromEntries(Object.entries(parent)
@@ -16,6 +19,50 @@ function sidecarEnvironment(parent, {smoke = false} = {}) {
       url.port === '0' || url.port === '3000') throw Error('Invalid desktop pairing configuration');
   for (const name of tlsKeys) result[name] = parent[name];
   return result;
+}
+
+function readPairingPem(path) {
+  const file = openSync(path, 'r');
+  try {
+    const info = fstatSync(file);
+    if (!info.isFile() || info.size < 1 || info.size > 256 * 1024) throw Error('Invalid PEM file size');
+    const data = Buffer.alloc(info.size);
+    if (readSync(file, data, 0, data.length, 0) !== data.length) throw Error('Incomplete PEM read');
+    return data;
+  } finally { closeSync(file); }
+}
+
+// Only show known, actionable messages. Never display file contents or paths.
+function pairingStartupProblem(env, inspect = {read: readPairingPem, Certificate: X509Certificate, key: createPrivateKey, now: Date.now}) {
+  if (!env.POS_HTTPS_ORIGIN) return null;
+  const names = ['POS_HTTPS_CERT', 'POS_HTTPS_KEY'];
+  const pem = {};
+  for (const name of names) {
+    const value = env[name];
+    if (typeof value !== 'string' || !/^[a-z]:[\\/]/i.test(value) || !win32.isAbsolute(value) || value.includes(':', 2)) {
+      return `${name} must be a full path to a local PEM file on this PC.`;
+    }
+    try { pem[name] = inspect.read(value); }
+    catch { return `Could not read ${name}. Check that the file exists and is readable.`; }
+  }
+  let certificate;
+  try { certificate = new inspect.Certificate(pem.POS_HTTPS_CERT); }
+  catch { return 'The certificate file is not a readable PEM certificate.'; }
+  const now = inspect.now();
+  const start = Date.parse(certificate.validFrom);
+  const end = Date.parse(certificate.validTo);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || now < start || now > end) {
+    return 'The certificate is expired or not yet valid. Check its dates and the Windows clock.';
+  }
+  const host = new URL(env.POS_HTTPS_ORIGIN).hostname.replace(/^\[|\]$/g, '');
+  const matches = isIP(host) ? certificate.checkIP(host) : certificate.checkHost(host, {subject:'never'});
+  if (!matches) return 'The certificate must list the same host as the Android HTTPS address.';
+  try {
+    if (!certificate.checkPrivateKey(inspect.key(pem.POS_HTTPS_KEY))) {
+      return 'The certificate and private key do not match. Select a matching pair.';
+    }
+  } catch { return 'The private key is not a readable, unencrypted PEM key.'; }
+  return null;
 }
 
 const origin = 'http://127.0.0.1:3000';
@@ -51,4 +98,4 @@ function configureDesktopChrome(window) {
     if (input.type === 'keyDown' && !input.isAutoRepeat) window.setFullScreen(!window.isFullScreen());
   });
 }
-module.exports = {sidecarEnvironment, origin, isPosUrl, webPreferences, protectWindow, configureDesktopChrome};
+module.exports = {sidecarEnvironment, pairingStartupProblem, origin, isPosUrl, webPreferences, protectWindow, configureDesktopChrome};
