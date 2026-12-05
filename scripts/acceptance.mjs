@@ -276,11 +276,16 @@ async function main(){
   await check('authoritative catalog checkout, tender/change and duplicate', async () => {
     const sale = makeOrder('sale',50);
     originalPaidRequest=structuredClone(sale);
+    const beforeEstimate=await state();
     // The calculator's original preset rates are independent of the ordinary catalog.
     const printEstimate=calculateDynamicPrintQuote({width:3,height:2,dimensionUnit:'ft',
       paperTypeId:'tarpaulin_13oz',quantity:2},DEFAULT_SETTINGS.taxAndCurrency);
     assert.equal(printEstimate.finalTotal,300);
     assert.equal(sale.totalAmount,40);
+    const afterEstimate=await state();
+    for (const key of ['inventory','stockMovements','transactions','customers','shifts']) {
+      assert.deepEqual(afterEstimate[key],beforeEstimate[key],`An estimate must not change ${key}`);
+    }
     await write('/transactions',{...sale,items:[{...sale.items[0],unitPrice:1}]},409);
     paid = (await write('/transactions',sale)).transaction;
     assert.equal(paid.totalAmount,40);

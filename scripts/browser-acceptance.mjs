@@ -980,6 +980,7 @@ try {
     assert.ok(!prior.some(o=>o.id===current[1].id),'Deleted option identity was recycled');
   });
   await check('quick print calculator estimates with preset rates without creating a sale',async()=>{
+    await click('POS Terminal');
     const before=await api('/bootstrap');
     await page.getByRole('button',{name:'Quick print calculator',exact:true}).click();
     const modal=page.getByRole('dialog');
