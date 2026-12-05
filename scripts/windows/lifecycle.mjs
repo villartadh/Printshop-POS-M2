@@ -40,11 +40,19 @@ export function uninstallDistribution(source, home) {
   verifyRelease(target,installed);
   if (installed.version!==manifest.version) throw Error('Installed version mismatch.');
   const removed = path.join(home,'releases','.removed-'+randomUUID());
-  fs.renameSync(target,removed);
-  fs.rmSync(removed,{recursive:true});
+  // Windows can briefly retain executable or directory handles after exit.
+  // Keep the existing exclusive launcher guard held throughout this bounded retry.
+  for (let attempt=0;;attempt++) {
+    try { fs.renameSync(target,removed); break; }
+    catch (error) {
+      if (process.platform!=='win32' || !['EPERM','EBUSY','EACCES'].includes(error.code) || attempt>=9) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,250*(attempt+1));
+    }
+  }
+  fs.rmSync(removed,{recursive:true,maxRetries:8,retryDelay:250});
 }
 
-export async function run(home) {
+export async function run(home, {signal,onReady}={}) {
   const data = path.join(home,'data');
   fs.mkdirSync(data,{recursive:true});
   let finish;
@@ -65,14 +73,17 @@ export async function run(home) {
     const token=randomUUID();
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       /^(SYSTEMROOT|WINDIR|TEMP|TMP|LOCALAPPDATA|USERPROFILE|PATH|POS_HTTPS_ORIGIN|POS_HTTPS_BIND|POS_HTTPS_CERT|POS_HTTPS_KEY)$/i.test(key)));
-    const launchBrowser=process.env.POS_NO_BROWSER!=='1';
+    const launchBrowser=!onReady&&process.env.POS_NO_BROWSER!=='1';
     for (const key of Object.keys(process.env)) if (!(key in inherited)) delete process.env[key];
     Object.assign(process.env,{POS_DATA_DIR:data,HOST:'127.0.0.1',PORT:'3000',SEED_DEMO:'false',NODE_ENV:'production',
       LDC_INSTANCE:token,DOTENV_CONFIG_PATH:path.join(root,'.distribution-no-dotenv')});
+    signal?.addEventListener('abort',finish,{once:true});
+    if(signal?.aborted) finish();
     process.on('SIGINT',finish);
     process.on('SIGTERM',finish);
     const {startServer}=await import('../../server.ts');
     stopServer=await startServer();
+    if(!signal?.aborted) onReady?.('http://127.0.0.1:3000');
     if(launchBrowser) {
       try { await openDesktop(token); }
       catch { console.log('Open http://127.0.0.1:3000/ in Edge or Chrome.'); }
@@ -85,6 +96,7 @@ export async function run(home) {
       try { releaseLegacy?.(); }
       finally { await release(); }
     }
+    signal?.removeEventListener('abort',finish);
     process.off('SIGINT',finish);
     process.off('SIGTERM',finish);
   }

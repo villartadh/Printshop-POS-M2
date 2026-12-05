@@ -5,6 +5,7 @@ import {
   formatCurrency,
   getDefaultServiceSelection,
 } from '../../shared/pricingEngine.ts';
+import { documentRows, hasDocumentPricing, isPaperMaterial, PRINT_MODES, resolveDocumentPrint } from '../../shared/documentPrinting.ts';
 import type { PrintService, ServiceConfigSelection } from '../../shared/types.ts';
 import { Button, Input, QuantityStepper, Select } from '../../components/ui/Primitives.tsx';
 import { BottomSheet, Modal } from '../../components/ui/Overlays.tsx';
@@ -24,7 +25,7 @@ export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
   onConfirm,
   isMobileLayout,
 }) => {
-  const { settings } = useApp();
+  const { settings, inventory } = useApp();
   const [config, setConfig] = useState<ServiceConfigSelection | null>(null);
 
   useEffect(() => {
@@ -39,6 +40,12 @@ export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
   }, [service, config, settings.taxAndCurrency]);
 
   if (!open || !service || !config || !calc) return null;
+
+  const document = hasDocumentPricing(service);
+  const linkedPapers = document ? documentRows(service).filter(row =>
+    inventory.some(item => item.id === row.inventoryItemId && isPaperMaterial(item,row.size))) : [];
+  const activePaper = linkedPapers.find(row=>row.size===config.selectedAttributes.paperSize);
+  const validPrint = !document || Boolean(activePaper && resolveDocumentPrint(service,config));
 
   const content = (
     <div className="space-y-4">
@@ -110,13 +117,16 @@ export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
         </div>
       )}
 
+      {document && linkedPapers.length === 0 && <p role="alert">No configured bond paper is available. Check Inventory and Services.</p>}
       {service.attributeGroups.map((group) => (
         <div key={group.key}>
           <label className="block text-xs font-medium text-[var(--pos-text-muted)] mb-1.5">
             {group.label}
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {group.options.map((opt) => {
+            {group.options.filter(opt => !document || (group.key === 'paperSize'
+              ? linkedPapers.some(row=>row.size===opt.id)
+              : PRINT_MODES.some(mode=>mode.id===opt.id && activePaper?.rates[mode.id] !== undefined))).map((opt) => {
               const active = config.selectedAttributes[group.key] === opt.id;
               return (
                 <button
@@ -128,6 +138,11 @@ export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
                       selectedAttributes: {
                         ...config.selectedAttributes,
                         [group.key]: opt.id,
+                        ...(document && group.key === 'paperSize' ? {
+                          colorMode: PRINT_MODES.find(mode => mode.id === config.selectedAttributes.colorMode &&
+                            opt.documentPaper?.rates[mode.id] !== undefined)?.id ??
+                            PRINT_MODES.find(mode => opt.documentPaper?.rates[mode.id] !== undefined)?.id ?? '',
+                        } : {}),
                       },
                     })
                   }
@@ -236,7 +251,9 @@ export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
         Cancel
       </Button>
       <Button
+        disabled={!validPrint}
         onClick={() => {
+          if (!validPrint) return;
           onConfirm(service, config);
           onClose();
         }}

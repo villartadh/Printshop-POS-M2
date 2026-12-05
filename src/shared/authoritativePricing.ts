@@ -1,6 +1,8 @@
 import type { AppSettings, CartItem, PrintService, Transaction } from './types.ts';
 import { calculateServicePrice, calculateCartItemTotals, calculateOrderTotals, roundAmount } from './pricingEngine.ts';
 
+import { hasDocumentPricing, resolveDocumentPrint } from './documentPrinting.ts';
+
 const fail = (message: string): never => { throw Object.assign(new Error(message), { statusCode: 409 }); };
 const finite = (n: number) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1e9;
 const same = (a: number, b: number) => finite(a) && finite(b) && Math.abs(a-b) < 0.000001;
@@ -9,7 +11,7 @@ function discount(type: string, value: number) {
 }
 export function verifyCatalogPricing(t: Transaction, lookup: (id: string) => PrintService | undefined, settings: AppSettings, role: string): Transaction {
   const tax = settings.taxAndCurrency;
-  if (!tax || ![0,1,2,3,4].includes(tax.decimalPlaces) || !finite(tax.taxRatePercent) || tax.taxRatePercent > 100 || !['none','nearest_0_25','nearest_1'].includes(tax.roundingMode)) fail('Invalid business tax settings.');
+  if (!tax || ![0,1,2].includes(tax.decimalPlaces) || !finite(tax.taxRatePercent) || tax.taxRatePercent > 100 || !['none','nearest_0_25','nearest_1'].includes(tax.roundingMode)) fail('Invalid business tax settings.');
   const privileged = role === 'admin' || role === 'manager';
   const items = t.items.map((item): CartItem => {
     const c = item.config;
@@ -26,8 +28,13 @@ export function verifyCatalogPricing(t: Transaction, lookup: (id: string) => Pri
       if (!privileged && c.designFee < (s.defaultDesignFee || 0)) fail('Reducing the configured design fee requires a manager.');
       for (const key of Object.keys(c.selectedAttributes)) if (!s.attributeGroups.some(g=>g.key===key)) fail('Unknown service attribute.');
       for (const g of s.attributeGroups) if (g.options.length && !g.options.some(o=>o.id===c.selectedAttributes[g.key])) fail('Invalid service option.');
+      const document = hasDocumentPricing(s);
+      if (document && !resolveDocumentPrint(s,c)) fail("Choose a paper size and a configured print mode.");
       const calc = calculateServicePrice(s,c,tax);
-      canonical = {...item, sku:s.sku,serviceName:s.name,pricingMethod:s.pricingMethod,unitLabel:s.unitLabel,unitPrice:calc.unitPrice,effectiveQuantity:calc.effectiveQuantity,lineSubtotal:calc.lineSubtotal,costTotal:calc.estimatedCost,displaySummary:calc.displaySummary,requiresProductionJob:s.requiresProductionJob,consumables:s.consumables,isCustomItem:false};
+      if (document && (!Array.isArray(item.consumables) || item.consumables.length !== calc.consumables.length ||
+          calc.consumables.some((b,i) => item.consumables[i]?.inventoryItemId !== b.inventoryItemId ||
+            item.consumables[i]?.quantityPerUnit !== b.quantityPerUnit))) fail("Paper or consumables changed. Rebuild the cart and retry.");
+      canonical = {...item, sku:s.sku,serviceName:s.name,pricingMethod:s.pricingMethod,unitLabel:s.unitLabel,unitPrice:calc.unitPrice,effectiveQuantity:calc.effectiveQuantity,lineSubtotal:calc.lineSubtotal,costTotal:calc.estimatedCost,displaySummary:calc.displaySummary,requiresProductionJob:s.requiresProductionJob,consumables:calc.consumables,isCustomItem:false};
     }
     canonical = {...canonical,...calculateCartItemTotals(canonical,tax)};
     for (const key of ['unitPrice','effectiveQuantity','lineSubtotal','lineDiscount','lineTotal'] as const) if (!same(item[key],canonical[key])) fail('Price or quantity changed. Rebuild the cart and retry.');
