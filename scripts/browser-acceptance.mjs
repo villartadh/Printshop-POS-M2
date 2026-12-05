@@ -979,6 +979,30 @@ try {
     assert.equal(current[0].id,prior[1].id);
     assert.ok(!prior.some(o=>o.id===current[1].id),'Deleted option identity was recycled');
   });
+  await check('quick print calculator estimates with preset rates without creating a sale',async()=>{
+    await click('POS Terminal');
+    const before=await api('/bootstrap');
+    await page.getByRole('button',{name:'Quick print calculator',exact:true}).click();
+    const modal=page.getByRole('dialog');
+    await modal.getByRole('button',{name:'3×2 ft Banner',exact:true}).click();
+    await page.keyboard.press('F7');
+    assert.equal(await page.getByRole('heading',{name:'Add Custom Service',exact:true}).count(),0);
+    await modal.getByLabel('Print quantity',{exact:true}).fill('25');
+    await modal.getByLabel('Finishing',{exact:true}).selectOption('eyelets_hem');
+    await modal.getByLabel('Rush (+25%)',{exact:true}).check();
+    await modal.getByLabel('Design fee',{exact:true}).fill('50');
+    assert.equal(await modal.getByLabel('Double-sided',{exact:true}).isDisabled(),true);
+    assert.equal(await modal.getByTestId('quick-print-total').innerText(),'₱4,943.75');
+    await modal.getByLabel('Print width',{exact:true}).fill('');
+    await modal.getByRole('alert').filter({hasText:'Enter a valid width and height.'}).waitFor();
+    assert.equal(await modal.getByTestId('quick-print-total').count(),0);
+    await modal.getByRole('button',{name:'Reset estimate',exact:true}).click();
+    assert.equal(await modal.getByLabel('Print quantity',{exact:true}).inputValue(),'1');
+    await modal.getByRole('button',{name:'Done',exact:true}).click();
+    await modal.waitFor({state:'hidden'});
+    const after=await api('/bootstrap');
+    for(const key of ['inventory','stockMovements','transactions','customers','shifts']) assert.deepEqual(after[key],before[key]);
+  });
   await check('logout and password login',async()=>{
     await page.getByRole('button',{name:'Lock Terminal / Switch User',exact:true}).filter({visible:true}).first().click();
     await click('Sign Out Completely');
