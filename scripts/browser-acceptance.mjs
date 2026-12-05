@@ -513,7 +513,7 @@ try {
     const ledger=page.getByRole('region',{name:'Sales ledger results'});
     const receiptButton=ledger.getByRole('button',{name:'Preview receipt '+sale.receiptNumber,exact:true});
     await receiptButton.waitFor();
-    const row=ledger.getByRole('row').filter({has:receiptButton});
+    const row=receiptButton.locator('xpath=ancestor::tr[1]');
     assert.match(await row.innerText(),/40\.00/);
     assert.equal(await page.getByRole('navigation',{name:'Sales ledger pages'}).count(),0);
     await receiptButton.click();
