@@ -177,7 +177,7 @@ interface AppContextValue {
   refundTransaction: (id: string, reason: string) => Promise<void>;
   createCategory: (name: string) => Promise<ServiceCategory>;
   deleteCategory: (id: string) => Promise<void>;
-  saveService: (service: Partial<PrintService> & { id?: string }) => Promise<PrintService>;
+  saveService: (service: Partial<PrintService> & { copySourceId?: string }) => Promise<PrintService>;
   deleteService: (id: string) => Promise<void>;
   createPrintJob: (job: Partial<PrintJob>) => Promise<PrintJob>;
   updatePrintJob: (
@@ -599,7 +599,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCategories((prev) => prev.filter((c) => c.id !== id));
   };
 
-  const saveService = async (service: Partial<PrintService> & { id?: string }) => {
+  const saveService = async (service: Partial<PrintService> & { copySourceId?: string }) => {
     const saved = service.id
       ? await apiRequest<PrintService>(`/api/services/${service.id}`, {
           method: 'PUT',

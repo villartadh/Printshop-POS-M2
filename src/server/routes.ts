@@ -780,7 +780,10 @@ apiRouter.post(
   requireAuth,
   requireRole(['admin', 'manager']),
   (req: AuthenticatedRequest, res) => {
-    const s = req.body as Partial<PrintService>;
+    const s = req.body as Partial<PrintService> & { copySourceId?: string };
+    if (s.copySourceId !== undefined && (typeof s.copySourceId !== 'string' || !s.copySourceId || typeof s.sku !== 'string' || !s.sku.trim())) {
+      return res.status(400).json({error:'A source service and a new SKU are required to copy a service.'});
+    }
     if (!s.name || !s.categoryId || !s.pricingMethod) {
       return res.status(400).json({ error: 'Service name, category, and pricing method are required.' });
     }
@@ -789,14 +792,18 @@ apiRouter.post(
     if (documentError) return res.status(409).json({error: documentError});
     const id = s.id || genId('srv');
     const now = new Date().toISOString();
-    db.prepare(`
+    const inserted = db.prepare(`
       INSERT INTO services (
         id, sku, name, category_id, description, icon_name, pricing_method, base_price, unit_label,
         cost_estimate, requires_configuration, requires_production_job, allow_custom_dimensions,
         allow_pages_and_copies, allow_rush_fee, rush_fee_percent, default_design_fee,
         bulk_tiers_json, formula_expression, attribute_groups_json, consumables_json,
         is_favorite, is_archived, is_demo, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?
+      WHERE ? IS NULL OR (
+        EXISTS (SELECT 1 FROM services WHERE id = ?)
+        AND NOT EXISTS (SELECT 1 FROM services WHERE trim(sku) = trim(?) COLLATE NOCASE)
+      )
     `).run(
       id,
       s.sku || `SRV-${Date.now().toString().slice(-4)}`,
@@ -822,7 +829,13 @@ apiRouter.post(
       s.isFavorite ? 1 : 0,
       s.isArchived ? 1 : 0,
       now,
+      s.copySourceId ?? null,
+      s.copySourceId ?? null,
+      s.sku ?? '',
     );
+    if (!inserted.changes) {
+      return res.status(409).json({error:'The source service is unavailable or the new SKU is already in use.'});
+    }
     writeAuditLog(
       req.authUser!.id,
       req.authUser!.fullName,
@@ -1360,6 +1373,32 @@ apiRouter.post('/inventory/:id/restore',requireAuth,requireRole(['admin','manage
   })();
   if(!result)return res.status(404).json({error:'Inventory item not found.'});
   res.json(result);
+});
+
+// Use the durable ledger, not the latest 200 movements or mutable catalog recipes.
+apiRouter.get('/inventory/demand', requireAuth, requireRole(['admin','manager']), (_req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const now = Date.now();
+  const end = new Date(now).toISOString();
+  const start = new Date(now - 30 * 86_400_000).toISOString();
+  const rows = db.prepare(`
+    WITH usage AS (
+      SELECT inventory_item_id, SUM(-quantity_delta) AS used,
+        COUNT(DISTINCT date(COALESCE(NULLIF(occurred_at,''),created_at))) AS days
+      FROM stock_movements
+      WHERE quantity_delta < 0 AND movement_type IN ('sale_deduction','job_usage','wastage','damaged')
+        AND julianday(COALESCE(NULLIF(occurred_at,''),created_at)) BETWEEN julianday(?) AND julianday(?)
+      GROUP BY inventory_item_id
+    )
+    SELECT i.id, i.name, i.unit, ROUND(u.used,2) AS used,
+      MAX(0,i.quantity_on_hand - COALESCE(i.reserved_quantity,0)) AS available,
+      CASE WHEN u.days >= 2 THEN ROUND(MAX(0,i.quantity_on_hand - COALESCE(i.reserved_quantity,0)) * 30 / u.used,1)
+        ELSE NULL END AS runwayDays
+    FROM usage u JOIN inventory_items i ON i.id=u.inventory_item_id
+    WHERE i.archived_at IS NULL
+    ORDER BY runwayDays IS NULL, runwayDays, i.name COLLATE NOCASE, i.id LIMIT 101
+  `).all(start,end);
+  res.json({rows:rows.slice(0,100),truncated:rows.length>100});
 });
 
 apiRouter.get('/inventory/:id/history', requireAuth, (req,res)=>{

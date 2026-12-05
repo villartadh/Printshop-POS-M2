@@ -198,6 +198,64 @@ try {
     assert.equal(after.inventory.find(i=>i.id===paper.id).quantityOnHand,100);
     assert.equal(after.inventory.find(i=>i.id===ink.id).quantityOnHand,20);
   });
+  await check('service templates create editable drafts without inventing prices',async()=>{
+    const original=(await api('/bootstrap')).services;
+    const source=original.find(s=>s.name==='Synthetic Multi-Material Print');
+    await click('Add Service');
+    const editor=page.getByRole('dialog');
+    await editor.getByRole('button',{name:'Large-format signage',exact:true}).click();
+    assert.equal(await editor.getByLabel('Pricing Method',{exact:true}).inputValue(),'per_sqft');
+    assert.equal(await editor.getByLabel('Unit Label',{exact:true}).inputValue(),'sq ft');
+    await editor.getByRole('button',{name:'Finishing and binding',exact:true}).click();
+    const price=editor.getByLabel(/Base Price/);
+    assert.equal(await price.inputValue(),'');
+    assert.equal(await editor.getByLabel('Pricing Method',{exact:true}).inputValue(),'per_piece');
+    await editor.getByLabel('Service Name',{exact:true}).fill('Synthetic Template Finishing');
+    await editor.getByLabel('SKU / Barcode').fill('SYNTH-STARTER');
+    await editor.getByLabel('Category',{exact:true}).selectOption(source.categoryId);
+    const save=editor.getByRole('button',{name:'Save Service',exact:true});
+    await save.click();
+    assert.equal(await price.evaluate(el=>el.validity.valueMissing),true);
+    assert.equal((await api('/bootstrap')).services.some(s=>s.sku==='SYNTH-STARTER'),false);
+    await price.fill('12.50');
+    await save.click();
+    await editor.waitFor({state:'hidden'});
+    const saved=(await api('/bootstrap')).services;
+    const service=saved.find(s=>s.sku==='SYNTH-STARTER');
+    assert.equal(service.pricingMethod,'per_piece');
+    assert.equal(service.unitLabel,'pc');
+    assert.equal(service.basePrice,12.5);
+    assert.equal(service.requiresProductionJob,false);
+    assert.deepEqual(service.consumables,[]);
+    assert.deepEqual(saved.find(s=>s.id===source.id),source);
+    const removed=await context.request.delete(origin+'/api/services/'+service.id,{headers:{Authorization:'Bearer '+session.token}});
+    assert.equal(removed.status(),200);
+  });
+  await check('copy a service into a separate editable catalog entry',async()=>{
+    const original=(await api('/bootstrap')).services.find(s=>s.name==='Synthetic Multi-Material Print');
+    const row=page.getByRole('row').filter({has:page.getByText(original.name,{exact:true})});
+    await row.getByRole('button',{name:'Copy '+original.name,exact:true}).click();
+    const editor=page.getByRole('dialog');
+    assert.equal(await editor.getByLabel('SKU / Barcode').inputValue(),'');
+    await editor.getByLabel('SKU / Barcode').fill(original.sku);
+    await editor.getByRole('button',{name:'Save Service',exact:true}).click();
+    await editor.getByText('Choose a different SKU for the new service.').waitFor();
+    await api('/services',{name:'Concurrent synthetic service',sku:'SYNTH-CLAIMED',categoryId:original.categoryId,pricingMethod:'fixed',basePrice:1});
+    await editor.getByLabel('SKU / Barcode').fill('synth-claimed');
+    await editor.getByRole('button',{name:'Save Service',exact:true}).click();
+    await editor.getByText(/new SKU is already in use/).waitFor();
+    await editor.getByLabel('SKU / Barcode').fill('SYNTH-COPY');
+    await editor.getByLabel('Service Name',{exact:true}).fill('Synthetic Independent Copy');
+    await editor.getByRole('button',{name:'Save Service',exact:true}).click();
+    await editor.waitFor({state:'hidden'});
+    const {services}=await api('/bootstrap');
+    const copy=services.find(s=>s.sku==='SYNTH-COPY');
+    assert.notEqual(copy.id,original.id);
+    assert.deepEqual(services.find(s=>s.id===original.id),original);
+    for(const key of ['pricingMethod','basePrice','consumables','attributeGroups','bulkTiers','defaultDesignFee','rushFeePercent']){
+      assert.deepEqual(copy[key],original[key]);
+    }
+  });
   await check('catalog fixture and authenticated first-run dashboard',async()=>{
     const category=await api('/categories',{name:'Browser Fixtures'});
     await api('/services',{name:'Synthetic Print',categoryId:category.id,pricingMethod:'fixed',basePrice:20,requiresProductionJob:true});
@@ -482,6 +540,25 @@ try {
     await waitText('Collected on Selected Sales');
     const revenue=await page.getByText('Total Revenue',{exact:true}).locator('..').innerText();
     assert.match(revenue,/80\.00/);
+    const sale=state.transactions.find(t=>t.type==='sale'&&t.totalAmount===40);
+    assert.ok(sale?.receiptSnapshot);
+    await click('Sales Ledger');
+    const ledger=page.getByRole('region',{name:'Sales ledger results'});
+    const receiptButton=ledger.getByRole('button',{name:'Preview receipt '+sale.receiptNumber,exact:true});
+    await receiptButton.waitFor();
+    const row=receiptButton.locator('xpath=ancestor::tr[1]');
+    assert.match(await row.innerText(),/40\.00/);
+    assert.equal(await page.getByRole('navigation',{name:'Sales ledger pages'}).count(),0);
+    await receiptButton.click();
+    const detail=page.getByRole('dialog');
+    await detail.getByText('Document & Receipt Preview',{exact:true}).waitFor();
+    assert.match(await detail.locator('#printable-document').innerText(),/REPRINT \/ COPY/);
+    assert.equal(await detail.getByRole('button',{name:/Record Refund|Void Unpaid Sale/}).count(),0);
+    await detail.getByRole('button',{name:'Close',exact:true}).click();
+    await page.getByLabel('Report start date').fill('2000-01-01');
+    await page.getByLabel('Report end date').fill('2000-01-02');
+    await ledger.getByText('No sales in range',{exact:true}).waitFor();
+    assert.equal(await receiptButton.count(),0);
   });
   await check('historical receipt survives business identity change and reprint',async()=>{
     const original=await api('/bootstrap');
@@ -511,6 +588,23 @@ try {
     await page.screenshot({path:path.join(evidence,'historical-reprint.png'),animations:'disabled'});
     await click('Close');
   });
+  await check('inventory demand uses recorded deductions, not purchases or old usage',async()=>{
+    const item=await api('/inventory',{name:'Synthetic Demand Paper',unit:'sheet',quantityOnHand:30,reservedQuantity:2});
+    const adjust=(body)=>api('/inventory/'+item.id+'/adjust',{clientMutationId:randomUUID(),...body},200);
+    const date=(days)=>new Date(Date.now()-days*86400000).toISOString();
+    await adjust({movementType:'job_usage',quantityDelta:3,occurredAt:date(2)});
+    await adjust({movementType:'wastage',quantityDelta:2,occurredAt:date(1)});
+    await adjust({movementType:'job_usage',quantityDelta:4,occurredAt:date(31)});
+    await adjust({movementType:'purchase',quantityDelta:5,purchaseUnitCost:1});
+    await page.reload(); await signIn(); await click('Inventory Management');
+    await page.getByRole('tab',{name:'Demand',exact:true}).click();
+    const demand=page.getByRole('region',{name:'Inventory demand'});
+    const row=demand.getByRole('row').filter({hasText:item.name});
+    await row.getByText('5 sheet',{exact:true}).waitFor();
+    await row.getByText('24 sheet',{exact:true}).waitFor();
+    await row.getByText('144 days',{exact:true}).waitFor();
+  });
+
   await check('inventory purchase history, archive and restore through operator interface',async()=>{
     const item=await api('/inventory',{name:'Synthetic Retired Material',unit:'sheet',quantityOnHand:0,unitCost:2});
     const adjustment=(body)=>api('/inventory/'+item.id+'/adjust',{clientMutationId:randomUUID(),...body},200);

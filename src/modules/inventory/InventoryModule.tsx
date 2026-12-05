@@ -29,11 +29,12 @@ import { SupplierOrderHistory } from '../../components/inventory/SupplierOrderHi
 import { SupplierDirectory } from '../../components/inventory/SupplierDirectory.tsx';
 import { InventoryTable } from '../../components/inventory/InventoryTable.tsx';
 import { ReorderRequestModal } from '../../components/inventory/ReorderRequestModal.tsx';
+import { InventoryDemand } from '../../components/inventory/InventoryDemand.tsx';
 import { InventoryHistory } from '../../components/inventory/InventoryHistory.tsx';
 import { ArchivedInventory } from '../../components/inventory/ArchivedInventory.tsx';
 import { apiRequest } from '../../services/apiClient.ts';
 
-type InventoryTab = 'items' | 'low_stock' | 'movements';
+type InventoryTab = 'items' | 'low_stock' | 'demand' | 'movements';
 type InventorySortKey = Extract<
   InventorySortField,
   'name' | 'quantityOnHand' | 'reorderLevel' | 'unitCost' | 'status'
@@ -452,6 +453,15 @@ export const InventoryModule: React.FC = () => {
           >
             Reorder Alerts ({lowStock.length})
           </button>
+          {canEditCatalog && <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'demand'}
+            onClick={() => setTab('demand')}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap shrink-0 ${tab === 'demand' ? 'bg-[var(--pos-surface)] text-[var(--pos-text)]' : 'text-[var(--pos-text-muted)]'}`}
+          >
+            Demand
+          </button>}
           <button
             type="button"
             role="tab"
@@ -467,7 +477,7 @@ export const InventoryModule: React.FC = () => {
           </button>
         </div>
 
-        {tab === 'movements' ? (
+        {tab === 'demand' ? null : tab === 'movements' ? (
           <div className="relative w-full sm:w-64">
             <Input
               aria-label="Search stock movements"
@@ -498,6 +508,8 @@ export const InventoryModule: React.FC = () => {
       {/* Main Content Area */}
       {loadingInventory && inventory.length === 0 ? (
         <LoadingState rows={6} />
+      ) : tab === 'demand' && canEditCatalog ? (
+        <InventoryDemand key={session?.user.id} online={isOnline} />
       ) : tab === 'movements' ? (
         <DataTable
           rows={filteredMovements}

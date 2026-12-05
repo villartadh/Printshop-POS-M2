@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Archive, Edit3, Plus, Star, Trash2 } from 'lucide-react';
+import { Archive, Copy, Edit3, Plus, Star, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import { documentRows, hasDocumentPricing, isPaperMaterial, makeDocumentGroups, PAPER_SIZES, PRINT_MODES,
@@ -14,6 +14,20 @@ type PaperDraft = {material: string; bw: string; color: string};
 type PaperDrafts = Partial<Record<PaperSize, PaperDraft>>;
 const blankPaper = {material:'', bw:'', color:''};
 type ConsumableRow = { key: number; inventoryItemId: string; quantity: string };
+
+const SERVICE_STARTERS: ReadonlyArray<{
+  label: string;
+  method: PricingMethod;
+  unit: string;
+  pages?: boolean;
+  dimensions?: boolean;
+  production?: boolean;
+}> = [
+  { label:'Document printing', method:'per_page', unit:'page', pages:true },
+  { label:'Large-format signage', method:'per_sqft', unit:'sq ft', dimensions:true, production:true },
+  { label:'Photo and ID package', method:'per_set', unit:'set' },
+  { label:'Finishing and binding', method:'per_piece', unit:'pc' },
+];
 
 const PRICING_METHODS: Array<{ value: PricingMethod; label: string }> = [
   { value: 'per_page', label: 'Per Page' },
@@ -57,6 +71,7 @@ export const ServicesModule: React.FC = () => {
   const actionLock = useRef(false);
 
   // Service Form State
+  const [copySource, setCopySource] = useState<PrintService>();
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
@@ -106,6 +121,7 @@ export const ServicesModule: React.FC = () => {
 
   const openNewEditor = () => {
     resetEditorFeedback();
+    setCopySource(undefined);
     setEditingId(undefined);
     setName('');
     setSku(`SRV-${Date.now().toString().slice(-4)}`);
@@ -130,11 +146,30 @@ export const ServicesModule: React.FC = () => {
     setEditorOpen(true);
   };
 
-  const openEditEditor = (s: PrintService) => {
+  const applyServiceStarter = (starter: (typeof SERVICE_STARTERS)[number]) => {
+    if (editingId || copySource || documentRates || actionLock.current) return;
+    // Starter settings never supply a selling price, cost, SKU, or inventory binding.
+    setName(current => !current.trim() || SERVICE_STARTERS.some(s=>s.label===current) ? starter.label : current);
+    setPricingMethod(starter.method);
+    setUnitLabel(starter.unit);
+    setBasePrice('');
+    setCostEstimate('');
+    setRequiresConfiguration(Boolean(starter.pages || starter.dimensions));
+    setRequiresProductionJob(Boolean(starter.production));
+    setAllowCustomDimensions(Boolean(starter.dimensions));
+    setAllowPagesAndCopies(Boolean(starter.pages));
+    setAllowRushFee(false);
+    setRushFeePercent('0');
+    setFormulaExpression('');
+    setEditorError('');
+  };
+
+  const openEditEditor = (s: PrintService, copy = false) => {
     resetEditorFeedback();
-    setEditingId(s.id);
-    setName(s.name);
-    setSku(s.sku);
+    setCopySource(copy ? s : undefined);
+    setEditingId(copy ? undefined : s.id);
+    setName(copy ? s.name + ' (copy)' : s.name);
+    setSku(copy ? '' : s.sku);
     setCategoryId(s.categoryId);
     setDescription(s.description);
     setIconName(s.iconName);
@@ -149,7 +184,7 @@ export const ServicesModule: React.FC = () => {
     setAllowPagesAndCopies(s.allowPagesAndCopies);
     setAllowRushFee(s.allowRushFee);
     setRushFeePercent(String(s.rushFeePercent));
-    setIsFavorite(s.isFavorite);
+    setIsFavorite(!copy && s.isFavorite);
     setDocumentRates(hasDocumentPricing(s));
     setPaperDrafts(Object.fromEntries(documentRows(s).map(r=>[r.size,{
       material:r.inventoryItemId, bw:String(r.rates.bw ?? ''), color:String(r.rates.color ?? ''),
@@ -205,7 +240,11 @@ export const ServicesModule: React.FC = () => {
       seenMaterials.add(row.inventoryItemId);
       bindings.push({ inventoryItemId: row.inventoryItemId, quantityPerUnit });
     }
-    const existing = services.find((s) => s.id === editingId);
+    if (copySource && (!sku.trim() || services.some(service => service.sku.trim().toLowerCase() === sku.trim().toLowerCase()))) {
+      setEditorError('Choose a different SKU for the new service.');
+      return;
+    }
+    const existing = copySource ?? services.find((s) => s.id === editingId);
     if (!documentRates && existing && hasDocumentPricing(existing) && !(Number(basePrice) > 0)) {
       setEditorError('Set a new base price before removing the document price grid.');
       return;
@@ -246,8 +285,9 @@ export const ServicesModule: React.FC = () => {
     try {
       await saveService({
         id: editingId,
+        copySourceId: copySource?.id,
         name,
-        sku,
+        sku: copySource ? sku.trim() : sku,
         categoryId,
         description,
         iconName,
@@ -261,14 +301,14 @@ export const ServicesModule: React.FC = () => {
         allowCustomDimensions: !documentRates && allowCustomDimensions,
         allowPagesAndCopies: documentRates || allowPagesAndCopies,
         allowRushFee,
-        rushFeePercent: Number(rushFeePercent) || 25,
+        rushFeePercent: rushFeePercent.trim() ? Number(rushFeePercent) : 25,
         defaultDesignFee: existing?.defaultDesignFee || 0,
         bulkTiers: documentRates ? [] : existing?.bulkTiers || [],
         attributeGroups: documentRates ? makeDocumentGroups(printRows)
           : existing && !hasDocumentPricing(existing) ? existing.attributeGroups : [],
         consumables: bindings,
         isFavorite,
-        isArchived: existing?.isArchived || false,
+        isArchived: !copySource && (existing?.isArchived || false),
       });
       setEditorOpen(false);
     } catch (error) {
@@ -423,6 +463,15 @@ export const ServicesModule: React.FC = () => {
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
+                        onClick={() => openEditEditor(s, true)}
+                        className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        title="Copy service"
+                        aria-label={`Copy ${s.name}`}
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openEditEditor(s)}
                         className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                         title="Edit"
@@ -503,10 +552,26 @@ export const ServicesModule: React.FC = () => {
       <Modal
         open={editorOpen}
         onClose={closeEditor}
-        title={editingId ? 'Edit Printing Service' : 'New Printing Service'}
+        title={editingId ? 'Edit Printing Service' : copySource ? 'Copy Printing Service' : 'New Printing Service'}
         maxWidth="lg"
       >
         <form onSubmit={handleSaveService} className="space-y-4">
+          {!editingId && !copySource && !documentRates && (
+            <fieldset className="space-y-2 rounded-lg border border-[var(--pos-border)] p-3">
+              <legend className="text-xs font-semibold">Start from a service template</legend>
+              <div className="flex flex-wrap gap-2">
+                {SERVICE_STARTERS.map(starter=>(
+                  <Button type="button" key={starter.method} variant="outline" size="sm"
+                    disabled={!!editorAction} onClick={()=>applyServiceStarter(starter)}>
+                    {starter.label}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs text-[var(--pos-text-muted)]">
+                This changes billing settings and clears the draft price and cost. Review the settings and enter your own rate before saving.
+              </p>
+            </fieldset>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
               label="Service Name"
