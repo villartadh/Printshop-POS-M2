@@ -959,6 +959,25 @@ try {
     assert.equal(sale.totalAmount,quote.totalAmount);
     assert.equal(sale.items[0].lineSubtotal,50);
     assert.equal(sale.items[0].config.selectedAttributes.finishing,saved.attributeGroups[0].options[1].id);
+    // Remove the first option, unmount the editor, then add its replacement.
+    const serviceRow=page.getByRole('row').filter({hasText:'Synthetic Tiered Binding'});
+    await click('Services & Pricing');
+    await serviceRow.getByTitle('Edit',{exact:true}).click();
+    await editor.getByRole('button',{name:'Remove option 1: finishing',exact:true}).click();
+    await editor.getByRole('button',{name:'Save Service',exact:true}).click();
+    await editor.waitFor({state:'hidden'});
+    await click('POS Terminal');
+    await click('Services & Pricing');
+    await serviceRow.getByTitle('Edit',{exact:true}).click();
+    await add.click();
+    await editor.getByLabel('Option 2 name: finishing',{exact:true}).fill('Replacement Finish');
+    await editor.getByRole('button',{name:'Save Service',exact:true}).click();
+    await editor.waitFor({state:'hidden'});
+    const updated=(await api('/bootstrap')).services.find(s=>s.id===saved.id);
+    const prior=saved.attributeGroups[0].options;
+    const current=updated.attributeGroups[0].options;
+    assert.equal(current[0].id,prior[1].id);
+    assert.ok(!prior.some(o=>o.id===current[1].id),'Deleted option identity was recycled');
   });
   await check('logout and password login',async()=>{
     await page.getByRole('button',{name:'Lock Terminal / Switch User',exact:true}).filter({visible:true}).first().click();

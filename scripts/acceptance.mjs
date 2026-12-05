@@ -143,6 +143,35 @@ async function main(){
       consumables:[{inventoryItemId:stock.id,quantityPerUnit:1},{inventoryItemId:ink.id,quantityPerUnit:0.25}]});
     customer = await write('/customers',{name:'Acceptance Customer'});
   });
+  await check('retired custom option blocks old quote conversion and paired review',async()=>{
+    const category=await write('/categories',{name:'Synthetic Options Acceptance'});
+    const original={id:'option_original',label:'Original',priceDelta:2};
+    const replacement={id:'option_replacement',label:'Replacement with same price',priceDelta:2};
+    const group=option=>({key:'finishing',label:'Finishing',defaultOptionId:option.id,options:[option]});
+    const configured=await write('/services',{sku:'ACCEPTANCE-CUSTOM',name:'Synthetic Binding',
+      categoryId:category.id,pricingMethod:'fixed',basePrice:10,requiresConfiguration:true,
+      attributeGroups:[group(original)]});
+    const config={quantity:1,pages:1,copies:1,width:1,height:1,dimensionUnit:'in',designFee:0,laborFee:0,
+      isRush:false,notes:'',selectedAttributes:{finishing:original.id}};
+    const item={id:randomUUID(),serviceId:configured.id,serviceName:configured.name,config,
+      ...calculateServicePrice(configured,config,DEFAULT_SETTINGS.taxAndCurrency),discountType:'none',discountValue:0};
+    Object.assign(item,calculateCartItemTotals(item,DEFAULT_SETTINGS.taxAndCurrency));
+    const totals=calculateOrderTotals([item],'none',0,DEFAULT_SETTINGS.taxAndCurrency);
+    const terms={items:[item],...totals,shiftId:shift.id,orderDiscountType:'none',orderDiscountValue:0,changeAmount:0};
+    const {transaction:quote}=await write('/transactions',{...terms,id:randomUUID(),clientMutationId:randomUUID(),
+      type:'quotation',amountPaid:0,balanceDue:totals.totalAmount,paymentStatus:'unpaid',payments:[]});
+    await write('/services/'+configured.id,{...configured,attributeGroups:[group(replacement)]},200,'PUT');
+    const before=await state();
+    const rejected=await write('/transactions',{...terms,id:randomUUID(),clientMutationId:randomUUID(),
+      type:'sale',sourceOrderId:quote.id,amountPaid:totals.totalAmount,balanceDue:0,paymentStatus:'paid',
+      payments:[{methodId:'cash',methodType:'cash',amount:totals.totalAmount,verificationStatus:'verified'}]},409);
+    assert.match(rejected.error,/Invalid service option/);
+    const review=await write('/sync/sale-review',{sku:configured.sku,quantity:1,cashCentavos:2000,
+      supportsDocumentSelection:true},409);
+    assert.match(review.error,/requires desktop configuration/);
+    const after=await state();
+    for(const key of ['inventory','stockMovements','transactions','customers','shifts']) assert.deepEqual(after[key],before[key]);
+  });
   await check('authenticated minimal sync inventory identity',async()=>{
     assert.equal((await request('/api/sync/inventory')).status,401);
     const result=await request('/api/sync/inventory',{auth:true});

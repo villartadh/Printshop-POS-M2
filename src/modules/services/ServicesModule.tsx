@@ -104,7 +104,6 @@ export const ServicesModule: React.FC = () => {
   const [tiers, setTiers] = useState<Array<{key:number; minQty:string; unitPrice:string}>>([]);
   const nextTierKey = useRef(0);
   const [optionGroups,setOptionGroups] = useState<GroupDraft[]>([]);
-  const optionSequence=useRef(0);
   const [documentRates, setDocumentRates] = useState(false);
   const [paperDrafts, setPaperDrafts] = useState<PaperDrafts>({});
   const nextConsumableKey = useRef(0);
@@ -746,8 +745,9 @@ export const ServicesModule: React.FC = () => {
                     options={group.options.map((o,i)=>({value:o.id,label:o.label||`Option ${i+1}`}))}
                     onChange={e=>{const id=e.target.value;patch(g=>({...g,defaultOptionId:id}));}} />}
                   <Button type="button" variant="outline" aria-label={`Add option: ${group.key}`} onClick={()=>{
-                    let id:string;
-                    do {id=`option_${++optionSequence.current}`;} while(group.options.some(o=>o.id===id));
+                    // Quotes keep the selected ID; a removed ID must not identify a future option.
+                    const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+                    const id=`option_${nonce}`;
                     patch(g=>({...g,defaultOptionId:g.defaultOptionId||id,options:[...g.options,{id,label:'',price:'0'}]}));
                   }}>Add option</Button>
                   <Button type="button" variant="outline" aria-label={`Remove option group: ${group.key}`}
