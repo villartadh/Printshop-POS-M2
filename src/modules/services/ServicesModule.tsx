@@ -15,6 +15,20 @@ type PaperDrafts = Partial<Record<PaperSize, PaperDraft>>;
 const blankPaper = {material:'', bw:'', color:''};
 type ConsumableRow = { key: number; inventoryItemId: string; quantity: string };
 
+const SERVICE_STARTERS: ReadonlyArray<{
+  label: string;
+  method: PricingMethod;
+  unit: string;
+  pages?: boolean;
+  dimensions?: boolean;
+  production?: boolean;
+}> = [
+  { label:'Document printing', method:'per_page', unit:'page', pages:true },
+  { label:'Large-format signage', method:'per_sqft', unit:'sq ft', dimensions:true, production:true },
+  { label:'Photo and ID package', method:'per_set', unit:'set' },
+  { label:'Finishing and binding', method:'per_piece', unit:'pc' },
+];
+
 const PRICING_METHODS: Array<{ value: PricingMethod; label: string }> = [
   { value: 'per_page', label: 'Per Page' },
   { value: 'per_sheet', label: 'Per Sheet' },
@@ -130,6 +144,24 @@ export const ServicesModule: React.FC = () => {
     setDocumentRates(false);
     setPaperDrafts({});
     setEditorOpen(true);
+  };
+
+  const applyServiceStarter = (starter: (typeof SERVICE_STARTERS)[number]) => {
+    if (editingId || copySource || documentRates || actionLock.current) return;
+    // Starter settings never supply a selling price, cost, SKU, or inventory binding.
+    setName(current => !current.trim() || SERVICE_STARTERS.some(s=>s.label===current) ? starter.label : current);
+    setPricingMethod(starter.method);
+    setUnitLabel(starter.unit);
+    setBasePrice('');
+    setCostEstimate('');
+    setRequiresConfiguration(Boolean(starter.pages || starter.dimensions));
+    setRequiresProductionJob(Boolean(starter.production));
+    setAllowCustomDimensions(Boolean(starter.dimensions));
+    setAllowPagesAndCopies(Boolean(starter.pages));
+    setAllowRushFee(false);
+    setRushFeePercent('0');
+    setFormulaExpression('');
+    setEditorError('');
   };
 
   const openEditEditor = (s: PrintService, copy = false) => {
@@ -524,6 +556,22 @@ export const ServicesModule: React.FC = () => {
         maxWidth="lg"
       >
         <form onSubmit={handleSaveService} className="space-y-4">
+          {!editingId && !copySource && !documentRates && (
+            <fieldset className="space-y-2 rounded-lg border border-[var(--pos-border)] p-3">
+              <legend className="text-xs font-semibold">Start from a service template</legend>
+              <div className="flex flex-wrap gap-2">
+                {SERVICE_STARTERS.map(starter=>(
+                  <Button type="button" key={starter.method} variant="outline" size="sm"
+                    disabled={!!editorAction} onClick={()=>applyServiceStarter(starter)}>
+                    {starter.label}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs text-[var(--pos-text-muted)]">
+                This changes billing settings and clears the draft price and cost. Review the settings and enter your own rate before saving.
+              </p>
+            </fieldset>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
               label="Service Name"
