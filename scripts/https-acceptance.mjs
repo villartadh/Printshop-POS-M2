@@ -219,7 +219,27 @@ try {
         assert.ok(matches.length===1&&matches[0][1]===phase,'Installed collection restart phase evidence missing: '+phase);
         return {pid:matches[0][2],digest:matches[0][3]};
       }
+      function verifyDocumentLedger(snapshot){
+        assert.equal(snapshot.transactions.length,2);
+        const document=snapshot.transactions.find(tx=>tx.items[0].sku==='PAIR-DOC');
+        assert.ok(document);
+        assert.equal(document.totalAmount,14.5);
+        assert.equal(document.amountPaid,14.5);
+        assert.equal(document.changeAmount,5.5);
+        assert.equal(document.balanceDue,0);
+        assert.equal(document.items.length,1);
+        const [item]=document.items;
+        assert.equal(item.config.pages,2);
+        assert.deepEqual(item.config.selectedAttributes,{paperSize:'A4',colorMode:'color'});
+        assert.deepEqual(item.consumables,[{inventoryItemId:paper.id,quantityPerUnit:1}]);
+        assert.equal(snapshot.inventory.find(i=>i.id===paper.id).quantityOnHand,6);
+        assert.equal(snapshot.stockMovements.filter(m=>m.inventoryItemId===paper.id&&m.movementType==='sale_deduction').length,2);
+        return document;
+      }
       const displaced=await collectionPhase('prepare');
+      const preparedLedger=(await request('/api/bootstrap',{headers:recoveredAuth})).payload;
+      const preparedDocument=verifyDocumentLedger(preparedLedger);
+      assert.equal(preparedLedger.shifts.find(s=>s.id===shift.id).expectedCash,131.25);
       assert.equal((await request(endpoint,{headers:recoveredAuth})).payload.outstandingCentavos,325);
       execFileSync('adb',['shell','am','force-stop','ph.printshop.pos.preview'],{timeout:10000,stdio:'ignore'});
       await restartServer();
@@ -234,13 +254,15 @@ try {
       assert.notEqual(displaced.pid,restored.pid,'Android process did not restart');
       assert.equal(displaced.digest,restored.digest,'Android restarted with different request bytes');
       const finalLedger=(await request('/api/bootstrap',{headers:secondAuth})).payload;
-      assert.equal(finalLedger.transactions.length,1);
-      assert.equal(finalLedger.transactions[0].amountPaid,17.25);
-      assert.equal(finalLedger.transactions[0].balanceDue,2.75);
-      assert.equal(finalLedger.shifts.find(s=>s.id===shift.id).expectedCash,117.25);
-      assert.equal(finalLedger.inventory.find(i=>i.id===paper.id).quantityOnHand,8);
-      assert.equal(finalLedger.stockMovements.filter(m=>m.inventoryItemId===paper.id&&m.movementType==='sale_deduction').length,1);
+      const recoveredDocument=verifyDocumentLedger(finalLedger);
+      assert.equal(recoveredDocument.id,preparedDocument.id);
+      assert.equal(recoveredDocument.receiptNumber,preparedDocument.receiptNumber);
+      const creditSale=finalLedger.transactions.find(tx=>tx.id===sale.id);
+      assert.equal(creditSale.amountPaid,17.25);
+      assert.equal(creditSale.balanceDue,2.75);
+      assert.equal(finalLedger.shifts.find(s=>s.id===shift.id).expectedCash,131.75);
       assert.equal((await request(endpoint,{headers:secondAuth})).payload.outstandingCentavos,275);
+      console.log('NATIVE_DOCUMENT_SALE_RESTART_PASS: lost confirmation recovered with one receipt, one deduction and one cash posting');
       console.log('NATIVE_BIDIRECTIONAL_COLLECTION_RESTART_PASS: Android process and desktop server restarted; exact retry and desktop balance refresh reconciled');
       console.log('NATIVE_ANDROID_COLLECTION_PASS: installed cash collection replayed after reopening, with one desktop ledger effect');
       console.log('HTTPS_COLLECTION_RESTART_PASS: original request applied once and duplicate retry survived server restart');
