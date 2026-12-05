@@ -198,6 +198,27 @@ try {
     assert.equal(after.inventory.find(i=>i.id===paper.id).quantityOnHand,100);
     assert.equal(after.inventory.find(i=>i.id===ink.id).quantityOnHand,20);
   });
+  await check('copy a service into a separate editable catalog entry',async()=>{
+    const original=(await api('/bootstrap')).services.find(s=>s.name==='Synthetic Multi-Material Print');
+    const row=page.getByRole('row').filter({has:page.getByText(original.name,{exact:true})});
+    await row.getByRole('button',{name:'Copy '+original.name,exact:true}).click();
+    const editor=page.getByRole('dialog');
+    assert.equal(await editor.getByLabel('SKU / Barcode').inputValue(),'');
+    await editor.getByLabel('SKU / Barcode').fill(original.sku);
+    await editor.getByRole('button',{name:'Save Service',exact:true}).click();
+    await editor.getByText('Choose a different SKU for the new service.').waitFor();
+    await editor.getByLabel('SKU / Barcode').fill('SYNTH-COPY');
+    await editor.getByLabel('Service Name',{exact:true}).fill('Synthetic Independent Copy');
+    await editor.getByRole('button',{name:'Save Service',exact:true}).click();
+    await editor.waitFor({state:'hidden'});
+    const {services}=await api('/bootstrap');
+    const copy=services.find(s=>s.sku==='SYNTH-COPY');
+    assert.notEqual(copy.id,original.id);
+    assert.deepEqual(services.find(s=>s.id===original.id),original);
+    for(const key of ['pricingMethod','basePrice','consumables','attributeGroups','bulkTiers','defaultDesignFee','rushFeePercent']){
+      assert.deepEqual(copy[key],original[key]);
+    }
+  });
   await check('catalog fixture and authenticated first-run dashboard',async()=>{
     const category=await api('/categories',{name:'Browser Fixtures'});
     await api('/services',{name:'Synthetic Print',categoryId:category.id,pricingMethod:'fixed',basePrice:20,requiresProductionJob:true});
