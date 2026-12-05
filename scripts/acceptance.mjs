@@ -13,6 +13,7 @@ import {createHash} from 'node:crypto';
 import { calculateServicePrice, calculateCartItemTotals, calculateOrderTotals } from '../src/shared/pricingEngine.ts';
 import { makeDocumentGroups, PAPER_SIZES } from '../src/shared/documentPrinting.ts';
 import { DEFAULT_SETTINGS } from '../src/shared/defaults.ts';
+import { calculateDynamicPrintQuote } from '../src/shared/printQuoteCalculator.ts';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export function acceptanceEnv(port, instance){return {...Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE|APPDATA|LOCALAPPDATA)$/i.test(k))),NODE_ENV:'production',HOST:'127.0.0.1',PORT:String(port),LDC_INSTANCE:instance,SEED_DEMO:'false'};}
 export function verifyResponse(result,status){assert.equal(result.status,status,`Expected HTTP ${status}, got ${result.status}`);return result.body;}
@@ -275,6 +276,11 @@ async function main(){
   await check('authoritative catalog checkout, tender/change and duplicate', async () => {
     const sale = makeOrder('sale',50);
     originalPaidRequest=structuredClone(sale);
+    // The calculator's original preset rates are independent of the ordinary catalog.
+    const printEstimate=calculateDynamicPrintQuote({width:3,height:2,dimensionUnit:'ft',
+      paperTypeId:'tarpaulin_13oz',quantity:2},DEFAULT_SETTINGS.taxAndCurrency);
+    assert.equal(printEstimate.finalTotal,300);
+    assert.equal(sale.totalAmount,40);
     await write('/transactions',{...sale,items:[{...sale.items[0],unitPrice:1}]},409);
     paid = (await write('/transactions',sale)).transaction;
     assert.equal(paid.totalAmount,40);
