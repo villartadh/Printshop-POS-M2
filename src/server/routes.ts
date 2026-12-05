@@ -780,7 +780,10 @@ apiRouter.post(
   requireAuth,
   requireRole(['admin', 'manager']),
   (req: AuthenticatedRequest, res) => {
-    const s = req.body as Partial<PrintService>;
+    const s = req.body as Partial<PrintService> & { copySourceId?: string };
+    if (s.copySourceId !== undefined && (typeof s.copySourceId !== 'string' || !s.copySourceId || typeof s.sku !== 'string' || !s.sku.trim())) {
+      return res.status(400).json({error:'A source service and a new SKU are required to copy a service.'});
+    }
     if (!s.name || !s.categoryId || !s.pricingMethod) {
       return res.status(400).json({ error: 'Service name, category, and pricing method are required.' });
     }
@@ -789,14 +792,18 @@ apiRouter.post(
     if (documentError) return res.status(409).json({error: documentError});
     const id = s.id || genId('srv');
     const now = new Date().toISOString();
-    db.prepare(`
+    const inserted = db.prepare(`
       INSERT INTO services (
         id, sku, name, category_id, description, icon_name, pricing_method, base_price, unit_label,
         cost_estimate, requires_configuration, requires_production_job, allow_custom_dimensions,
         allow_pages_and_copies, allow_rush_fee, rush_fee_percent, default_design_fee,
         bulk_tiers_json, formula_expression, attribute_groups_json, consumables_json,
         is_favorite, is_archived, is_demo, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?
+      WHERE ? IS NULL OR (
+        EXISTS (SELECT 1 FROM services WHERE id = ?)
+        AND NOT EXISTS (SELECT 1 FROM services WHERE trim(sku) = trim(?) COLLATE NOCASE)
+      )
     `).run(
       id,
       s.sku || `SRV-${Date.now().toString().slice(-4)}`,
@@ -822,7 +829,13 @@ apiRouter.post(
       s.isFavorite ? 1 : 0,
       s.isArchived ? 1 : 0,
       now,
+      s.copySourceId ?? null,
+      s.copySourceId ?? null,
+      s.sku ?? '',
     );
+    if (!inserted.changes) {
+      return res.status(409).json({error:'The source service is unavailable or the new SKU is already in use.'});
+    }
     writeAuditLog(
       req.authUser!.id,
       req.authUser!.fullName,

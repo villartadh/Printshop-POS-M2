@@ -253,6 +253,7 @@ export const ServicesModule: React.FC = () => {
     try {
       await saveService({
         id: editingId,
+        copySourceId: copySource?.id,
         name,
         sku: copySource ? sku.trim() : sku,
         categoryId,

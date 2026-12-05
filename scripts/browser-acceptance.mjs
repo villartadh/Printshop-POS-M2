@@ -207,6 +207,10 @@ try {
     await editor.getByLabel('SKU / Barcode').fill(original.sku);
     await editor.getByRole('button',{name:'Save Service',exact:true}).click();
     await editor.getByText('Choose a different SKU for the new service.').waitFor();
+    await api('/services',{name:'Concurrent synthetic service',sku:'SYNTH-CLAIMED',categoryId:original.categoryId,pricingMethod:'fixed',basePrice:1});
+    await editor.getByLabel('SKU / Barcode').fill('synth-claimed');
+    await editor.getByRole('button',{name:'Save Service',exact:true}).click();
+    await editor.getByText(/new SKU is already in use/).waitFor();
     await editor.getByLabel('SKU / Barcode').fill('SYNTH-COPY');
     await editor.getByLabel('Service Name',{exact:true}).fill('Synthetic Independent Copy');
     await editor.getByRole('button',{name:'Save Service',exact:true}).click();
