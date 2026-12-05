@@ -507,6 +507,25 @@ try {
     await waitText('Collected on Selected Sales');
     const revenue=await page.getByText('Total Revenue',{exact:true}).locator('..').innerText();
     assert.match(revenue,/80\.00/);
+    const sale=state.transactions.find(t=>t.type==='sale'&&t.totalAmount===40);
+    assert.ok(sale?.receiptSnapshot);
+    await click('Sales Ledger');
+    const ledger=page.getByRole('region',{name:'Sales ledger results'});
+    const receiptButton=ledger.getByRole('button',{name:'Preview receipt '+sale.receiptNumber,exact:true});
+    await receiptButton.waitFor();
+    const row=ledger.getByRole('row').filter({has:receiptButton});
+    assert.match(await row.innerText(),/40\.00/);
+    assert.equal(await page.getByRole('navigation',{name:'Sales ledger pages'}).count(),0);
+    await receiptButton.click();
+    const detail=page.getByRole('dialog');
+    await detail.getByText('Document & Receipt Preview',{exact:true}).waitFor();
+    assert.match(await detail.locator('#printable-document').innerText(),/REPRINT \/ COPY/);
+    assert.equal(await detail.getByRole('button',{name:/Record Refund|Void Unpaid Sale/}).count(),0);
+    await detail.getByRole('button',{name:'Close',exact:true}).click();
+    await page.getByLabel('Report start date').fill('2000-01-01');
+    await page.getByLabel('Report end date').fill('2000-01-02');
+    await ledger.getByText('No sales in range',{exact:true}).waitFor();
+    assert.equal(await receiptButton.count(),0);
   });
   await check('historical receipt survives business identity change and reprint',async()=>{
     const original=await api('/bootstrap');

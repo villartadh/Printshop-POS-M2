@@ -10,9 +10,11 @@ import { Button, Card, Input, Select } from '../../components/ui/Primitives.tsx'
 import { DataTable } from '../../components/ui/DataTable.tsx';
 import { BreakdownBarList } from '../../components/ui/Charts.tsx';
 import { Modal } from '../../components/ui/Overlays.tsx';
+import { ReceiptModal } from '../receipts/ReceiptModal.tsx';
 import {readPendingExpense,reserveExpense,type PendingExpense} from '../../services/offlineDb.ts';
 
 const businessDate = (date = new Date()) => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
+const SALES_PAGE_SIZE = 25;
 type ReportData = {from:string;to:string;transactions:Transaction[];expenses:ExpenseRecord[]};
 
 export const ExpensesReportsModule: React.FC = () => {
@@ -35,12 +37,14 @@ export const ExpensesReportsModule: React.FC = () => {
   const canDelete = session?.user.role === 'admin' || session?.user.role === 'manager';
 
   const [tab, setTab] = useState<
-    'overview' | 'expenses' | 'by_service' | 'by_cashier' | 'refunds'
+    'overview' | 'sales' | 'expenses' | 'by_service' | 'by_cashier' | 'refunds'
   >('overview');
   const [dateFrom, setDateFrom] = useState(
     businessDate(new Date(Date.now() - 30 * 86400000)),
   );
   const [dateTo, setDateTo] = useState(businessDate());
+  const [salesPage,setSalesPage] = useState(1);
+  const [receiptId,setReceiptId] = useState<string | null>(null);
   const [addExpenseOpen, setAddExpenseOpen] = useState(false);
   const expenseSubmitting=useRef(false);
   const [savingExpense,setSavingExpense]=useState(false);
@@ -86,6 +90,12 @@ export const ExpensesReportsModule: React.FC = () => {
   const ready = !reportLoading && !reportError && report?.from===dateFrom && report?.to===dateTo;
   const rangedTxns = useMemo(()=>ready ? report!.transactions : [],[ready,report]);
   const rangedExpenses = useMemo(()=>ready ? report!.expenses : [],[ready,report]);
+
+  const salesPageCount = Math.max(1,Math.ceil(rangedTxns.length / SALES_PAGE_SIZE));
+  const shownPage = Math.min(salesPage,salesPageCount);
+  const salesOffset = (shownPage - 1) * SALES_PAGE_SIZE;
+  const shownSales = rangedTxns.slice(salesOffset,salesOffset + SALES_PAGE_SIZE);
+  const receipt = receiptId ? rangedTxns.find(t=>t.id===receiptId) : undefined;
 
   const pnl = useMemo(() => {
     const active = rangedTxns.filter(
@@ -200,6 +210,7 @@ export const ExpensesReportsModule: React.FC = () => {
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
           {[
             { id: 'overview', label: 'Profit & Loss' },
+            { id: 'sales', label: 'Sales Ledger' },
             { id: 'expenses', label: `Expenses (${rangedExpenses.length})` },
             { id: 'by_service', label: 'Service & Category' },
             { id: 'by_cashier', label: 'Cashiers & Shifts' },
@@ -221,9 +232,9 @@ export const ExpensesReportsModule: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+          <Input aria-label="Report start date" type="date" value={dateFrom} onChange={(e) => {setSalesPage(1);setReceiptId(null);setDateFrom(e.target.value);}} />
           <span className="text-xs text-[var(--pos-text-muted)]">to</span>
-          <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+          <Input aria-label="Report end date" type="date" value={dateTo} onChange={(e) => {setSalesPage(1);setReceiptId(null);setDateTo(e.target.value);}} />
         </div>
       </div>
 
@@ -298,6 +309,36 @@ export const ExpensesReportsModule: React.FC = () => {
               </Card>
             </div>
           </>
+        )}
+
+        {tab === 'sales' && (
+          <section aria-label="Sales ledger results" className="space-y-3">
+            <DataTable rows={shownSales} rowKey={(t)=>t.id}
+              emptyTitle="No sales in range"
+              emptyDescription="Select another date range to view sales."
+              columns={[
+                { key:'date', label:'Sale Date (Manila)', render:(t)=>businessDate(new Date(t.createdAt)) },
+                { key:'receipt', label:'Receipt #', render:(t)=>(
+                  <Button variant="outline" size="sm" aria-label={`Preview receipt ${t.receiptNumber}`} onClick={()=>setReceiptId(t.id)}>
+                    {t.receiptNumber}
+                  </Button>
+                ) },
+                { key:'customer', label:'Customer', render:(t)=>t.customerName },
+                { key:'cashier', label:'Cashier', hideOnMobile:true, render:(t)=>t.cashierName },
+                { key:'status', label:'Status', render:(t)=>t.paymentStatus.replace(/_/g,' ') },
+                { key:'total', label:'Total', align:'right', render:(t)=>formatCurrency(t.totalAmount,taxCurr) },
+                { key:'paid', label:'Paid', align:'right', render:(t)=>formatCurrency(t.amountPaid,taxCurr) },
+                { key:'balance', label:'Balance', align:'right', render:(t)=>formatCurrency(t.balanceDue,taxCurr) },
+              ]}
+            />
+            {salesPageCount>1 && <nav aria-label="Sales ledger pages" className="flex flex-wrap items-center justify-between gap-2">
+              <span aria-live="polite" className="text-sm">Page {shownPage} of {salesPageCount} · {rangedTxns.length} sales</span>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={shownPage===1} onClick={()=>setSalesPage(shownPage-1)}>Previous sales page</Button>
+                <Button variant="outline" size="sm" disabled={shownPage===salesPageCount} onClick={()=>setSalesPage(shownPage+1)}>Next sales page</Button>
+              </div>
+            </nav>}
+          </section>
         )}
 
         {tab === 'expenses' && (
@@ -438,6 +479,8 @@ export const ExpensesReportsModule: React.FC = () => {
           />
         )}
       </div>}
+
+      {receipt && <ReceiptModal open transaction={receipt} reprint readOnly onClose={()=>setReceiptId(null)} />}
 
       {/* Add Expense Modal */}
       <Modal

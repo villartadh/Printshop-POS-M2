@@ -14,6 +14,7 @@ interface ReceiptModalProps {
   transaction?: Transaction | null;
   printJob?: PrintJob | null;
   reprint?: boolean;
+  readOnly?: boolean;
 }
 
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({
@@ -22,6 +23,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   transaction,
   printJob,
   reprint = false,
+  readOnly = false,
 }) => {
   const { settings, notify, session, voidTransaction, refundTransaction } = useApp();
   const documentRef = useRef<HTMLDivElement>(null);
@@ -111,7 +113,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             </Button>
           </div>
           <div className="flex items-center gap-2">
-            {transaction?.type === 'sale' && !['voided','refunded'].includes(transaction.paymentStatus) && ['admin','manager'].includes(session?.user.role || '') && (
+            {!readOnly && transaction?.type === 'sale' && !['voided','refunded'].includes(transaction.paymentStatus) && ['admin','manager'].includes(session?.user.role || '') && (
               <Button variant="outline" size="sm" disabled={reversing} onClick={async () => {
                 const refund = transaction.amountPaid > 0;
                 const reason = window.prompt(refund ? 'Confirm original-method refund externally, then enter reason. Stock is not returned automatically.' : 'Enter void reason. Stock is not returned automatically.');
