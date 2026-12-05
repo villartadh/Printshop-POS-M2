@@ -536,6 +536,23 @@ try {
     await page.screenshot({path:path.join(evidence,'historical-reprint.png'),animations:'disabled'});
     await click('Close');
   });
+  await check('inventory demand uses recorded deductions, not purchases or old usage',async()=>{
+    const item=await api('/inventory',{name:'Synthetic Demand Paper',unit:'sheet',quantityOnHand:30,reservedQuantity:2});
+    const adjust=(body)=>api('/inventory/'+item.id+'/adjust',{clientMutationId:randomUUID(),...body},200);
+    const date=(days)=>new Date(Date.now()-days*86400000).toISOString();
+    await adjust({movementType:'job_usage',quantityDelta:3,occurredAt:date(2)});
+    await adjust({movementType:'wastage',quantityDelta:2,occurredAt:date(1)});
+    await adjust({movementType:'job_usage',quantityDelta:4,occurredAt:date(31)});
+    await adjust({movementType:'purchase',quantityDelta:5,purchaseUnitCost:1});
+    await page.reload(); await signIn(); await click('Inventory Management');
+    await page.getByRole('tab',{name:'Demand',exact:true}).click();
+    const demand=page.getByRole('region',{name:'Inventory demand'});
+    const row=demand.getByRole('row').filter({hasText:item.name});
+    await row.getByText('5 sheet',{exact:true}).waitFor();
+    await row.getByText('24 sheet',{exact:true}).waitFor();
+    await row.getByText('144 days',{exact:true}).waitFor();
+  });
+
   await check('inventory purchase history, archive and restore through operator interface',async()=>{
     const item=await api('/inventory',{name:'Synthetic Retired Material',unit:'sheet',quantityOnHand:0,unitCost:2});
     const adjustment=(body)=>api('/inventory/'+item.id+'/adjust',{clientMutationId:randomUUID(),...body},200);

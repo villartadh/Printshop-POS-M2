@@ -1375,6 +1375,32 @@ apiRouter.post('/inventory/:id/restore',requireAuth,requireRole(['admin','manage
   res.json(result);
 });
 
+// Use the durable ledger, not the latest 200 movements or mutable catalog recipes.
+apiRouter.get('/inventory/demand', requireAuth, requireRole(['admin','manager']), (_req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const now = Date.now();
+  const end = new Date(now).toISOString();
+  const start = new Date(now - 30 * 86_400_000).toISOString();
+  const rows = db.prepare(`
+    WITH usage AS (
+      SELECT inventory_item_id, SUM(-quantity_delta) AS used,
+        COUNT(DISTINCT date(COALESCE(NULLIF(occurred_at,''),created_at))) AS days
+      FROM stock_movements
+      WHERE quantity_delta < 0 AND movement_type IN ('sale_deduction','job_usage','wastage','damaged')
+        AND julianday(COALESCE(NULLIF(occurred_at,''),created_at)) BETWEEN julianday(?) AND julianday(?)
+      GROUP BY inventory_item_id
+    )
+    SELECT i.id, i.name, i.unit, ROUND(u.used,2) AS used,
+      MAX(0,i.quantity_on_hand - COALESCE(i.reserved_quantity,0)) AS available,
+      CASE WHEN u.days >= 2 THEN ROUND(MAX(0,i.quantity_on_hand - COALESCE(i.reserved_quantity,0)) * 30 / u.used,1)
+        ELSE NULL END AS runwayDays
+    FROM usage u JOIN inventory_items i ON i.id=u.inventory_item_id
+    WHERE i.archived_at IS NULL
+    ORDER BY runwayDays IS NULL, runwayDays, i.name COLLATE NOCASE, i.id LIMIT 101
+  `).all(start,end);
+  res.json({rows:rows.slice(0,100),truncated:rows.length>100});
+});
+
 apiRouter.get('/inventory/:id/history', requireAuth, (req,res)=>{
   const id=String(req.params.id);
   const integer=(v:unknown,defaultValue:number,max:number)=>v===undefined?defaultValue:typeof v==='string'&&/^\d+$/.test(v)&&Number.isSafeInteger(Number(v))&&Number(v)<=max?Number(v):NaN;
