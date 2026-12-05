@@ -218,6 +218,9 @@ try {
     assert.equal(await price.evaluate(el=>el.validity.valueMissing),true);
     assert.equal((await api('/bootstrap')).services.some(s=>s.sku==='SYNTH-STARTER'),false);
     await price.fill('12.50');
+    await editor.getByRole('button',{name:'Add bulk tier'}).click();
+    await editor.getByLabel('Minimum quantity for tier 1').fill('5');
+    await editor.getByLabel('Unit price for tier 1').fill('9.75');
     await save.click();
     await editor.waitFor({state:'hidden'});
     const saved=(await api('/bootstrap')).services;
@@ -225,6 +228,7 @@ try {
     assert.equal(service.pricingMethod,'per_piece');
     assert.equal(service.unitLabel,'pc');
     assert.equal(service.basePrice,12.5);
+    assert.deepEqual(service.bulkTiers,[{minQty:5,unitPrice:9.75}]);
     assert.equal(service.requiresProductionJob,false);
     assert.deepEqual(service.consumables,[]);
     assert.deepEqual(saved.find(s=>s.id===source.id),source);

@@ -91,6 +91,8 @@ export const ServicesModule: React.FC = () => {
   const [rushFeePercent, setRushFeePercent] = useState('25');
   const [isFavorite, setIsFavorite] = useState(false);
   const [consumables, setConsumables] = useState<ConsumableRow[]>([]);
+  const [tiers, setTiers] = useState<Array<{key:number; minQty:string; unitPrice:string}>>([]);
+  const nextTierKey = useRef(0);
   const [documentRates, setDocumentRates] = useState(false);
   const [paperDrafts, setPaperDrafts] = useState<PaperDrafts>({});
   const nextConsumableKey = useRef(0);
@@ -121,6 +123,7 @@ export const ServicesModule: React.FC = () => {
 
   const openNewEditor = () => {
     resetEditorFeedback();
+    setTiers([]);
     setCopySource(undefined);
     setEditingId(undefined);
     setName('');
@@ -166,6 +169,7 @@ export const ServicesModule: React.FC = () => {
 
   const openEditEditor = (s: PrintService, copy = false) => {
     resetEditorFeedback();
+    setTiers((s.bulkTiers ?? []).map(tier=>({key:nextTierKey.current++, minQty:String(tier.minQty), unitPrice:String(tier.unitPrice)})));
     setCopySource(copy ? s : undefined);
     setEditingId(copy ? undefined : s.id);
     setName(copy ? s.name + ' (copy)' : s.name);
@@ -219,6 +223,13 @@ export const ServicesModule: React.FC = () => {
     if (!canEdit || actionLock.current) return;
     if (!categoryAvailable) {
       setEditorError('Choose a service category before saving.');
+      return;
+    }
+    const bulkTiers = documentRates ? [] : tiers.map(row=>({minQty:Number(row.minQty),unitPrice:Number(row.unitPrice)}));
+    if (!documentRates && (tiers.some(row=>!row.minQty.trim() || !row.unitPrice.trim()) ||
+        bulkTiers.some(tier=>!Number.isFinite(tier.minQty) || tier.minQty<=0 || !Number.isFinite(tier.unitPrice) || tier.unitPrice<0) ||
+        new Set(bulkTiers.map(tier=>tier.minQty)).size !== bulkTiers.length)) {
+      setEditorError('Each bulk tier needs a distinct positive minimum quantity and a nonnegative unit price.');
       return;
     }
     const bindings: PrintService['consumables'] = [];
@@ -303,7 +314,7 @@ export const ServicesModule: React.FC = () => {
         allowRushFee,
         rushFeePercent: rushFeePercent.trim() ? Number(rushFeePercent) : 25,
         defaultDesignFee: existing?.defaultDesignFee || 0,
-        bulkTiers: documentRates ? [] : existing?.bulkTiers || [],
+        bulkTiers,
         attributeGroups: documentRates ? makeDocumentGroups(printRows)
           : existing && !hasDocumentPricing(existing) ? existing.attributeGroups : [],
         consumables: bindings,
@@ -657,6 +668,30 @@ export const ServicesModule: React.FC = () => {
               onChange={(e) => setCostEstimate(e.target.value)}
             />
           </div>
+
+          {!documentRates && (
+            <fieldset className="space-y-2">
+              <legend>Bulk pricing</legend>
+              {tiers.map((tier,index)=>(
+                <div key={tier.key} className="flex flex-wrap items-end gap-2">
+                  {(['minQty','unitPrice'] as const).map(field=>(
+                    <Input key={field} type="number" step="any" required
+                      label={`${field==='minQty'?'Minimum quantity':'Unit price'} for tier ${index+1}`}
+                      value={tier[field]} onChange={event=>{
+                        const value=event.target.value;
+                        setTiers(rows=>rows.map(row=>row.key===tier.key?{...row,[field]:value}:row));
+                      }} />
+                  ))}
+                  <button type="button" aria-label={`Remove tier ${index+1}`}
+                    onClick={()=>setTiers(rows=>rows.filter(row=>row.key!==tier.key))}>Remove</button>
+                </div>
+              ))}
+              <Button type="button" variant="outline" onClick={()=>{
+                const key=nextTierKey.current++;
+                setTiers(rows=>[...rows,{key,minQty:'',unitPrice:''}]);
+              }}>Add bulk tier</Button>
+            </fieldset>
+          )}
 
           {!documentRates && pricingMethod === 'formula' && (
             <Input
