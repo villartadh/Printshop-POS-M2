@@ -444,6 +444,8 @@ async function main(){
     }),200);
     const headers = {Authorization:'Bearer '+cashier.token};
     verifyResponse(await request('/api/equipment-checklist',{headers}),403);
+    verifyResponse(await request('/api/supplier-documents?supplier=Synthetic',{headers}),403);
+    verifyResponse(await request('/api/supplier-documents/example/download',{headers}),403);
     verifyResponse(await request('/api/equipment-checklist',{method:'PUT',headers,body:{action:'save',revision:'',name:'Forbidden',kind:'equipment',ready:false}}),403);
     verifyResponse(await request('/api/supplier-csv',{method:'POST',body:{action:'preview',csv:'sku,supplier\nSKU,Forbidden'},headers}),403);
     const bootstrap = await request('/api/bootstrap',{headers});
@@ -761,6 +763,34 @@ async function main(){
 
     assert.equal((await state()).inventory.find(i=>i.id===item.id).quantityOnHand,0);
   });
+  await check('supplier documents are private, bounded and survive restart',async()=>{
+    const supplier='Synthetic document supplier';
+    await write('/inventory',{name:'Document test item',supplier,unit:'sheet',quantityOnHand:0});
+    const payload={supplier,name:'Synthetic quote.pdf',kind:'quotation',base64:Buffer.from('%PDF-1.4\n%%EOF\n').toString('base64')};
+    const listings='/api/supplier-documents?supplier='+encodeURIComponent(supplier);
+    verifyResponse(await request(listings),401);
+    await write('/supplier-documents',{...payload,supplier:'Unassigned sample supplier'},404);
+    await write('/supplier-documents',{...payload,name:'../test.pdf'},400);
+    await write('/supplier-documents',{...payload,name:'different.png'},400);
+    await write('/supplier-documents',{...payload,base64:Buffer.alloc(1048577).toString('base64')},400);
+    const document=await write('/supplier-documents',payload,201);
+    assert.equal((await write('/supplier-documents',payload,200)).id,document.id);
+    await stop();await start();
+    const response=verifyResponse(await request(listings,{auth:true}),200);
+    assert.deepEqual(response.files,[document]);
+    const url='/api/supplier-documents/'+document.id+'/download';
+    verifyResponse(await request(url),401);
+    const file=await request(url,{auth:true});
+    assert.equal(file.status,200);
+    assert.equal(file.body,Buffer.from(payload.base64,'base64').toString());
+    assert.match(file.headers.get('content-disposition'),/^attachment/);
+    assert.equal(file.headers.get('x-content-type-options'),'nosniff');
+    assert.equal(file.headers.get('cache-control'),'no-store');
+    const duplicate=await write('/supplier-documents',{...payload,kind:'invoice'},201);
+    await write('/supplier-documents/'+duplicate.id,undefined,200,'DELETE');
+    verifyResponse(await request('/api/supplier-documents/'+duplicate.id+'/download',{auth:true}),404);
+    assert.equal((await state()).inventory.find(i=>i.name==='Document test item').quantityOnHand,0);
+  });
   await check('complete item history pagination beyond bootstrap limits',async()=>{
     const item=await write('/inventory',{name:'Synthetic Long History',unit:'sheet',quantityOnHand:0});
     const db=new DatabaseSync(path.join(sandbox,'data','printshop-pos.db'));
@@ -876,12 +906,12 @@ async function main(){
     snapshot(live,target);
     const a=new DatabaseSync(live,{readOnly:true}),b=new DatabaseSync(target,{readOnly:true});
     try{
-      assert.equal(b.prepare('PRAGMA user_version').get().user_version,4);
-      for(const table of ["transaction_request_identities","inventory_mutation_results","applied_mutations","users","sessions","app_settings","categories","services","supply_categories","inventory_items","stock_movements","customers","transactions","order_conversions","print_jobs","expenses","cashier_shifts","transaction_reversals","drawer_movement_requests","balance_collection_requests","balance_collections","audit_logs","inventory_alert_epochs","inventory_alert_reads","monetary_request_cancellations","supplier_orders"]){
+      assert.equal(b.prepare('PRAGMA user_version').get().user_version,5);
+      for(const table of ["transaction_request_identities","inventory_mutation_results","applied_mutations","users","sessions","app_settings","categories","services","supply_categories","inventory_items","stock_movements","customers","transactions","order_conversions","print_jobs","expenses","cashier_shifts","transaction_reversals","drawer_movement_requests","balance_collection_requests","balance_collections","audit_logs","inventory_alert_epochs","inventory_alert_reads","monetary_request_cancellations","supplier_orders","supplier_documents"]){
         const query='SELECT * FROM '+table+' ORDER BY rowid';
         assert.deepEqual(b.prepare(query).all(),a.prepare(query).all(),table);
       }
-      for(const table of ['transaction_request_identities','balance_collection_requests','drawer_movement_requests','inventory_mutation_results','stock_movements','audit_logs','monetary_request_cancellations','supplier_orders'])assert.ok(b.prepare('SELECT COUNT(*) AS n FROM '+table).get().n>0,table);
+      for(const table of ['transaction_request_identities','balance_collection_requests','drawer_movement_requests','inventory_mutation_results','stock_movements','audit_logs','monetary_request_cancellations','supplier_orders','supplier_documents'])assert.ok(b.prepare('SELECT COUNT(*) AS n FROM '+table).get().n>0,table);
     }finally{a.close();b.close();}
     const missingOrders = path.join(sandbox, 'missing-orders.db');
     fs.copyFileSync(target, missingOrders);
@@ -898,6 +928,9 @@ async function main(){
     assert.equal(exported.schemaVersion,'1.2.0');assert.equal(exported.restorable,false);assert.equal(exported.exportKind,'business-data-only');
     assert.ok(exported.supplier_orders.some(order=>JSON.parse(order.lines_json).length>0));
     assert.ok(exported.supplier_orders.every(order=>!('request_json' in order)));
+    assert.ok(exported.supplier_documents.some(doc=>doc.name==='Synthetic quote.pdf'));
+    assert.ok(exported.supplier_documents.every(doc=>!('file_bytes' in doc)&&!('digest' in doc)));
+
     for(const table of ['stock_movements','cashier_shifts','transaction_reversals','balance_collections','audit_logs','transactions','customers'])assert.ok(Array.isArray(exported[table]),table);
     for(const table of ['transaction_request_identities','balance_collection_requests','drawer_movement_requests','inventory_mutation_results','applied_mutations','inventory_alert_reads','inventory_alert_epochs','monetary_request_cancellations'])assert.ok(!(table in exported),table);
     verifyResponse(await request('/api/backup/export'),401);

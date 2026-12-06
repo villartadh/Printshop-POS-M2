@@ -28,7 +28,7 @@ db.pragma('foreign_keys = ON');
 
 export function initDatabase() {
   const schemaVersion=Number(db.pragma('user_version',{simple:true}));
-  if(![0,1,2,3,4].includes(schemaVersion))throw new Error('Unsupported Printshop POS database schema version: '+schemaVersion);
+  if(![0,1,2,3,4,5].includes(schemaVersion))throw new Error('Unsupported Printshop POS database schema version: '+schemaVersion);
   if(schemaVersion>=1){
     const currentTables=["transaction_request_identities","inventory_mutation_results","applied_mutations","users","sessions","app_settings","categories","services","supply_categories","inventory_items","stock_movements","customers","transactions","order_conversions","print_jobs","expenses","cashier_shifts","transaction_reversals","drawer_movement_requests","balance_collection_requests","balance_collections","audit_logs","inventory_alert_epochs","inventory_alert_reads"];
 const criticalColumns={"transactions":["id","client_mutation_id","receipt_snapshot_json","payments_json","balance_due"],"inventory_items":["id","reserved_quantity","archived_at","archive_reason","minimum_threshold"],"stock_movements":["id","inventory_item_id","purchase_unit_cost","quantity_before","quantity_delta"],"transaction_request_identities":["mutation_id","actor_id","transaction_id","request_digest"],"balance_collection_requests":["mutation_id","actor_id","customer_id","amount","outstanding_after"],"drawer_movement_requests":["mutation_id","actor_id","shift_id","movement_type","amount","reason","movement_id","expected_after"],"inventory_mutation_results":["id","actor_id","request_json","result_json"],"balance_collections":["id","transaction_id","customer_id","shift_id","amount"],"inventory_alert_epochs":["item_id","epoch"],"inventory_alert_reads":["user_id","item_id","epoch"]};
@@ -45,6 +45,10 @@ const requiredTriggers=['inventory_alert_insert','inventory_alert_transition'];
     if(schemaVersion>=4 || tables.has('customer_creation_requests')) {
       currentTables.push('customer_creation_requests');
       Object.assign(criticalColumns,{customer_creation_requests:['mutation_id','actor_id','request_digest','customer_id','customer_name','created_at']});
+    }
+    if(schemaVersion>=5 || tables.has('supplier_documents')) {
+      currentTables.push('supplier_documents');
+      Object.assign(criticalColumns,{supplier_documents:['id','supplier_key','name','kind','digest','byte_count','file_bytes','created_at']});
     }
     if(currentTables.some(t=>!tables.has(t)))throw new Error('Current database schema incomplete. Restore a verified backup; do not recreate missing tables.');
     for(const [table,columns] of Object.entries(criticalColumns)){
@@ -165,6 +169,18 @@ const requiredTriggers=['inventory_alert_insert','inventory_alert_transition'];
       is_demo INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS supplier_documents (
+      id TEXT PRIMARY KEY,
+      supplier_key TEXT NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('quotation','invoice','agreement','other')),
+      digest TEXT NOT NULL,
+      byte_count INTEGER NOT NULL CHECK(byte_count BETWEEN 8 AND 1048576),
+      file_bytes BLOB NOT NULL CHECK(length(file_bytes)=byte_count),
+      created_at TEXT NOT NULL,
+      UNIQUE(supplier_key,kind,digest)
     );
 
     CREATE TABLE IF NOT EXISTS supplier_orders (
@@ -450,7 +466,7 @@ const requiredTriggers=['inventory_alert_insert','inventory_alert_transition'];
   }
   // Stamp only after all additive migrations and initialization finish successfully.
   db.exec(CUSTOMER_REQUEST_SCHEMA);
-  db.pragma('user_version = 4');
+  db.pragma('user_version = 5');
 }
 
 export function seedDemoDataset() {

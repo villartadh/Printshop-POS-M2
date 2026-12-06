@@ -60,9 +60,9 @@ test('versioned incomplete and unknown future database schemas are rejected',()=
    db.exec('PRAGMA user_version=1');
   }finally{db.close();}
   assert.throws(()=>verify(file),/missing required tables/);
-  const newer=new DatabaseSync(file);try{newer.exec('PRAGMA user_version=4');}finally{newer.close();}
+  const newer=new DatabaseSync(file);try{newer.exec('PRAGMA user_version=5');}finally{newer.close();}
   assert.throws(()=>verify(file),/missing required tables/);
-  const future=new DatabaseSync(file);try{future.exec('PRAGMA user_version=5');}finally{future.close();}
+  const future=new DatabaseSync(file);try{future.exec('PRAGMA user_version=6');}finally{future.close();}
   assert.throws(()=>verify(file),/Unsupported/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

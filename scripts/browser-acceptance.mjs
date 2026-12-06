@@ -439,6 +439,33 @@ try {
     assert.equal((await api('/bootstrap')).inventory.find(item => item.name === 'Synthetic Alert Paper').quantityOnHand, 100);
     await click('POS Terminal');
   });
+  await check('add, filter, download and remove a private supplier document',async()=>{
+    await click('Inventory Management');
+    await click('Supplier directory');
+    await page.getByRole('button',{name:'Documents for Synthetic Paper Supplier',exact:true}).click();
+    const docs=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Supplier documents',exact:true})});
+    const contents='%PDF-1.4\n%%EOF\n';
+    await docs.getByLabel('Supplier document file').setInputFiles({name:'Synthetic quote.pdf',mimeType:'application/pdf',buffer:Buffer.from(contents)});
+    await docs.getByRole('button',{name:'Upload document'}).click();
+    const downloadButton=docs.getByRole('button',{name:'Download Synthetic quote.pdf'});
+    await downloadButton.waitFor();
+    await docs.getByLabel('Filter documents').selectOption('invoice');
+    await downloadButton.waitFor({state:'hidden'});
+    await docs.getByLabel('Filter documents').selectOption('quotation');
+    const event=page.waitForEvent('download');
+    await downloadButton.click();
+    const downloaded=await event;
+    assert.equal(await fs.readFile(await downloaded.path(),'utf8'),contents);
+    await docs.getByRole('button',{name:'Remove Synthetic quote.pdf'}).click();
+    await docs.getByRole('button',{name:'Keep document'}).click();
+    await downloadButton.waitFor();
+    await docs.getByRole('button',{name:'Remove Synthetic quote.pdf'}).click();
+    await docs.getByRole('button',{name:'Confirm removal'}).click();
+    await downloadButton.waitFor({state:'hidden'});
+    await docs.getByRole('button',{name:'Close dialog',exact:true}).click();
+    await page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Supplier directory',exact:true})}).getByRole('button',{name:'Close dialog',exact:true}).click();
+    await click('POS Terminal');
+  });
   await check('cart editing, CSS viewports and cash checkout',async()=>{
     await waitText('Synthetic Print');
     await page.getByText('Synthetic Print',{exact:true}).first().click();

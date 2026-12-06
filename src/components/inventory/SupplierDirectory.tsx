@@ -1,3 +1,4 @@
+import { SupplierDocuments } from './SupplierDocuments.tsx';
 import React, { useMemo, useState } from 'react';
 import { extractSupplierInfo } from '../../shared/inventoryModel.ts';
 import type { InventoryItem } from '../../types/inventory.ts';
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export function SupplierDirectory({ items, onClose, onSelect }: Props) {
+  const [documentSupplier,setDocumentSupplier] = useState<string|null>(null);
   const [comparing, setComparing] = useState(false);
   const [search, setSearch] = useState('');
   const [reorderSupplier, setReorderSupplier] = useState<string | null>(null);
@@ -36,6 +38,7 @@ export function SupplierDirectory({ items, onClose, onSelect }: Props) {
     });
     return matches.length ? [{ name, matches }] : [];
   });
+  if (documentSupplier !== null) return <SupplierDocuments supplier={documentSupplier} onClose={() => setDocumentSupplier(null)} />;
   if (comparing) return <SupplierComparison groups={directory} onClose={() => setComparing(false)} />;
   if (reorderSupplier !== null) {
     return <ReorderRequestModal supplierName={reorderSupplier} onClose={() => setReorderSupplier(null)} />;
@@ -50,6 +53,8 @@ export function SupplierDirectory({ items, onClose, onSelect }: Props) {
         <section key={name} className="mt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">{name}</h3>
+            <Button variant="outline" size="sm" onClick={() => setDocumentSupplier(name)}
+              aria-label={`Documents for ${name}`}>Documents</Button>
             <Button variant="outline" size="sm" onClick={() => setReorderSupplier(name)}
               aria-label={`Review reorder for ${name}`}>Review reorder</Button>
           </div>
