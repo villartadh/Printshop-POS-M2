@@ -29,6 +29,7 @@ import { SupplierOrderHistory } from '../../components/inventory/SupplierOrderHi
 import { SupplierDirectory } from '../../components/inventory/SupplierDirectory.tsx';
 import { InventoryTable } from '../../components/inventory/InventoryTable.tsx';
 import { ReorderRequestModal } from '../../components/inventory/ReorderRequestModal.tsx';
+import { previewInventoryLabel } from '../../services/inventoryLabel.ts';
 import { ReceiveByCode } from '../../components/inventory/ReceiveByCode.tsx';
 import { InventoryDemand } from '../../components/inventory/InventoryDemand.tsx';
 import { InventoryHistory } from '../../components/inventory/InventoryHistory.tsx';
@@ -687,6 +688,10 @@ export const InventoryModule: React.FC = () => {
         footer={
           detailItem ? (
             <>
+              {canEditCatalog && <Button size="sm" variant="outline" onClick={() => {
+                try { previewInventoryLabel(detailItem, inventory); }
+                catch (error) { notify(error instanceof Error ? error.message : 'Could not open the material label.', 'error'); }
+              }}>Print material label</Button>}
               {canEditCatalog && (
                 <Button
                   variant="secondary"

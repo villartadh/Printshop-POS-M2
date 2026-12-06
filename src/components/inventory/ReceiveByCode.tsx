@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { InventoryItem } from '../../types/inventory.ts';
+import { materialsForReceivingCode } from '../../shared/inventoryReceivingCode.ts';
 import { Modal } from '../ui/Overlays.tsx';
 import { Button, Input } from '../ui/Primitives.tsx';
 
@@ -15,9 +16,7 @@ export function ReceiveByCode({items, onSelect, onClose}: {
     event.preventDefault();
     const value = code.trim();
     if (!value) return;
-    const sku = value.toLowerCase();
-    const matches = items.filter(item => !item.archivedAt &&
-      (item.barcode === value || item.sku.toLowerCase() === sku));
+    const matches = materialsForReceivingCode(items, value);
     if (matches.length === 1) onSelect(matches[0]);
     else setError(matches.length ? 'Multiple materials match. Check the code or select the material from Inventory.' : 'No active material matches this code.');
   }

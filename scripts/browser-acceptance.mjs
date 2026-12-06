@@ -5,6 +5,8 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
+import jsQR from 'jsqr';
+import {PNG} from 'pngjs';
 import {chromium} from 'playwright';
 import {acceptanceEnv, assertInstance, freePort} from './acceptance.mjs';
 import {paperLayout} from '../src/shared/printDocument.ts';
@@ -665,6 +667,29 @@ try {
     const item = await api('/inventory', {name:'Synthetic Receiving Paper', unit:'sheet', sku:'SCAN-PAPER', barcode:'0001234', quantityOnHand:6});
     await api('/inventory', {name:'Synthetic Receiving Ink', unit:'ml', sku:'SCAN-INK', barcode:'SCAN-PAPER', quantityOnHand:1});
     await page.reload(); await signIn(); await click('Inventory Management');
+    async function readPrintedCode(name, expected) {
+      await page.getByText(name,{exact:true}).filter({visible:true}).first().click();
+      const popup = page.waitForEvent('popup');
+      await click('Print material label');
+      const label = await popup;
+      try {
+        const paper = label.locator('main');
+        await paper.getByText(name,{exact:true}).waitFor();
+        await paper.getByText(expected,{exact:true}).waitFor();
+        const symbol = paper.getByRole('img',{name:'Receiving QR code'});
+        const image = PNG.sync.read(await symbol.screenshot());
+        const decoded = jsQR(new Uint8ClampedArray(image.data), image.width, image.height)?.data;
+        assert.equal(decoded, expected);
+        await label.emulateMedia({media:'print'});
+        assert.equal(await label.locator('aside').isVisible(),false);
+        return decoded;
+      } finally {
+        await label.close();
+        await click('Close dialog');
+      }
+    }
+    const scanned = await readPrintedCode(item.name, '0001234');
+    await readPrintedCode('Synthetic Receiving Ink', 'SCAN-INK');
     await click('Receive by code');
     const code = page.getByLabel('Scan barcode or enter SKU');
     for (const [value, message] of [['1234', 'No active material matches'], ['SCAN-PAPER', 'Multiple materials match']]) {
@@ -676,7 +701,7 @@ try {
     await page.getByText('Adjust Stock · Synthetic Receiving Ink', {exact:true}).waitFor();
     await click('Cancel');
     await click('Receive by code');
-    await code.fill('0001234'); await code.press('Enter');
+    await code.fill(scanned); await code.press('Enter');
     const review = page.getByRole('dialog').filter({hasText:'Adjust Stock · Synthetic Receiving Paper'});
     const qty = review.getByLabel('Quantity (sheet)');
     assert.equal(await qty.inputValue(), '1');
