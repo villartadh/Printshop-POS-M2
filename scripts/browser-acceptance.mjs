@@ -950,18 +950,38 @@ try {
     assert.equal(await editor.getByLabel('Price document printing by paper size and color').isDisabled(),true);
     await editor.getByRole('button',{name:'Save Service',exact:true}).click();
     await editor.waitFor({state:'hidden'});
-    const saved=(await api('/bootstrap')).services.find(s=>s.sku==='SYNTH-TIER-OPTIONS');
+    const catalog = await api('/bootstrap');
+    const currency = catalog.settings.taxAndCurrency.currencySymbol;
+    const saved=catalog.services.find(s=>s.sku==='SYNTH-TIER-OPTIONS');
     assert.ok(saved?.requiresConfiguration);
     assert.equal(saved.attributeGroups[0].options[1].priceDelta,2);
     await click('POS Terminal');
     await page.getByRole('button').filter({has:page.getByText('Synthetic Tiered Binding',{exact:true})}).first().click();
     const config=page.getByRole('dialog');
     const more=config.getByRole('button',{name:'Increase quantity',exact:true});
-    for(let i=0;i<4;i++)await more.click();
+    for(let i=0;i<3;i++)await more.click();
     await config.getByRole('button',{name:/^Premium Finish/}).click();
-    await config.getByRole('button',{name:/Add to Order.*50\.00/}).click();
+    await config.getByRole('button',{name:/Add to Order.*56\.00/}).click();
+    // Cross the five-unit threshold in both directions on the cashier's cart.
+    const cartLine = page.getByText('Premium Finish', {exact:true}).locator('../..');
+    await cartLine.getByText(currency + '56.00', {exact:true}).waitFor();
+    await click('Increase quantity');
+    await cartLine.getByText(currency + '50.00', {exact:true}).waitFor();
+    await click('Decrease quantity');
+    await cartLine.getByText(currency + '56.00', {exact:true}).waitFor();
+    await click('Increase quantity');
+    await cartLine.getByText(currency + '50.00', {exact:true}).waitFor();
+
+    const verifyDocumentLine = async () => {
+      const paper = page.locator('#printable-document');
+      const item = paper.getByText(saved.name, {exact:true}).locator('../..');
+      await item.getByText('Premium Finish', {exact:true}).waitFor();
+      await item.getByText('5 ' + saved.unitLabel + ' × ' + currency + '10.00', {exact:true}).waitFor();
+      await item.getByText(currency + '50.00', {exact:true}).waitFor();
+    };
     await click('Quote');
     await waitText('Document & Receipt Preview');
+    await verifyDocumentLine();
     await click('Close');
     const quote=(await api('/bootstrap')).transactions.find(t=>t.type==='quotation'&&t.items.some(x=>x.serviceId===saved.id));
     assert.equal(quote.items[0].lineSubtotal,50);
@@ -972,10 +992,13 @@ try {
     await tender.fill(String(quote.totalAmount));
     await click('Complete Payment');
     await waitText('Document & Receipt Preview');
+    await verifyDocumentLine();
     await click('Close');
     const after=(await api('/bootstrap')).transactions;
     const sale=after.find(t=>t.id===after.find(q=>q.id===quote.id)?.convertedSaleId);
     assert.ok(sale);
+    assert.equal(sale.items[0].unitPrice,10);
+    assert.equal(sale.items[0].effectiveQuantity,5);
     assert.equal(sale.totalAmount,quote.totalAmount);
     assert.equal(sale.items[0].lineSubtotal,50);
     assert.equal(sale.items[0].config.selectedAttributes.finishing,saved.attributeGroups[0].options[1].id);
