@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Wallet } from 'lucide-react';
 import {PendingFinancialCancellation} from '../../components/layout/PendingFinancialCancellation.tsx';
 import { useApp } from '../../context/AppContext.tsx';
+import { previewLoyaltyCard } from '../../services/loyaltyCardPrint.ts';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import type { Customer, CustomerGroup } from '../../shared/types.ts';
 import { Button, Card, Input, Select, StatusIndicator } from '../../components/ui/Primitives.tsx';
@@ -19,6 +20,7 @@ export const CustomersModule: React.FC = () => {
     collectCustomerBalance,
     session,
     isOnline,
+    notify,
   } = useApp();
   const taxCurr = settings.taxAndCurrency;
 
@@ -199,6 +201,10 @@ export const CustomersModule: React.FC = () => {
       >
         {selected && (
           <div className="space-y-4">
+            <Button size="sm" variant="outline" type="button" onClick={() => {
+              try { previewLoyaltyCard(selected.id, selected.name, settings.branding.businessName); }
+              catch (error) { notify(error instanceof Error ? error.message : 'Cannot open loyalty card preview.', 'error'); }
+            }}>Print loyalty card</Button>
             <div className="grid grid-cols-3 gap-3">
               <Card>
                 <div className="text-xs text-[var(--pos-text-muted)]">Loyalty Points</div>

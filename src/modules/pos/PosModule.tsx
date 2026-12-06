@@ -9,6 +9,7 @@ import {
   Percent,
   Plus,
   Printer,
+  QrCode,
   RotateCcw,
   Search,
   ShoppingCart,
@@ -39,6 +40,7 @@ import { ServiceIcon } from '../../components/ui/ServiceIcon.tsx';
 import { ServiceConfigurator } from './ServiceConfigurator.tsx';
 import { CheckoutModal } from './CheckoutModal.tsx';
 import { QuickPrintEstimate } from './QuickPrintEstimate.tsx';
+import { LoyaltyLookup } from '../../components/customers/LoyaltyLookup.tsx';
 import { ReceiptModal } from '../receipts/ReceiptModal.tsx';
 
 interface PosModuleProps {
@@ -83,6 +85,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
   const [printEstimateOpen, setPrintEstimateOpen] = useState(false);
   const [discountModalOpen, setDiscountModalOpen] = useState(false);
   const [recallModalOpen, setRecallModalOpen] = useState(false);
+  const [loyaltyLookupOpen, setLoyaltyLookupOpen] = useState(false);
   const [quickCustomerOpen, setQuickCustomerOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [receiptTxn, setReceiptTxn] = useState<Transaction | null>(null);
@@ -451,6 +454,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
       <div className="py-3 border-b border-[var(--pos-border)] flex items-center gap-2">
         <div className="flex-1 min-w-0">
           <Select
+            aria-label="Order customer"
             value={selectedCustomerId}
             onChange={(e) => setSelectedCustomerId(e.target.value)}
             options={[
@@ -462,6 +466,11 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
             ]}
           />
         </div>
+        <button type="button" aria-label="Look up loyalty card" title="Look up loyalty card"
+          disabled={Boolean(selectedCustomerId)} onClick={() => setLoyaltyLookupOpen(true)}
+          className="h-10 w-10 rounded border border-[var(--pos-border)] flex items-center justify-center shrink-0 disabled:opacity-50">
+          <QrCode className="w-4 h-4" />
+        </button>
         <button
           type="button"
           title="Quick add customer"
@@ -1014,6 +1023,12 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
           </div>
         )}
       </Modal>
+
+      {loyaltyLookupOpen && <LoyaltyLookup customers={customers}
+        onClose={() => setLoyaltyLookupOpen(false)} onSelect={id => {
+          if (!selectedCustomerId && customers.filter(c => c.id === id).length === 1) setSelectedCustomerId(id);
+          setLoyaltyLookupOpen(false);
+        }} />}
 
       {/* Quick Add Customer */}
       <Modal

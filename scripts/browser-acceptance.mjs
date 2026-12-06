@@ -810,6 +810,46 @@ try {
     assert.deepEqual(final.printJobs,accepted.printJobs);
     assert.equal(final.customers.find(c=>c.id===customer.id).outstandingBalance,0);
   });
+  await check('print loyalty card and select exact customer without recording a sale',async()=>{
+    const before=await api('/bootstrap');
+    const customer=before.customers.find(c=>c.name==='Synthetic Customer');
+    assert.ok(customer);
+    await click('Customers');
+    await waitText(customer.name);
+    await page.getByText(customer.name,{exact:true}).filter({visible:true}).first().click();
+    const popup=page.waitForEvent('popup');
+    await click('Print loyalty card');
+    const preview=await popup;
+    let scanned;
+    try {
+      const card=preview.getByRole('region',{name:'Loyalty member card'});
+      await card.getByText(customer.name,{exact:true}).waitFor();
+      const image=PNG.sync.read(await card.getByRole('img',{name:'Loyalty card QR code'}).screenshot());
+      scanned=jsQR(new Uint8ClampedArray(image.data),image.width,image.height)?.data;
+      assert.equal(scanned,'PSPOS:LOYALTY:1:'+customer.id);
+      assert.doesNotMatch(await card.innerText(),/outstanding|discount|points|balance/i);
+    } finally { await preview.close(); }
+    await click('Close dialog');
+    await click('POS Terminal');
+    await click('Look up loyalty card');
+    const lookup=page.getByRole('dialog').filter({has:page.getByLabel('Loyalty card code')});
+    const field=lookup.getByLabel('Loyalty card code');
+    await field.fill('PSPOS:LOYALTY:1:unlisted-member');
+    await field.press('Enter');
+    await lookup.getByRole('alert').waitFor();
+    assert.equal(await lookup.getByRole('button',{name:'Use this customer'}).count(),0);
+    await field.fill(scanned);
+    await field.press('Enter');
+    await lookup.getByRole('status').getByText(customer.name,{exact:true}).waitFor();
+    const selector=page.getByLabel('Order customer',{exact:true}).filter({visible:true});
+    assert.equal(await selector.inputValue(),'');
+    await lookup.getByRole('button',{name:'Use this customer'}).click();
+    assert.equal(await selector.inputValue(),customer.id);
+    const after=await api('/bootstrap');
+    assert.deepEqual(after.customers,before.customers);
+    assert.deepEqual(after.transactions,before.transactions);
+    await selector.selectOption('');
+  });
   await check('drawer adjustment survives incomplete acknowledgment and reload',async()=>{
     const before=await api('/bootstrap');
     const shift=before.shifts.find(s=>s.status==='open');
