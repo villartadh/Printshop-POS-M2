@@ -917,10 +917,17 @@ try {
     await editor.getByLabel('Service Name',{exact:true}).fill('Synthetic Tiered Binding');
     await editor.getByLabel('SKU / Barcode').fill('SYNTH-TIER-OPTIONS');
     await editor.getByLabel('Category',{exact:true}).selectOption(category.id);
+    await editor.getByLabel(/Estimated Cost/).fill('3');
+    await editor.getByLabel(/Base Price/).fill('0');
+    await editor.getByText(/Estimated profit per unit .*3\.00 · Margin —/).waitFor();
+    await editor.getByLabel(/Base Price/).fill('2');
+    await editor.getByText(/Estimated profit per unit .*1\.00 · Margin -50\.0%/).waitFor();
     await editor.getByLabel(/Base Price/).fill('12');
     await editor.getByRole('button',{name:'Add bulk tier',exact:true}).click();
     await editor.getByLabel('Minimum quantity for tier 1').fill('5');
     await editor.getByLabel('Unit price for tier 1').fill('8');
+    await editor.getByText(/Estimated profit per unit .*9\.00 · Margin 75\.0%/).waitFor();
+    await editor.getByText(/Estimated profit per unit .*5\.00 · Margin 62\.5%/).waitFor();
     await editor.getByLabel('Add option group',{exact:true}).selectOption('finishing');
     const add=editor.getByRole('button',{name:'Add option: finishing',exact:true});
     await add.click();await add.click();

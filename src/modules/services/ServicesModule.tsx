@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext.tsx';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import { documentRows, hasDocumentPricing, isPaperMaterial, makeDocumentGroups, PAPER_SIZES, PRINT_MODES,
   type DocumentRow, type PaperSize, type PrintMode } from '../../shared/documentPrinting.ts';
-import type { PricingMethod, PrintService, ServiceAttributeGroup } from '../../shared/types.ts';
+import type { PricingMethod, PrintService, ServiceAttributeGroup, TaxAndCurrencyConfig } from '../../shared/types.ts';
 import { Button, Card, Input, Select, StatusIndicator } from '../../components/ui/Primitives.tsx';
 import { DataTable } from '../../components/ui/DataTable.tsx';
 import { Modal } from '../../components/ui/Overlays.tsx';
@@ -53,6 +53,17 @@ const PRICING_METHODS: Array<{ value: PricingMethod; label: string }> = [
   { value: 'tiered_bulk', label: 'Bulk Tiered Pricing' },
   { value: 'formula', label: 'Formula-Based Pricing' },
 ];
+
+function RateMargin({rate, cost, currency}: {rate:string|number; cost:string|number; currency:TaxAndCurrencyConfig}) {
+  if (rate === '' || cost === '') return null;
+  const price = Number(rate), estimate = Number(cost);
+  if (!Number.isFinite(price) || !Number.isFinite(estimate) || price < 0 || estimate < 0) return null;
+  const profit = price - estimate;
+  const margin = price > 0 ? (100 * profit / price).toFixed(1) + '%' : '—';
+  return <div className="text-xs font-normal text-[var(--pos-text-muted)]">
+    Estimated profit per unit {formatCurrency(profit, currency)} · Margin {margin}
+  </div>;
+}
 
 export const ServicesModule: React.FC = () => {
   const {
@@ -477,9 +488,10 @@ export const ServicesModule: React.FC = () => {
                 label: 'Base Rate',
                 align: 'right',
                 render: (s) => (
-                  <span className="font-mono-num font-semibold">
+                  hasDocumentPricing(s) ? <span>Rates by paper and color</span> : <div className="font-mono-num font-semibold">
                     {formatCurrency(s.basePrice, taxCurr)} / {s.unitLabel}
-                  </span>
+                    {canEdit && <RateMargin rate={s.basePrice} cost={s.costEstimate} currency={taxCurr} />}
+                  </div>
                 ),
               },
               {
@@ -697,6 +709,8 @@ export const ServicesModule: React.FC = () => {
             />
           </div>
 
+          {!documentRates && <RateMargin rate={basePrice} cost={costEstimate} currency={taxCurr} />}
+
           {!documentRates && (
             <fieldset className="space-y-2">
               <legend>Bulk pricing</legend>
@@ -710,6 +724,7 @@ export const ServicesModule: React.FC = () => {
                         setTiers(rows=>rows.map(row=>row.key===tier.key?{...row,[field]:value}:row));
                       }} />
                   ))}
+                  <RateMargin rate={tier.unitPrice} cost={costEstimate} currency={taxCurr} />
                   <button type="button" aria-label={`Remove tier ${index+1}`}
                     onClick={()=>setTiers(rows=>rows.filter(row=>row.key!==tier.key))}>Remove</button>
                 </div>
@@ -802,8 +817,10 @@ export const ServicesModule: React.FC = () => {
                       options={[{value:'',label:choices.length ? 'Choose bond paper' : 'Unavailable (relink or clear rates)'},
                         ...choices.map(item=>({value:item.id,label:`${item.name} · ${item.sku}`}))]} />
                     {PRINT_MODES.map(({id,label}) => (
-                      <Input key={id} label={`${size} ${label} / page`} type="number" step=".01" min=".01" max="1000000"
+                      <div key={id}><Input label={`${size} ${label} / page`} type="number" step=".01" min=".01" max="1000000"
                         value={row[id]} onChange={e=>updatePaper(size,{[id]:e.target.value})} />
+                        <RateMargin rate={row[id]} cost={costEstimate} currency={taxCurr} />
+                      </div>
                     ))}
                   </div>;
                 })}
