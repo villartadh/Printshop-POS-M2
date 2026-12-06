@@ -301,7 +301,12 @@ async function main(){
   });
   await check('cash refund preserves physical stock history and reconciles shift once', async () => {
     const url = '/transactions/'+paid.id+'/refund';
-    assert.equal((await write(url,{reason:'Synthetic refund'},200)).paymentStatus,'refunded');
+    await write(url,{reason:'   '},400);
+    assert.equal((await state()).transactions.find(t=>t.id===paid.id).paymentStatus,'paid');
+    const recorded=await write(url,{reason:'Synthetic refund'},200);
+    assert.equal(recorded.paymentStatus,'refunded');
+    assert.equal(recorded.refundReason,'Synthetic refund');
+    assert.deepEqual(recorded.receiptSnapshot,paid.receiptSnapshot);
     await write(url,{reason:'Duplicate refund'},409);
     const data = await state();
     assert.equal(data.inventory.find(i=>i.id===stock.id).quantityOnHand,18);

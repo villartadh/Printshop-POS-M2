@@ -674,7 +674,7 @@ try {
   });
   await check('historical receipt survives business identity change and reprint',async()=>{
     const original=await api('/bootstrap');
-    const sale=original.transactions.find(t=>t.type==='sale'&&t.totalAmount===40);
+    const sale=original.transactions.find(t=>t.type==='sale'&&t.totalAmount===40&&t.amountPaid>0);
     assert.ok(sale?.receiptSnapshot);
     assert.equal(sale.receiptSnapshot.branding.businessName,'Synthetic Browser Shop');
     const next={...original.settings,branding:{...original.settings.branding,businessName:'Renamed Synthetic Shop',address:'Changed synthetic address'}};
@@ -685,6 +685,18 @@ try {
     await click('Dashboard');
     await page.getByText(sale.receiptNumber,{exact:true}).filter({visible:true}).first().click();
     await waitText('Document & Receipt Preview');
+    const reversal = page.getByRole('form',{name:'Review sale reversal'});
+    await page.getByRole('button',{name:'Record Refund',exact:true}).click();
+    const confirmRefund=reversal.getByRole('button',{name:'Confirm refund record'});
+    assert.equal(await confirmRefund.isDisabled(),true);
+    await reversal.getByLabel('Reason',{exact:true}).fill('Synthetic cancellation review');
+    assert.equal(await confirmRefund.isDisabled(),true);
+    await reversal.getByRole('checkbox',{name:/already refunded/}).check();
+    assert.equal(await confirmRefund.isEnabled(),true);
+    await reversal.getByRole('button',{name:'Cancel review'}).click();
+    await reversal.waitFor({state:'hidden'});
+    assert.equal((await api('/bootstrap')).transactions.find(t=>t.id===sale.id).paymentStatus,sale.paymentStatus);
+
     const receipt=page.getByRole('dialog').locator('#printable-document');
     assert.match(await receipt.innerText(),/Synthetic Browser Shop/);
     assert.match(await receipt.innerText(),/Synthetic test address/);
