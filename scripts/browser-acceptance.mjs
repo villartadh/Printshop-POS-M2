@@ -559,6 +559,12 @@ try {
     assert.match(revenue,/80\.00/);
     const sale=state.transactions.find(t=>t.type==='sale'&&t.totalAmount===40);
     assert.ok(sale?.receiptSnapshot);
+    await click('Sales Overview');
+    const salesOverview=page.getByRole('region',{name:'Sales overview results'});
+    assert.match(await salesOverview.getByText('Billed sales',{exact:true}).locator('..').innerText(),/80\.00/);
+    const dailyRows = salesOverview.getByRole('list',{name:'Daily billed sales'}).getByRole('listitem');
+    const dailyMoney = await dailyRows.locator('span.font-semibold').allTextContents();
+    assert.equal(dailyMoney.reduce((sum, amount)=>sum+Number(amount.replace(/[^0-9.]/g,'')),0),80);
     await click('Sales Ledger');
     const ledger=page.getByRole('region',{name:'Sales ledger results'});
     const receiptButton=ledger.getByRole('button',{name:'Preview receipt '+sale.receiptNumber,exact:true});
@@ -576,6 +582,9 @@ try {
     await page.getByLabel('Report end date').fill('2000-01-02');
     await ledger.getByText('No sales in range',{exact:true}).waitFor();
     assert.equal(await receiptButton.count(),0);
+    await click('Sales Overview');
+    await salesOverview.getByText('No active sales in range',{exact:true}).waitFor();
+    assert.equal(await salesOverview.getByRole('list',{name:'Daily billed sales'}).count(),0);
   });
   await check('historical receipt survives business identity change and reprint',async()=>{
     const original=await api('/bootstrap');

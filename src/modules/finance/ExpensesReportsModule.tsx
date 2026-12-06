@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Plus, Printer, Trash2 } from 'lucide-react';
 import {PendingFinancialCancellation} from '../../components/layout/PendingFinancialCancellation.tsx';
 import { useApp } from '../../context/AppContext.tsx';
+import { summarizeSalesOverview } from '../../shared/salesOverview.ts';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import { downloadCsv } from '../../services/hardwareService.ts';
 import { apiRequest } from '../../services/apiClient.ts';
@@ -37,7 +38,7 @@ export const ExpensesReportsModule: React.FC = () => {
   const canDelete = session?.user.role === 'admin' || session?.user.role === 'manager';
 
   const [tab, setTab] = useState<
-    'overview' | 'sales' | 'expenses' | 'by_service' | 'by_cashier' | 'refunds'
+    'overview' | 'sales_overview' | 'sales' | 'expenses' | 'by_service' | 'by_cashier' | 'refunds'
   >('overview');
   const [dateFrom, setDateFrom] = useState(
     businessDate(new Date(Date.now() - 30 * 86400000)),
@@ -91,6 +92,7 @@ export const ExpensesReportsModule: React.FC = () => {
   const rangedTxns = useMemo(()=>ready ? report!.transactions : [],[ready,report]);
   const rangedExpenses = useMemo(()=>ready ? report!.expenses : [],[ready,report]);
 
+  const salesOverview = useMemo(() => summarizeSalesOverview(rangedTxns), [rangedTxns]);
   const salesPageCount = Math.max(1,Math.ceil(rangedTxns.length / SALES_PAGE_SIZE));
   const shownPage = Math.min(salesPage,salesPageCount);
   const salesOffset = (shownPage - 1) * SALES_PAGE_SIZE;
@@ -210,6 +212,7 @@ export const ExpensesReportsModule: React.FC = () => {
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
           {[
             { id: 'overview', label: 'Profit & Loss' },
+            { id: 'sales_overview', label: 'Sales Overview' },
             { id: 'sales', label: 'Sales Ledger' },
             { id: 'expenses', label: `Expenses (${rangedExpenses.length})` },
             { id: 'by_service', label: 'Service & Category' },
@@ -240,6 +243,37 @@ export const ExpensesReportsModule: React.FC = () => {
 
       {!ready && <Card><p role="status" className="text-sm">{reportError || 'Loading complete financial report…'}</p>{reportError && <Button size="sm" onClick={()=>setReload(v=>v+1)}>Retry report</Button>}</Card>}
       {ready && <div id="printable-document" className="space-y-4">
+        {tab === 'sales_overview' && (
+          <section aria-label="Sales overview results" className="space-y-3">
+            <Card>
+              <h2 className="text-sm font-semibold">Sales Overview</h2>
+              <p className="text-xs text-[var(--pos-text-muted)]">Philippine sale dates. Billed sales include tax and exclude voided or refunded sales. Collections are amounts paid on these sales, not all payments posted during the date range.</p>
+              {salesOverview.count === 0 ? <p className="mt-3 text-sm">No active sales in range</p> : (
+                <dl className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <div><dt className="text-xs">Sales count</dt><dd className="font-semibold">{salesOverview.count}</dd></div>
+                  <div><dt className="text-xs">Billed sales</dt><dd className="font-semibold">{formatCurrency(salesOverview.billedCents / 100, taxCurr)}</dd></div>
+                  <div><dt className="text-xs">Collected on these sales</dt><dd className="font-semibold">{formatCurrency(salesOverview.paidCents / 100, taxCurr)}</dd></div>
+                  <div><dt className="text-xs">Balance on these sales</dt><dd className="font-semibold">{formatCurrency(salesOverview.balanceCents / 100, taxCurr)}</dd></div>
+                </dl>
+              )}
+            </Card>
+            {salesOverview.count > 0 && <Card>
+              <h3 className="mb-1 text-sm font-semibold">Billed sales by day</h3>
+              {salesOverview.dayCount > salesOverview.days.length && <p className="mb-2 text-xs">Showing the latest 14 days with sales. Totals above cover the full selected range.</p>}
+              <ul aria-label="Daily billed sales" className="space-y-2">
+                {salesOverview.days.map(day => <li key={day.date} className="space-y-1">
+                  <div className="flex flex-wrap justify-between gap-2 text-xs">
+                    <span>{day.date} · {day.count} {day.count === 1 ? 'sale' : 'sales'}</span>
+                    <span className="font-semibold">{formatCurrency(day.billedCents / 100, taxCurr)}</span>
+                  </div>
+                  <div aria-hidden="true" className="h-2 rounded bg-slate-200 dark:bg-slate-700">
+                    <div className="h-full rounded bg-blue-600" style={{width: `${salesOverview.maxDailyCents > 0 ? Math.max(0, day.billedCents) / salesOverview.maxDailyCents * 100 : 0}%`}} />
+                  </div>
+                </li>)}
+              </ul>
+            </Card>}
+          </section>
+        )}
         {tab === 'overview' && (
           <>
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
