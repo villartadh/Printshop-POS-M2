@@ -348,6 +348,7 @@ const requiredTriggers=['inventory_alert_insert','inventory_alert_transition'];
   };
 
   // Additive migration: preserve all existing expense rows, including legacy backups.
+  ensureColumn('print_jobs', 'manual_request_digest', 'TEXT');
   ensureColumn('expenses', 'client_mutation_id', 'TEXT');
   ensureColumn('expenses', 'request_digest', 'TEXT');
   ensureColumn('expenses', 'actor_id', 'TEXT');

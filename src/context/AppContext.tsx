@@ -179,7 +179,7 @@ interface AppContextValue {
   deleteCategory: (id: string) => Promise<void>;
   saveService: (service: Partial<PrintService> & { copySourceId?: string }) => Promise<PrintService>;
   deleteService: (id: string) => Promise<void>;
-  createPrintJob: (job: Partial<PrintJob>) => Promise<PrintJob>;
+  createPrintJob: (job: Partial<PrintJob> & {clientMutationId?: string}) => Promise<PrintJob>;
   updatePrintJob: (
     id: string,
     patch: {
@@ -620,12 +620,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notify('Service deleted.', 'info');
   };
 
-  const createPrintJob = async (job: Partial<PrintJob>) => {
+  const createPrintJob = async (job: Partial<PrintJob> & {clientMutationId?: string}) => {
     const created = await apiRequest<PrintJob>('/api/print-jobs', {
       method: 'POST',
       body: JSON.stringify(job),
     });
-    setPrintJobs((prev) => [created, ...prev]);
+    setPrintJobs((prev) => [created, ...prev.filter(job => job.id !== created.id)]);
     notify(`Job Order ${created.jobOrderNumber} created.`, 'success');
     return created;
   };

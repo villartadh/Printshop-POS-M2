@@ -68,7 +68,7 @@ export async function apiRequest<T>(
       category: res.status === 401 ? 'auth' : 'sync',
       message: `${options.method || 'GET'} ${path}: ${errMsg}`,
     });
-    throw new Error(errMsg);
+    throw Object.assign(new Error(errMsg), {status:res.status});
   }
 
   return data as T;

@@ -814,6 +814,8 @@ async function main(){
     const exported=verifyResponse(response,200);
     assert.equal(response.headers.get('cache-control'),'no-store');
     assert.equal(exported.schemaVersion,'1.2.0');assert.equal(exported.restorable,false);assert.equal(exported.exportKind,'business-data-only');
+    assert.ok(exported.supplier_orders.some(order=>JSON.parse(order.lines_json).length>0));
+    assert.ok(exported.supplier_orders.every(order=>!('request_json' in order)));
     for(const table of ['stock_movements','cashier_shifts','transaction_reversals','balance_collections','audit_logs','transactions','customers'])assert.ok(Array.isArray(exported[table]),table);
     for(const table of ['transaction_request_identities','balance_collection_requests','drawer_movement_requests','inventory_mutation_results','applied_mutations','inventory_alert_reads','inventory_alert_epochs','monetary_request_cancellations'])assert.ok(!(table in exported),table);
     verifyResponse(await request('/api/backup/export'),401);
@@ -899,6 +901,29 @@ async function main(){
       assert.deepEqual(await getStock(),[6,3,7,7,4.75,0]);
     }
     await write('/shifts/'+docShift.id+'/close',{actualCash:24},200);
+  });
+  await check('manual job retries and operational history limits',async()=>{
+    const jobPayload = {title:'Retry job',customerName:'Synthetic',totalAmount:15,clientMutationId:randomUUID()};
+    const attempts = await Promise.all([1,2].map(()=>request('/api/print-jobs',{method:'POST',auth:true,body:jobPayload})));
+    assert.deepEqual(attempts.map(a=>a.status).sort(),[200,201]);
+    const job = attempts[0].body;
+    assert.equal(job.id,attempts[1].body.id);
+    await write('/print-jobs',{...jobPayload,title:'Different job'},409);
+    const active = await write('/shifts/start',{openingCash:1});
+    const fixture = new DatabaseSync(path.join(sandbox,'data','printshop-pos.db'));
+    try {
+      fixture.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<201)
+        INSERT INTO print_jobs(id,job_order_number,customer_name,title,production_status,payment_status,estimated_completion,deadline,created_at,updated_at)
+        SELECT 'limit-job-'||i,'LIMIT-'||i,'Fixture','Completed job','completed','paid','','','2099','2099' FROM n;
+        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<51)
+        INSERT INTO cashier_shifts(id,cashier_id,cashier_name,status,started_at)
+        SELECT 'limit-shift-'||i,'other','Fixture','closed','2099' FROM n`);
+    } finally {fixture.close();}
+    const snap = await state();
+    assert.equal(snap.printJobs.filter(x=>x.id===job.id).length,1);
+    assert.equal(snap.shifts.filter(x=>x.id===active.id).length,1);
+    assert.equal(snap.printJobs.filter(x=>x.id.startsWith('limit-job-')).length,200);
+    assert.equal(snap.shifts.filter(x=>x.id.startsWith('limit-shift-')).length,50);
   });
   await check('logout revokes session',async()=>{verifyResponse(await request('/api/auth/logout',{method:'POST',auth:true}),200);verifyResponse(await request('/api/bootstrap',{auth:true}),401);});
   await stop();report.status='PASS';

@@ -256,7 +256,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cart.length, printEstimateOpen]);
+  });
 
   const handleSaveOrder = async (type: 'held' | 'quotation') => {
     if (cart.length === 0 || !session) return;

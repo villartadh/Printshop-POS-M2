@@ -287,6 +287,10 @@ try {
     const item=await api('/inventory',{name:'Synthetic Alert Paper',unit:'sheet',quantityOnHand:100,reservedQuantity:90,reorderLevel:50,minimumThreshold:20,unitCost:2,supplier:'Synthetic Paper Supplier',reorderQuantity:40});
     assert.equal(item.minimumThreshold,20);
     await page.reload(); await signIn();
+    await click('Dashboard');
+    const shortage = page.getByText('Synthetic Alert Paper',{exact:true}).first();
+    await shortage.waitFor();
+    await shortage.locator('../..').getByText('10 sheet available',{exact:true}).waitFor();
     await click('Inventory notifications');
     const dialog=page.getByRole('dialog').filter({has:page.getByText('Inventory Notification Center',{exact:true})});
     await dialog.waitFor();
@@ -1221,6 +1225,41 @@ try {
     await click('Close dialog');
     await page.getByLabel('Search supplier directory').waitFor();
     await click('Close dialog');
+  });
+  await check('F9 holds the edited cart and notes', async()=>{
+    await click('POS Terminal');
+    await page.getByText('Synthetic Print',{exact:true}).first().click();
+    await click('Increase quantity');
+    await page.getByPlaceholder('Order note / job deadline...').fill('F9 current state');
+    await page.keyboard.press('F9');
+    await page.getByRole('heading',{name:'Current order (0)',exact:true}).waitFor();
+    const held = (await api('/bootstrap')).transactions.find(t=>t.type==='held'&&t.notes==='F9 current state');
+    assert.equal(held?.items[0].effectiveQuantity,2);
+  });
+  await check('manual ticket recovers after an unconfirmed submission', async()=>{
+    const timezone = await context.newCDPSession(page);
+    await timezone.send('Emulation.setTimezoneOverride',{timezoneId:'Asia/Manila'});
+    await click('Print Jobs');
+    await click('New Job Order');
+    const dialog = page.getByRole('dialog');
+    const hours = await dialog.getByLabel('Deadline').evaluate(el=>(new Date(el.value)-Date.now())/3600000);
+    assert.ok(hours>23.9 && hours<=24);
+    await dialog.getByLabel('Job Title').fill('Lost confirmation ticket');
+    await dialog.getByLabel('Customer Name').fill('Synthetic recovery');
+    await page.route('**/api/print-jobs',async route=>{
+      const upstream = await route.fetch();
+      assert.equal(upstream.status(),201);
+      await route.abort();
+    },{times:1});
+    await click('Create Job Order');
+    await dialog.getByRole('button',{name:'Retry saved job'}).and(page.locator(':enabled')).waitFor();
+    await page.reload(); await signIn(); await click('Print Jobs'); await click('New Job Order');
+    const replay = page.waitForResponse(r=>r.url().endsWith('/api/print-jobs')&&r.request().method()==='POST');
+    await click('Retry saved job');
+    assert.equal((await replay).status(),200);
+    await dialog.waitFor({state:'hidden'});
+    assert.equal((await api('/bootstrap')).printJobs.filter(j=>j.title==='Lost confirmation ticket').length,1);
+    await timezone.detach();
   });
   await check('logout and password login',async()=>{
     await page.getByRole('button',{name:'Lock Terminal / Switch User',exact:true}).filter({visible:true}).first().click();
