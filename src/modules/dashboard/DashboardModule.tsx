@@ -8,6 +8,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
+import { getAvailableStock, isLowStockItem } from '../../shared/inventoryModel.ts';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import { apiRequest } from '../../services/apiClient.ts';
 import type { ExpenseRecord, Transaction } from '../../shared/types.ts';
@@ -120,7 +121,7 @@ export const DashboardModule: React.FC = () => {
       (j) => !['completed', 'cancelled'].includes(j.productionStatus),
     ).length;
     const completedJobsCount = printJobs.filter((j) => j.productionStatus === 'completed').length;
-    const lowStockItems = inventory.filter((i) => i.quantityOnHand <= i.reorderLevel);
+    const lowStockItems = inventory.filter(isLowStockItem);
 
     // Build 7-day trend
     const trendPoints: Array<{ label: string; value: number }> = [];
@@ -394,8 +395,8 @@ export const DashboardModule: React.FC = () => {
                         </div>
                       </div>
                       <StatusIndicator
-                        tone={item.quantityOnHand <= 0 ? 'error' : 'warning'}
-                        label={`${item.quantityOnHand} ${item.unit}`}
+                        tone={getAvailableStock(item) <= 0 ? 'error' : 'warning'}
+                        label={`${getAvailableStock(item)} ${item.unit} available`}
                       />
                     </div>
                   ))}

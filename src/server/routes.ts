@@ -590,7 +590,9 @@ apiRouter.get('/bootstrap', requireAuth, (req:AuthenticatedRequest, res) => {
   ).map(mapTransactionRow);
 
   const printJobs = (
-    db.prepare('SELECT * FROM print_jobs ORDER BY created_at DESC LIMIT 200').all() as Array<
+    db.prepare(`SELECT * FROM print_jobs WHERE production_status NOT IN ('completed','cancelled')
+      OR id IN (SELECT id FROM print_jobs ORDER BY created_at DESC,id DESC LIMIT 200)
+      ORDER BY created_at DESC,id DESC`).all() as Array<
       Record<string, unknown>
     >
   ).map(mapPrintJobRow);
@@ -612,7 +614,9 @@ apiRouter.get('/bootstrap', requireAuth, (req:AuthenticatedRequest, res) => {
   }));
 
   const shifts = (
-    db.prepare('SELECT * FROM cashier_shifts ORDER BY started_at DESC LIMIT 50').all() as Array<
+    db.prepare(`SELECT * FROM cashier_shifts WHERE status='open'
+      OR id IN (SELECT id FROM cashier_shifts ORDER BY started_at DESC,id DESC LIMIT 50)
+      ORDER BY started_at DESC,id DESC`).all() as Array<
       Record<string, unknown>
     >
   ).map((s) => ({
@@ -1203,59 +1207,75 @@ for (const action of ['void', 'refund'] as const) {
 // ---------- PRINT JOBS ----------
 
 apiRouter.post('/print-jobs', requireAuth, (req: AuthenticatedRequest, res) => {
-  const j = req.body as Partial<PrintJob>;
+  const j = req.body as Partial<PrintJob> & { clientMutationId?: string };
   if (!j.title || !j.customerName) {
     return res.status(400).json({ error: 'Job title and customer name are required.' });
   }
-  const id = genId('job');
-  const joNumber = `JO-${id.slice(4)}`;
+  const key = j.clientMutationId;
+  if (key !== undefined && (typeof key !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(key)))
+    return res.status(400).json({ error: 'Invalid job request reference.' });
+  const hash = (values: unknown[]) => crypto.createHash('sha256').update(JSON.stringify(values)).digest('hex');
+  const id = key ? 'job_' + hash([req.authUser!.id, key]) : genId('job');
+  const joNumber = 'JO-' + (key ? genId('job') : id).slice(4);
   const now = new Date().toISOString();
   const total = Number(j.totalAmount);
   if (!Number.isFinite(total) || total < 0 || Number(j.depositAmount || 0) !== 0 || j.transactionId || j.paymentStatus || j.productionStatus) return res.status(400).json({error:'Manual jobs are unpaid quotations only. Record payments through POS.'});
-  if (j.customerId && !db.prepare('SELECT id FROM customers WHERE id=?').get(j.customerId)) return res.status(400).json({error:'Customer not found.'});
+
   const deposit = 0;
   const remaining = total;
   const paymentStatus = total === 0 ? 'paid' : 'unpaid';
 
-  db.prepare(`
-    INSERT INTO print_jobs (
-      id, job_order_number, transaction_id, customer_id, customer_name, customer_phone,
-      title, specifications, attachment_names_json, instructions, assigned_operator,
-      production_status, payment_status, total_amount, deposit_amount, remaining_balance,
-      estimated_completion, deadline, history_json, is_demo, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-  `).run(
-    id,
-    joNumber,
-    j.transactionId || null,
-    j.customerId || null,
-    j.customerName,
-    j.customerPhone || '',
-    j.title,
-    j.specifications || '',
-    JSON.stringify(j.attachmentNames || []),
-    j.instructions || '',
-    j.assignedOperator || req.authUser!.fullName,
-    'quotation',
-    paymentStatus,
-    total,
-    deposit,
-    remaining,
-    j.estimatedCompletion || new Date(Date.now() + 3600000 * 4).toISOString(),
-    j.deadline || new Date(Date.now() + 3600000 * 24).toISOString(),
-    JSON.stringify([
-      {
-        status: 'quotation',
-        changedBy: req.authUser!.fullName,
-        note: 'Job order logged',
-        timestamp: now,
-      },
-    ]),
-    now,
-    now,
-  );
-  const saved = db.prepare('SELECT * FROM print_jobs WHERE id = ?').get(id) as Record<string, unknown>;
-  res.status(201).json(mapPrintJobRow(saved));
+  const digest = key ? hash([j.title,j.customerName,j.customerId || null,j.customerPhone || '',j.specifications || '',
+    j.attachmentNames || [],j.instructions || '',j.assignedOperator || null,total,j.estimatedCompletion || null,j.deadline || null]) : null;
+  const result = db.transaction(() => {
+    const prior = key && db.prepare('SELECT * FROM print_jobs WHERE id=?').get(id) as Record<string, unknown> | undefined;
+    if (prior) return prior.manual_request_digest === digest
+      ? { status:200, body:mapPrintJobRow(prior) }
+      : { status:409, body:{error:'Job request reference already used with different details.'} };
+    if (j.customerId && !db.prepare('SELECT id FROM customers WHERE id=?').get(j.customerId))
+      return { status:400, body:{error:'Customer not found.'} };
+    db.prepare(`
+      INSERT INTO print_jobs (
+        id, job_order_number, transaction_id, customer_id, customer_name, customer_phone,
+        title, specifications, attachment_names_json, instructions, assigned_operator,
+        production_status, payment_status, total_amount, deposit_amount, remaining_balance,
+        estimated_completion, deadline, history_json, manual_request_digest, is_demo, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+    `).run(
+      id,
+      joNumber,
+      j.transactionId || null,
+      j.customerId || null,
+      j.customerName,
+      j.customerPhone || '',
+      j.title,
+      j.specifications || '',
+      JSON.stringify(j.attachmentNames || []),
+      j.instructions || '',
+      j.assignedOperator || req.authUser!.fullName,
+      'quotation',
+      paymentStatus,
+      total,
+      deposit,
+      remaining,
+      j.estimatedCompletion || new Date(Date.now() + 3600000 * 4).toISOString(),
+      j.deadline || new Date(Date.now() + 3600000 * 24).toISOString(),
+      JSON.stringify([
+        {
+          status: 'quotation',
+          changedBy: req.authUser!.fullName,
+          note: 'Job order logged',
+          timestamp: now,
+        },
+      ]),
+      digest,
+      now,
+      now,
+    );
+    const saved = db.prepare('SELECT * FROM print_jobs WHERE id = ?').get(id) as Record<string, unknown>;
+    return { status:201, body:mapPrintJobRow(saved) };
+  }).immediate();
+  res.status(result.status).json(result.body);
 });
 
 apiRouter.patch('/print-jobs/:id', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -2537,7 +2557,11 @@ apiRouter.get(
       inventory_items: db.prepare('SELECT * FROM inventory_items').all(),
       customers: db.prepare('SELECT * FROM customers').all(),
       transactions: db.prepare('SELECT * FROM transactions').all(),
-      print_jobs: db.prepare('SELECT * FROM print_jobs').all(),
+      print_jobs: db.prepare('SELECT * FROM print_jobs').all().map(row => {
+        const { manual_request_digest, ...job } = row as Record<string, unknown>;
+        return job;
+      }),
+      supplier_orders: db.prepare('SELECT sequence,supplier,reference,recorded_at,lines_json FROM supplier_orders ORDER BY sequence').all(),
       order_conversions: db.prepare('SELECT * FROM order_conversions').all(),
       expenses: db.prepare('SELECT id,category,description,amount,vendor,recorded_by,expense_date,is_demo,created_at,voided_at,voided_by,void_reason FROM expenses').all(),
       supply_categories:db.prepare('SELECT * FROM supply_categories').all(),
