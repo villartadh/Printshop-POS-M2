@@ -1376,7 +1376,10 @@ apiRouter.post('/inventory/:id/restore',requireAuth,requireRole(['admin','manage
 });
 
 // Use the durable ledger, not the latest 200 movements or mutable catalog recipes.
-apiRouter.get('/inventory/demand', requireAuth, requireRole(['admin','manager']), (_req,res)=>{
+apiRouter.get('/inventory/demand', requireAuth, requireRole(['admin','manager']), (req,res)=>{
+  const view = req.query.view;
+  if (view !== undefined && view !== 'early-reorder') return res.status(400).json({error:'Invalid demand view.'});
+  const earlyReorder = view === 'early-reorder';
   res.setHeader('Cache-Control','no-store');
   const now = Date.now();
   const end = new Date(now).toISOString();
@@ -1406,7 +1409,7 @@ apiRouter.get('/inventory/demand', requireAuth, requireRole(['admin','manager'])
         ROUND(0.60 * ROUND(recentUsed / 7.0,2) + 0.40 * ROUND(1.0 * usageTotal / activeSpanDays,2),2)
       END AS dailyRate
       FROM stock WHERE usageDays > 0 OR (threshold > 0 AND available <= threshold)
-    )
+    ), recommendations AS (
     SELECT id, name, unit, ROUND(usageTotal,2) AS used, available, threshold, leadDays,
       ROUND(available / NULLIF(dailyRate,0),1) AS runwayDays,
       CASE WHEN dailyRate > 0 AND available <= threshold + dailyRate * leadDays
@@ -1415,8 +1418,11 @@ apiRouter.get('/inventory/demand', requireAuth, requireRole(['admin','manager'])
         THEN MAX(orderQty, 2 * threshold - available)
         WHEN dailyRate > 0 THEN 0 END AS suggestedOrder
     FROM forecast
+    )
+    SELECT * FROM recommendations
+    WHERE ? = 0 OR (available > threshold AND leadDays > 0 AND runwayDays IS NOT NULL AND suggestedOrder > 0)
     ORDER BY (suggestedOrder > 0) IS TRUE DESC, runwayDays IS NULL, runwayDays, name COLLATE NOCASE, id LIMIT 101
-  `).all(recentStart,start,end,end);
+  `).all(recentStart,start,end,end,earlyReorder ? 1 : 0);
   const materials = rows.slice(0,100).map(entry => {
     const row = entry as Record<string, unknown> & { suggestedOrder: number | null };
     return { ...row, suggestedOrder: row.suggestedOrder === null ? null : Math.ceil(row.suggestedOrder) };
