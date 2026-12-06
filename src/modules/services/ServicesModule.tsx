@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext.tsx';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import { documentRows, hasDocumentPricing, isPaperMaterial, makeDocumentGroups, PAPER_SIZES, PRINT_MODES,
   type DocumentRow, type PaperSize, type PrintMode } from '../../shared/documentPrinting.ts';
-import type { PricingMethod, PrintService } from '../../shared/types.ts';
+import type { PricingMethod, PrintService, ServiceAttributeGroup, TaxAndCurrencyConfig } from '../../shared/types.ts';
 import { Button, Card, Input, Select, StatusIndicator } from '../../components/ui/Primitives.tsx';
 import { DataTable } from '../../components/ui/DataTable.tsx';
 import { Modal } from '../../components/ui/Overlays.tsx';
@@ -14,6 +14,16 @@ type PaperDraft = {material: string; bw: string; color: string};
 type PaperDrafts = Partial<Record<PaperSize, PaperDraft>>;
 const blankPaper = {material:'', bw:'', color:''};
 type ConsumableRow = { key: number; inventoryItemId: string; quantity: string };
+
+type GroupKey = ServiceAttributeGroup['key'];
+type OptionDraft = {id:string; label:string; price:string; multiplier?:number};
+type GroupDraft = {key:GroupKey; label:string; options:OptionDraft[]; defaultOptionId:string};
+const OPTION_GROUPS: ReadonlyArray<{value:GroupKey;label:string}> = [
+  {value:'finishing',label:'Finishing'}, {value:'materialType',label:'Material'},
+  {value:'paperType',label:'Paper type'}, {value:'paperThickness',label:'Paper thickness'},
+  {value:'paperSize',label:'Paper size'}, {value:'colorMode',label:'Print color'},
+  {value:'sides',label:'Print sides'},
+];
 
 const SERVICE_STARTERS: ReadonlyArray<{
   label: string;
@@ -43,6 +53,17 @@ const PRICING_METHODS: Array<{ value: PricingMethod; label: string }> = [
   { value: 'tiered_bulk', label: 'Bulk Tiered Pricing' },
   { value: 'formula', label: 'Formula-Based Pricing' },
 ];
+
+function RateMargin({rate, cost, currency}: {rate:string|number; cost:string|number; currency:TaxAndCurrencyConfig}) {
+  if (rate === '' || cost === '') return null;
+  const price = Number(rate), estimate = Number(cost);
+  if (!Number.isFinite(price) || !Number.isFinite(estimate) || price < 0 || estimate < 0) return null;
+  const profit = price - estimate;
+  const margin = price > 0 ? (100 * profit / price).toFixed(1) + '%' : '—';
+  return <div className="text-xs font-normal text-[var(--pos-text-muted)]">
+    Estimated profit per unit {formatCurrency(profit, currency)} · Margin {margin}
+  </div>;
+}
 
 export const ServicesModule: React.FC = () => {
   const {
@@ -91,6 +112,9 @@ export const ServicesModule: React.FC = () => {
   const [rushFeePercent, setRushFeePercent] = useState('25');
   const [isFavorite, setIsFavorite] = useState(false);
   const [consumables, setConsumables] = useState<ConsumableRow[]>([]);
+  const [tiers, setTiers] = useState<Array<{key:number; minQty:string; unitPrice:string}>>([]);
+  const nextTierKey = useRef(0);
+  const [optionGroups,setOptionGroups] = useState<GroupDraft[]>([]);
   const [documentRates, setDocumentRates] = useState(false);
   const [paperDrafts, setPaperDrafts] = useState<PaperDrafts>({});
   const nextConsumableKey = useRef(0);
@@ -121,6 +145,7 @@ export const ServicesModule: React.FC = () => {
 
   const openNewEditor = () => {
     resetEditorFeedback();
+    setTiers([]);
     setCopySource(undefined);
     setEditingId(undefined);
     setName('');
@@ -142,6 +167,7 @@ export const ServicesModule: React.FC = () => {
     setIsFavorite(false);
     setConsumables([]);
     setDocumentRates(false);
+    setOptionGroups([]);
     setPaperDrafts({});
     setEditorOpen(true);
   };
@@ -166,6 +192,7 @@ export const ServicesModule: React.FC = () => {
 
   const openEditEditor = (s: PrintService, copy = false) => {
     resetEditorFeedback();
+    setTiers((s.bulkTiers ?? []).map(tier=>({key:nextTierKey.current++, minQty:String(tier.minQty), unitPrice:String(tier.unitPrice)})));
     setCopySource(copy ? s : undefined);
     setEditingId(copy ? undefined : s.id);
     setName(copy ? s.name + ' (copy)' : s.name);
@@ -185,7 +212,12 @@ export const ServicesModule: React.FC = () => {
     setAllowRushFee(s.allowRushFee);
     setRushFeePercent(String(s.rushFeePercent));
     setIsFavorite(!copy && s.isFavorite);
-    setDocumentRates(hasDocumentPricing(s));
+    const pricedDocument=hasDocumentPricing(s);
+    setDocumentRates(pricedDocument);
+    setOptionGroups(pricedDocument ? [] : s.attributeGroups.map(g=>({
+      key:g.key,label:g.label,defaultOptionId:g.defaultOptionId,
+      options:g.options.map(o=>({id:o.id,label:o.label,price:String(o.priceDelta),multiplier:o.priceMultiplier})),
+    })));
     setPaperDrafts(Object.fromEntries(documentRows(s).map(r=>[r.size,{
       material:r.inventoryItemId, bw:String(r.rates.bw ?? ''), color:String(r.rates.color ?? ''),
     }])));
@@ -220,6 +252,25 @@ export const ServicesModule: React.FC = () => {
     if (!categoryAvailable) {
       setEditorError('Choose a service category before saving.');
       return;
+    }
+    const bulkTiers = documentRates ? [] : tiers.map(row=>({minQty:Number(row.minQty),unitPrice:Number(row.unitPrice)}));
+    if (!documentRates && (tiers.some(row=>!row.minQty.trim() || !row.unitPrice.trim()) ||
+        bulkTiers.some(tier=>!Number.isFinite(tier.minQty) || tier.minQty<=0 || !Number.isFinite(tier.unitPrice) || tier.unitPrice<0) ||
+        new Set(bulkTiers.map(tier=>tier.minQty)).size !== bulkTiers.length)) {
+      setEditorError('Each bulk tier needs a distinct positive minimum quantity and a nonnegative unit price.');
+      return;
+    }
+    const attributeGroups: ServiceAttributeGroup[] = [];
+    if (!documentRates) for (const group of optionGroups) {
+      const labels=group.options.map(o=>o.label.trim().toLowerCase());
+      if (!group.label.trim() || !group.options.length || labels.some(l=>!l) || new Set(labels).size!==labels.length ||
+          !group.options.some(o=>o.id===group.defaultOptionId) || group.options.some(o=>
+            !/^-?\d+(?:\.\d{1,2})?$/.test(o.price.trim()) || Math.abs(Number(o.price))>1e6)) {
+        setEditorError('Each option group needs a label, distinct options, a default, and valid price adjustments.');
+        return;
+      }
+      attributeGroups.push({key:group.key,label:group.label.trim(),defaultOptionId:group.defaultOptionId,
+        options:group.options.map(o=>({id:o.id,label:o.label.trim(),priceDelta:Number(o.price),priceMultiplier:o.multiplier}))});
     }
     const bindings: PrintService['consumables'] = [];
     const seenMaterials = new Set<string>();
@@ -296,16 +347,15 @@ export const ServicesModule: React.FC = () => {
         unitLabel: documentRates ? 'page' : unitLabel,
         costEstimate: Number(costEstimate) || 0,
         formulaExpression,
-        requiresConfiguration: documentRates || requiresConfiguration,
+        requiresConfiguration: documentRates || requiresConfiguration || attributeGroups.length>0,
         requiresProductionJob,
         allowCustomDimensions: !documentRates && allowCustomDimensions,
         allowPagesAndCopies: documentRates || allowPagesAndCopies,
         allowRushFee,
         rushFeePercent: rushFeePercent.trim() ? Number(rushFeePercent) : 25,
         defaultDesignFee: existing?.defaultDesignFee || 0,
-        bulkTiers: documentRates ? [] : existing?.bulkTiers || [],
-        attributeGroups: documentRates ? makeDocumentGroups(printRows)
-          : existing && !hasDocumentPricing(existing) ? existing.attributeGroups : [],
+        bulkTiers,
+        attributeGroups: documentRates ? makeDocumentGroups(printRows) : attributeGroups,
         consumables: bindings,
         isFavorite,
         isArchived: !copySource && (existing?.isArchived || false),
@@ -438,9 +488,10 @@ export const ServicesModule: React.FC = () => {
                 label: 'Base Rate',
                 align: 'right',
                 render: (s) => (
-                  <span className="font-mono-num font-semibold">
+                  hasDocumentPricing(s) ? <span>Rates by paper and color</span> : <div className="font-mono-num font-semibold">
                     {formatCurrency(s.basePrice, taxCurr)} / {s.unitLabel}
-                  </span>
+                    {canEdit && <RateMargin rate={s.basePrice} cost={s.costEstimate} currency={taxCurr} />}
+                  </div>
                 ),
               },
               {
@@ -658,6 +709,76 @@ export const ServicesModule: React.FC = () => {
             />
           </div>
 
+          {!documentRates && <RateMargin rate={basePrice} cost={costEstimate} currency={taxCurr} />}
+
+          {!documentRates && (
+            <fieldset className="space-y-2">
+              <legend>Bulk pricing</legend>
+              {tiers.map((tier,index)=>(
+                <div key={tier.key} className="flex flex-wrap items-end gap-2">
+                  {(['minQty','unitPrice'] as const).map(field=>(
+                    <Input key={field} type="number" step="any" required
+                      label={`${field==='minQty'?'Minimum quantity':'Unit price'} for tier ${index+1}`}
+                      value={tier[field]} onChange={event=>{
+                        const value=event.target.value;
+                        setTiers(rows=>rows.map(row=>row.key===tier.key?{...row,[field]:value}:row));
+                      }} />
+                  ))}
+                  <RateMargin rate={tier.unitPrice} cost={costEstimate} currency={taxCurr} />
+                  <button type="button" aria-label={`Remove tier ${index+1}`}
+                    onClick={()=>setTiers(rows=>rows.filter(row=>row.key!==tier.key))}>Remove</button>
+                </div>
+              ))}
+              <Button type="button" variant="outline" onClick={()=>{
+                const key=nextTierKey.current++;
+                setTiers(rows=>[...rows,{key,minQty:'',unitPrice:''}]);
+              }}>Add bulk tier</Button>
+            </fieldset>
+          )}
+
+          {!documentRates && (
+            <fieldset className="space-y-3 rounded-lg border border-[var(--pos-border)] p-3" disabled={!!editorAction}>
+              <legend className="text-sm font-semibold">Custom service options</legend>
+              {optionGroups.map(group=>{
+                const patch=(update:(g:GroupDraft)=>GroupDraft)=>setOptionGroups(rows=>rows.map(g=>g.key===group.key?update(g):g));
+                return <section key={group.key} className="space-y-2">
+                  <Input label={`Group label: ${group.key}`} value={group.label}
+                    onChange={e=>{const label=e.target.value;patch(g=>({...g,label}));}} />
+                  {group.options.map((option,index)=>(
+                    <div key={option.id} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <Input label={`Option ${index+1} name: ${group.key}`} value={option.label}
+                        onChange={e=>{const label=e.target.value;patch(g=>({...g,options:g.options.map(o=>o.id===option.id?{...o,label}:o)}));}} />
+                      <Input label={`Option ${index+1} price adjustment: ${group.key}`} type="number" step="0.01" value={option.price}
+                        onChange={e=>{const price=e.target.value;patch(g=>({...g,options:g.options.map(o=>o.id===option.id?{...o,price}:o)}));}} />
+                      <Button type="button" variant="outline" aria-label={`Remove option ${index+1}: ${group.key}`} onClick={()=>patch(g=>{
+                        const options=g.options.filter(o=>o.id!==option.id);
+                        return {...g,options,defaultOptionId:g.defaultOptionId===option.id ? options[0]?.id ?? '' : g.defaultOptionId};
+                      })}>Remove</Button>
+                    </div>
+                  ))}
+                  {!!group.options.length && <Select label={`Default option: ${group.key}`} value={group.defaultOptionId}
+                    options={group.options.map((o,i)=>({value:o.id,label:o.label||`Option ${i+1}`}))}
+                    onChange={e=>{const id=e.target.value;patch(g=>({...g,defaultOptionId:id}));}} />}
+                  <Button type="button" variant="outline" aria-label={`Add option: ${group.key}`} onClick={()=>{
+                    // Quotes keep the selected ID; a removed ID must not identify a future option.
+                    const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+                    const id=`option_${nonce}`;
+                    patch(g=>({...g,defaultOptionId:g.defaultOptionId||id,options:[...g.options,{id,label:'',price:'0'}]}));
+                  }}>Add option</Button>
+                  <Button type="button" variant="outline" aria-label={`Remove option group: ${group.key}`}
+                    onClick={()=>setOptionGroups(rows=>rows.filter(g=>g.key!==group.key))}>Remove group</Button>
+                </section>;
+              })}
+              {optionGroups.length<OPTION_GROUPS.length && <Select label="Add option group" value=""
+                options={[{value:'',label:'Choose an option group'},...OPTION_GROUPS.filter(o=>!optionGroups.some(g=>g.key===o.value))]}
+                onChange={e=>{
+                  const group=OPTION_GROUPS.find(g=>g.value===e.target.value);
+                  if (group) setOptionGroups(rows=>[...rows,{key:group.value,label:group.label,options:[],defaultOptionId:''}]);
+                }} />}
+              <p className="text-xs text-[var(--pos-text-muted)]">Adjustments are per billed unit. The default is selected in the cashier configurator.</p>
+            </fieldset>
+          )}
+
           {!documentRates && pricingMethod === 'formula' && (
             <Input
               label="Custom Pricing Formula"
@@ -677,7 +798,7 @@ export const ServicesModule: React.FC = () => {
           <fieldset className="space-y-3" disabled={!!editorAction}>
             <legend className="text-sm font-semibold">Inventory consumables (optional)</legend>
             <label className="flex gap-2 items-center text-sm font-medium">
-              <input type="checkbox" checked={documentRates} onChange={e=>{setDocumentRates(e.target.checked);setEditorError('');}} />
+              <input type="checkbox" checked={documentRates} disabled={!documentRates && optionGroups.length>0} onChange={e=>{setDocumentRates(e.target.checked);setEditorError('');}} />
               Price document printing by paper size and color
             </label>
             {documentRates && (
@@ -696,8 +817,10 @@ export const ServicesModule: React.FC = () => {
                       options={[{value:'',label:choices.length ? 'Choose bond paper' : 'Unavailable (relink or clear rates)'},
                         ...choices.map(item=>({value:item.id,label:`${item.name} · ${item.sku}`}))]} />
                     {PRINT_MODES.map(({id,label}) => (
-                      <Input key={id} label={`${size} ${label} / page`} type="number" step=".01" min=".01" max="1000000"
+                      <div key={id}><Input label={`${size} ${label} / page`} type="number" step=".01" min=".01" max="1000000"
                         value={row[id]} onChange={e=>updatePaper(size,{[id]:e.target.value})} />
+                        <RateMargin rate={row[id]} cost={costEstimate} currency={taxCurr} />
+                      </div>
                     ))}
                   </div>;
                 })}

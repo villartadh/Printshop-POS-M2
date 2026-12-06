@@ -1376,29 +1376,58 @@ apiRouter.post('/inventory/:id/restore',requireAuth,requireRole(['admin','manage
 });
 
 // Use the durable ledger, not the latest 200 movements or mutable catalog recipes.
-apiRouter.get('/inventory/demand', requireAuth, requireRole(['admin','manager']), (_req,res)=>{
+apiRouter.get('/inventory/demand', requireAuth, requireRole(['admin','manager']), (req,res)=>{
+  const view = req.query.view;
+  if (view !== undefined && view !== 'early-reorder') return res.status(400).json({error:'Invalid demand view.'});
+  const earlyReorder = view === 'early-reorder';
   res.setHeader('Cache-Control','no-store');
   const now = Date.now();
   const end = new Date(now).toISOString();
   const start = new Date(now - 30 * 86_400_000).toISOString();
+  const recentStart = new Date(now - 7 * 86_400_000).toISOString();
   const rows = db.prepare(`
     WITH usage AS (
       SELECT inventory_item_id, SUM(-quantity_delta) AS used,
+        SUM(CASE WHEN julianday(COALESCE(NULLIF(occurred_at,''),created_at)) >= julianday(?) THEN -quantity_delta ELSE 0 END) AS recentUsed,
+        MIN(julianday(COALESCE(NULLIF(occurred_at,''),created_at))) AS earliestDay,
         COUNT(DISTINCT date(COALESCE(NULLIF(occurred_at,''),created_at))) AS days
       FROM stock_movements
       WHERE quantity_delta < 0 AND movement_type IN ('sale_deduction','job_usage','wastage','damaged')
         AND julianday(COALESCE(NULLIF(occurred_at,''),created_at)) BETWEEN julianday(?) AND julianday(?)
       GROUP BY inventory_item_id
+    ), stock AS (
+      SELECT i.id, i.name, i.unit, COALESCE(u.used,0) AS usageTotal, COALESCE(u.days,0) AS usageDays,
+        MAX(0,i.quantity_on_hand - COALESCE(i.reserved_quantity,0)) AS available,
+        MAX(0,i.reorder_level,i.minimum_threshold) AS threshold,
+        MAX(0,i.lead_time_days) AS leadDays, i.reorder_quantity AS orderQty,
+        COALESCE(u.recentUsed,0) AS recentUsed,
+        MIN(30,MAX(7,CAST(julianday(?) - u.earliestDay + 0.999999999 AS INTEGER))) AS activeSpanDays
+      FROM inventory_items i LEFT JOIN usage u ON u.inventory_item_id=i.id
+      WHERE i.archived_at IS NULL
+    ), forecast AS (
+      SELECT *, CASE WHEN usageDays >= 2 THEN
+        ROUND(0.60 * ROUND(recentUsed / 7.0,2) + 0.40 * ROUND(1.0 * usageTotal / activeSpanDays,2),2)
+      END AS dailyRate
+      FROM stock WHERE usageDays > 0 OR (threshold > 0 AND available <= threshold)
+    ), recommendations AS (
+    SELECT id, name, unit, ROUND(usageTotal,2) AS used, available, threshold, leadDays,
+      ROUND(available / NULLIF(dailyRate,0),1) AS runwayDays,
+      CASE WHEN dailyRate > 0 AND available <= threshold + dailyRate * leadDays
+        THEN MAX(orderQty, threshold + dailyRate * (30 + leadDays) - available)
+        WHEN COALESCE(dailyRate,0) = 0 AND threshold > 0 AND available <= threshold
+        THEN MAX(orderQty, 2 * threshold - available)
+        WHEN dailyRate > 0 THEN 0 END AS suggestedOrder
+    FROM forecast
     )
-    SELECT i.id, i.name, i.unit, ROUND(u.used,2) AS used,
-      MAX(0,i.quantity_on_hand - COALESCE(i.reserved_quantity,0)) AS available,
-      CASE WHEN u.days >= 2 THEN ROUND(MAX(0,i.quantity_on_hand - COALESCE(i.reserved_quantity,0)) * 30 / u.used,1)
-        ELSE NULL END AS runwayDays
-    FROM usage u JOIN inventory_items i ON i.id=u.inventory_item_id
-    WHERE i.archived_at IS NULL
-    ORDER BY runwayDays IS NULL, runwayDays, i.name COLLATE NOCASE, i.id LIMIT 101
-  `).all(start,end);
-  res.json({rows:rows.slice(0,100),truncated:rows.length>100});
+    SELECT * FROM recommendations
+    WHERE ? = 0 OR (available > threshold AND leadDays > 0 AND runwayDays IS NOT NULL AND suggestedOrder > 0)
+    ORDER BY (suggestedOrder > 0) IS TRUE DESC, runwayDays IS NULL, runwayDays, name COLLATE NOCASE, id LIMIT 101
+  `).all(recentStart,start,end,end,earlyReorder ? 1 : 0);
+  const materials = rows.slice(0,100).map(entry => {
+    const row = entry as Record<string, unknown> & { suggestedOrder: number | null };
+    return { ...row, suggestedOrder: row.suggestedOrder === null ? null : Math.ceil(row.suggestedOrder) };
+  });
+  res.json({rows:materials,truncated:rows.length>100});
 });
 
 apiRouter.get('/inventory/:id/history', requireAuth, (req,res)=>{

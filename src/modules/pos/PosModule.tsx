@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Calculator,
   Camera,
   FileText,
   Grid,
@@ -37,6 +38,7 @@ import { BottomSheet, EmptyState, Modal } from '../../components/ui/Overlays.tsx
 import { ServiceIcon } from '../../components/ui/ServiceIcon.tsx';
 import { ServiceConfigurator } from './ServiceConfigurator.tsx';
 import { CheckoutModal } from './CheckoutModal.tsx';
+import { QuickPrintEstimate } from './QuickPrintEstimate.tsx';
 import { ReceiptModal } from '../receipts/ReceiptModal.tsx';
 
 interface PosModuleProps {
@@ -78,6 +80,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [customItemOpen, setCustomItemOpen] = useState(false);
+  const [printEstimateOpen, setPrintEstimateOpen] = useState(false);
   const [discountModalOpen, setDiscountModalOpen] = useState(false);
   const [recallModalOpen, setRecallModalOpen] = useState(false);
   const [quickCustomerOpen, setQuickCustomerOpen] = useState(false);
@@ -227,6 +230,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
   // Keyboard shortcuts for Desktop POS productivity (F4, F7, F8, F9, F10, F12)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (printEstimateOpen) return;
       if (e.key === 'F4') {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -249,7 +253,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cart.length]);
+  }, [cart.length, printEstimateOpen]);
 
   const handleSaveOrder = async (type: 'held' | 'quotation') => {
     if (cart.length === 0 || !session) return;
@@ -654,6 +658,12 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
             <span className="hidden sm:inline">Recall ({heldOrders.length})</span>
           </Button>
 
+          <Button type="button" variant="outline" onClick={() => setPrintEstimateOpen(true)}
+            aria-label="Quick print calculator" title="Quick print calculator">
+            <Calculator className="w-4 h-4" />
+            <span className="hidden sm:inline">Estimate</span>
+          </Button>
+
           <div className="hidden sm:flex items-center border border-[var(--pos-border)] rounded-lg p-0.5 bg-[var(--pos-surface)]">
             <button
               type="button"
@@ -885,6 +895,9 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
         isMobileLayout={layoutTier === 'mobile'}
         onCompletePayment={handleCompletePayment}
       />
+
+      {printEstimateOpen && <QuickPrintEstimate taxCurrency={taxCurr}
+        onClose={() => setPrintEstimateOpen(false)} />}
 
       {/* Custom Service Item Modal */}
       <Modal

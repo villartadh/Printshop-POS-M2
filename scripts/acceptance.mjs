@@ -1,3 +1,4 @@
+import { summarizeRevenueTrend, summarizeSalesOverview } from '../src/shared/salesOverview.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,6 +14,7 @@ import {createHash} from 'node:crypto';
 import { calculateServicePrice, calculateCartItemTotals, calculateOrderTotals } from '../src/shared/pricingEngine.ts';
 import { makeDocumentGroups, PAPER_SIZES } from '../src/shared/documentPrinting.ts';
 import { DEFAULT_SETTINGS } from '../src/shared/defaults.ts';
+import { calculateDynamicPrintQuote } from '../src/shared/printQuoteCalculator.ts';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export function acceptanceEnv(port, instance){return {...Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|USERPROFILE|APPDATA|LOCALAPPDATA)$/i.test(k))),NODE_ENV:'production',HOST:'127.0.0.1',PORT:String(port),LDC_INSTANCE:instance,SEED_DEMO:'false'};}
 export function verifyResponse(result,status){assert.equal(result.status,status,`Expected HTTP ${status}, got ${result.status}`);return result.body;}
@@ -143,6 +145,35 @@ async function main(){
       consumables:[{inventoryItemId:stock.id,quantityPerUnit:1},{inventoryItemId:ink.id,quantityPerUnit:0.25}]});
     customer = await write('/customers',{name:'Acceptance Customer'});
   });
+  await check('retired custom option blocks old quote conversion and paired review',async()=>{
+    const category=await write('/categories',{name:'Synthetic Options Acceptance'});
+    const original={id:'option_original',label:'Original',priceDelta:2};
+    const replacement={id:'option_replacement',label:'Replacement with same price',priceDelta:2};
+    const group=option=>({key:'finishing',label:'Finishing',defaultOptionId:option.id,options:[option]});
+    const configured=await write('/services',{sku:'ACCEPTANCE-CUSTOM',name:'Synthetic Binding',
+      categoryId:category.id,pricingMethod:'fixed',basePrice:10,requiresConfiguration:true,
+      attributeGroups:[group(original)]});
+    const config={quantity:1,pages:1,copies:1,width:1,height:1,dimensionUnit:'in',designFee:0,laborFee:0,
+      isRush:false,notes:'',selectedAttributes:{finishing:original.id}};
+    const item={id:randomUUID(),serviceId:configured.id,serviceName:configured.name,config,
+      ...calculateServicePrice(configured,config,DEFAULT_SETTINGS.taxAndCurrency),discountType:'none',discountValue:0};
+    Object.assign(item,calculateCartItemTotals(item,DEFAULT_SETTINGS.taxAndCurrency));
+    const totals=calculateOrderTotals([item],'none',0,DEFAULT_SETTINGS.taxAndCurrency);
+    const terms={items:[item],...totals,shiftId:shift.id,orderDiscountType:'none',orderDiscountValue:0,changeAmount:0};
+    const {transaction:quote}=await write('/transactions',{...terms,id:randomUUID(),clientMutationId:randomUUID(),
+      type:'quotation',amountPaid:0,balanceDue:totals.totalAmount,paymentStatus:'unpaid',payments:[]});
+    await write('/services/'+configured.id,{...configured,attributeGroups:[group(replacement)]},200,'PUT');
+    const before=await state();
+    const rejected=await write('/transactions',{...terms,id:randomUUID(),clientMutationId:randomUUID(),
+      type:'sale',sourceOrderId:quote.id,amountPaid:totals.totalAmount,balanceDue:0,paymentStatus:'paid',
+      payments:[{methodId:'cash',methodType:'cash',amount:totals.totalAmount,verificationStatus:'verified'}]},409);
+    assert.match(rejected.error,/Invalid service option/);
+    const review=await write('/sync/sale-review',{sku:configured.sku,quantity:1,cashCentavos:2000,
+      supportsDocumentSelection:true},409);
+    assert.match(review.error,/requires desktop configuration/);
+    const after=await state();
+    for(const key of ['inventory','stockMovements','transactions','customers','shifts']) assert.deepEqual(after[key],before[key]);
+  });
   await check('authenticated minimal sync inventory identity',async()=>{
     assert.equal((await request('/api/sync/inventory')).status,401);
     const result=await request('/api/sync/inventory',{auth:true});
@@ -246,6 +277,16 @@ async function main(){
   await check('authoritative catalog checkout, tender/change and duplicate', async () => {
     const sale = makeOrder('sale',50);
     originalPaidRequest=structuredClone(sale);
+    const beforeEstimate=await state();
+    // The calculator's original preset rates are independent of the ordinary catalog.
+    const printEstimate=calculateDynamicPrintQuote({width:3,height:2,dimensionUnit:'ft',
+      paperTypeId:'tarpaulin_13oz',quantity:2},DEFAULT_SETTINGS.taxAndCurrency);
+    assert.equal(printEstimate.finalTotal,300);
+    assert.equal(sale.totalAmount,40);
+    const afterEstimate=await state();
+    for (const key of ['inventory','stockMovements','transactions','customers','shifts']) {
+      assert.deepEqual(afterEstimate[key],beforeEstimate[key],`An estimate must not change ${key}`);
+    }
     await write('/transactions',{...sale,items:[{...sale.items[0],unitPrice:1}]},409);
     paid = (await write('/transactions',sale)).transaction;
     assert.equal(paid.totalAmount,40);
@@ -609,6 +650,16 @@ async function main(){
     assert.equal(report.transactions.length,305);
     assert.equal(report.expenses.length,205);
     assert.equal(report.transactions.reduce((sum,t)=>sum+t.totalAmount,0),3050);
+    const overview=summarizeSalesOverview(report.transactions);
+    assert.equal(overview.count,305);
+    assert.equal(overview.paidCents,305000);
+    assert.equal(overview.balanceCents,0);
+    assert.deepEqual(overview.days,[{date:'2020-01-02',count:305,billedCents:305000}]);
+    const trend=summarizeRevenueTrend(report.transactions,report.from,report.to);
+    assert.equal(trend.revenueCents,305000);
+    assert.equal(trend.averageCents,305000);
+    assert.deepEqual(trend.peak,{date:'2020-01-02',count:305,billedCents:305000});
+    assert.equal(trend.growthPercent,null);
     assert.equal(report.expenses.reduce((sum,e)=>sum+e.amount,0),410);
     assert.ok(report.transactions.every(t=>/^report-sale-/.test(t.id)));
     assert.ok(report.expenses.every(e=>e.expenseDate==='2020-01-02'));
@@ -676,6 +727,34 @@ async function main(){
     assert.equal(restored.archivedAt,undefined);
     assert.ok((await state()).inventory.some(i=>i.id===item.id));
     assert.deepEqual(verifyResponse(await request('/api/inventory/'+item.id+'/history',{auth:true}),200).movements,before.movements);
+  });
+  await check('demand forecasts early reorder from recorded usage without placing orders',async()=>{
+    const item=await write('/inventory',{name:'Synthetic API Forecast Paper',unit:'sheet',
+      quantityOnHand:30,reservedQuantity:2,reorderLevel:22,reorderQuantity:0,leadTimeDays:14});
+    const low=await write('/inventory',{name:'Synthetic API Already Low',unit:'sheet',quantityOnHand:1,reorderLevel:5});
+    const adjust=(body)=>write('/inventory/'+item.id+'/adjust',{clientMutationId:randomUUID(),...body},200);
+    const daysAgo=days=>new Date(Date.now()-days*86400000).toISOString();
+    await adjust({movementType:'job_usage',quantityDelta:3,occurredAt:daysAgo(19.5)});
+    await adjust({movementType:'wastage',quantityDelta:2,occurredAt:daysAgo(1)});
+    await adjust({movementType:'purchase',quantityDelta:1,purchaseUnitCost:1});
+    const url='/api/inventory/demand?view=early-reorder';
+    const read=async()=>{
+      const response=await request(url,{auth:true});
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      return verifyResponse(response,200).rows;
+    };
+    verifyResponse(await request(url),401);
+    verifyResponse(await request('/api/inventory/demand?view=invalid',{auth:true}),400);
+    const before=await state();
+    const rows=await read();
+    assert.equal(rows.some(row=>row.id===low.id),false);
+    const result=rows.find(row=>row.id===item.id);
+    assert.equal(result.available,24);
+    assert.equal(result.threshold,22);
+    assert.equal(result.suggestedOrder,10);
+    assert.deepEqual((await state()).inventory,before.inventory);
+    await adjust({movementType:'purchase',quantityDelta:10,purchaseUnitCost:1});
+    assert.equal((await read()).some(row=>row.id===item.id),false);
   });
   await check('persistent alert acknowledgment rejects stale shortage episodes',async()=>{
     const item=await write('/inventory',{name:'Synthetic Alert Epoch',unit:'sheet',quantityOnHand:1,reorderLevel:5,minimumThreshold:2});
