@@ -638,6 +638,12 @@ try {
     await row.getByText('10 sheet',{exact:true}).waitFor();
     await row.getByText('Usage forecast · 14d lead · threshold 22',{exact:true}).waitFor();
     await demand.getByText(/weighted 60% toward the last 7 days/).waitFor();
+    await click('Inventory notifications');
+    const notice=page.getByRole('dialog').filter({has:page.getByText('Inventory Notification Center',{exact:true})});
+    const warnings=notice.getByRole('region',{name:'Early reorder warnings'});
+    const warning=warnings.getByRole('listitem').filter({hasText:item.name});
+    await warning.getByText(/Suggested order: 10 sheet/).waitFor();
+    await notice.getByRole('button',{name:'Close',exact:true}).click();
     const low = await api('/inventory',{name:'Synthetic Low Ink',unit:'bottle',quantityOnHand:1,reorderLevel:2,reorderQuantity:4});
     await demand.getByRole('button',{name:'Refresh demand'}).click();
     const lowRow = demand.getByRole('row').filter({hasText:low.name});
@@ -646,6 +652,13 @@ try {
     await adjust({movementType:'purchase',quantityDelta:10,purchaseUnitCost:1});
     await demand.getByRole('button',{name:'Refresh demand'}).click();
     await row.getByText('No order due',{exact:true}).waitFor();
+    await click('Inventory notifications');
+    await warnings.getByRole('button',{name:'Refresh forecast'}).waitFor({state:'visible'});
+    await warnings.getByRole('button',{name:'Refresh forecast'}).click();
+    await warnings.getByRole('button',{name:'Refresh forecast'}).and(page.locator(':enabled')).waitFor();
+    assert.equal(await warning.count(),0);
+    assert.equal(await warnings.getByText(low.name,{exact:true}).count(),0);
+    await notice.getByRole('button',{name:'Close',exact:true}).click();
   });
 
   await check('inventory purchase history, archive and restore through operator interface',async()=>{

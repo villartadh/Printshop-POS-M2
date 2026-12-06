@@ -728,6 +728,34 @@ async function main(){
     assert.ok((await state()).inventory.some(i=>i.id===item.id));
     assert.deepEqual(verifyResponse(await request('/api/inventory/'+item.id+'/history',{auth:true}),200).movements,before.movements);
   });
+  await check('demand forecasts early reorder from recorded usage without placing orders',async()=>{
+    const item=await write('/inventory',{name:'Synthetic API Forecast Paper',unit:'sheet',
+      quantityOnHand:30,reservedQuantity:2,reorderLevel:22,reorderQuantity:0,leadTimeDays:14});
+    const low=await write('/inventory',{name:'Synthetic API Already Low',unit:'sheet',quantityOnHand:1,reorderLevel:5});
+    const adjust=(body)=>write('/inventory/'+item.id+'/adjust',{clientMutationId:randomUUID(),...body},200);
+    const daysAgo=days=>new Date(Date.now()-days*86400000).toISOString();
+    await adjust({movementType:'job_usage',quantityDelta:3,occurredAt:daysAgo(19.5)});
+    await adjust({movementType:'wastage',quantityDelta:2,occurredAt:daysAgo(1)});
+    await adjust({movementType:'purchase',quantityDelta:1,purchaseUnitCost:1});
+    const url='/api/inventory/demand?view=early-reorder';
+    const read=async()=>{
+      const response=await request(url,{auth:true});
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      return verifyResponse(response,200).rows;
+    };
+    verifyResponse(await request(url),401);
+    verifyResponse(await request('/api/inventory/demand?view=invalid',{auth:true}),400);
+    const before=await state();
+    const rows=await read();
+    assert.equal(rows.some(row=>row.id===low.id),false);
+    const result=rows.find(row=>row.id===item.id);
+    assert.equal(result.available,24);
+    assert.equal(result.threshold,22);
+    assert.equal(result.suggestedOrder,10);
+    assert.deepEqual((await state()).inventory,before.inventory);
+    await adjust({movementType:'purchase',quantityDelta:10,purchaseUnitCost:1});
+    assert.equal((await read()).some(row=>row.id===item.id),false);
+  });
   await check('persistent alert acknowledgment rejects stale shortage episodes',async()=>{
     const item=await write('/inventory',{name:'Synthetic Alert Epoch',unit:'sheet',quantityOnHand:1,reorderLevel:5,minimumThreshold:2});
     const list=async()=>verifyResponse(await request('/api/inventory/alerts',{auth:true}),200).alerts;

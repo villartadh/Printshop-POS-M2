@@ -4,6 +4,7 @@ import {useApp} from '../../context/AppContext.tsx';
 import {buildInventoryAlerts} from '../../shared/inventoryModel.ts';
 import {Modal} from '../ui/Overlays.tsx';
 import {Button} from '../ui/Primitives.tsx';
+import {EarlyReorderWarnings} from '../inventory/EarlyReorderWarnings.tsx';
 import {ReorderRequestModal} from '../inventory/ReorderRequestModal.tsx';
 import {apiRequest} from '../../services/apiClient.ts';
 
@@ -70,6 +71,7 @@ function AlertPanel({owner}:{owner:string}){
             </div>)}
           </>}
         </>}
+        {open&&['admin','manager'].includes(session?.user.role||'')&&<EarlyReorderWarnings online={isOnline}/>}
         <p className="text-xs text-[var(--pos-text-muted)]">Read status is saved on the server for your account. Offline acknowledgments are disabled; reconnect to confirm read status. Reading an alert does not resolve a shortage.</p>
       </div>
     </Modal>
