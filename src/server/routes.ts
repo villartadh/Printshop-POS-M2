@@ -2566,7 +2566,7 @@ apiRouter.get(
         return job;
       }),
       equipment_checklist: readEquipmentChecklist().entries,
-      supplier_orders: db.prepare('SELECT sequence,supplier,reference,recorded_at,lines_json FROM supplier_orders ORDER BY sequence').all(),
+      supplier_orders: db.prepare('SELECT sequence,supplier,reference,recorded_at,lines_json,expected_delivery_date,actual_delivery_date FROM supplier_orders ORDER BY sequence').all(),
       order_conversions: db.prepare('SELECT * FROM order_conversions').all(),
       expenses: db.prepare('SELECT id,category,description,amount,vendor,recorded_by,expense_date,is_demo,created_at,voided_at,voided_by,void_reason FROM expenses').all(),
       supply_categories:db.prepare('SELECT * FROM supply_categories').all(),

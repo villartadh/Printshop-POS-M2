@@ -426,6 +426,15 @@ try {
     assert.match(html, /BROWSER-PO-1 &lt;proof&gt;/);
     assert.match(html, /Synthetic Alert Paper/);
     assert.deepEqual(await api('/supplier-orders'), ordersBefore);
+    const delivery=history.getByRole('form',{name:/Delivery dates for BROWSER-PO-1/});
+    await delivery.getByLabel('Promised delivery date').fill('2025-01-10');
+    await delivery.getByLabel('Actual delivery date').fill('2025-01-09');
+    await delivery.getByRole('button',{name:'Save delivery dates'}).click();
+    await history.getByRole('region',{name:'Supplier delivery performance'}).getByText('Synthetic Paper Supplier: 1 of 1 on time (100%)',{exact:true}).waitFor();
+    await history.locator('summary').filter({hasText:'BROWSER-PO-1'}).click();
+    await delivery.getByText('Delivery status: On time',{exact:true}).waitFor();
+    assert.equal(await delivery.getByLabel('Actual delivery date').inputValue(),'2025-01-09');
+
     await history.getByRole('button', {name:'Close dialog', exact:true}).click();
     assert.equal((await api('/bootstrap')).inventory.find(item => item.name === 'Synthetic Alert Paper').quantityOnHand, 100);
     await click('POS Terminal');

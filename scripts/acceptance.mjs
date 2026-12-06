@@ -739,6 +739,26 @@ async function main(){
     const history=verifyResponse(await request('/api/supplier-orders',{auth:true}),200);
     assert.equal(history.orders.filter(o=>o.reference===order.reference).length,1);
     assert.deepEqual(history.orders.find(o=>o.reference===order.reference).lines,[{name:item.name,unit:'sheet',quantity:5}]);
+    const saved=history.orders.find(o=>o.reference===order.reference);
+    const delivery='/supplier-orders/'+saved.sequence+'/delivery';
+    assert.equal(saved.expectedDelivery,null);
+    assert.equal(saved.actualDelivery,null);
+    assert.equal(saved.deliveryRevision,0);
+    await write(delivery,{expected:'2025-02-29',actual:null,revision:0},400,'PUT');
+    await write(delivery,{expected:'2025-01-10',actual:'2099-01-01',revision:0},400,'PUT');
+    await write(delivery,{expected:'2025-01-10',actual:null,revision:0},200,'PUT');
+    assert.equal(verifyResponse(await request('/api/supplier-orders/delivery-performance',{auth:true}),200).suppliers.some(s=>s.supplier===order.supplier),false);
+    await write(delivery,{expected:'2025-01-10',actual:'2025-01-12',revision:0},409,'PUT');
+    await write(delivery,{expected:'2025-01-10',actual:'2025-01-12',revision:1},200,'PUT');
+    await write(delivery,{expected:'2025-01-10',actual:'2025-01-12',revision:1},200,'PUT');
+    const persisted=verifyResponse(await request('/api/supplier-orders',{auth:true}),200).orders.find(o=>o.sequence===saved.sequence);
+    assert.equal(persisted.actualDelivery,'2025-01-12');
+    assert.equal(persisted.deliveryRevision,2);
+    await write(delivery,{expected:'2025-01-10',actual:null,revision:2},400,'PUT');
+    const performance=verifyResponse(await request('/api/supplier-orders/delivery-performance',{auth:true}),200);
+    assert.deepEqual(performance.suppliers.find(s=>s.supplier===order.supplier),{supplier:order.supplier,tracked:1,onTime:0});
+    assert.equal((await state()).auditLogs.filter(a=>a.action==='SUPPLIER_DELIVERY_UPDATED'&&a.entityId===String(saved.sequence)).length,2);
+
     assert.equal((await state()).inventory.find(i=>i.id===item.id).quantityOnHand,0);
   });
   await check('complete item history pagination beyond bootstrap limits',async()=>{
