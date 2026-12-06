@@ -609,7 +609,7 @@ try {
     const item=await api('/inventory',{name:'Synthetic Demand Paper',unit:'sheet',quantityOnHand:30,reservedQuantity:2,reorderLevel:22,reorderQuantity:0,leadTimeDays:14});
     const adjust=(body)=>api('/inventory/'+item.id+'/adjust',{clientMutationId:randomUUID(),...body},200);
     const date=(days)=>new Date(Date.now()-days*86400000).toISOString();
-    await adjust({movementType:'job_usage',quantityDelta:3,occurredAt:date(2)});
+    await adjust({movementType:'job_usage',quantityDelta:3,occurredAt:date(19.5)});
     await adjust({movementType:'wastage',quantityDelta:2,occurredAt:date(1)});
     await adjust({movementType:'job_usage',quantityDelta:4,occurredAt:date(31)});
     await adjust({movementType:'purchase',quantityDelta:5,purchaseUnitCost:1});
@@ -619,9 +619,10 @@ try {
     const row=demand.getByRole('row').filter({hasText:item.name});
     await row.getByText('5 sheet',{exact:true}).waitFor();
     await row.getByText('24 sheet',{exact:true}).waitFor();
-    await row.getByText('144 days',{exact:true}).waitFor();
-    await row.getByText('6 sheet',{exact:true}).waitFor();
+    await row.getByText('88.9 days',{exact:true}).waitFor();
+    await row.getByText('10 sheet',{exact:true}).waitFor();
     await row.getByText('Usage forecast · 14d lead · threshold 22',{exact:true}).waitFor();
+    await demand.getByText(/weighted 60% toward the last 7 days/).waitFor();
     const low = await api('/inventory',{name:'Synthetic Low Ink',unit:'bottle',quantityOnHand:1,reorderLevel:2,reorderQuantity:4});
     await demand.getByRole('button',{name:'Refresh demand'}).click();
     const lowRow = demand.getByRole('row').filter({hasText:low.name});

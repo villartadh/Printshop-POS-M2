@@ -1381,9 +1381,12 @@ apiRouter.get('/inventory/demand', requireAuth, requireRole(['admin','manager'])
   const now = Date.now();
   const end = new Date(now).toISOString();
   const start = new Date(now - 30 * 86_400_000).toISOString();
+  const recentStart = new Date(now - 7 * 86_400_000).toISOString();
   const rows = db.prepare(`
     WITH usage AS (
       SELECT inventory_item_id, SUM(-quantity_delta) AS used,
+        SUM(CASE WHEN julianday(COALESCE(NULLIF(occurred_at,''),created_at)) >= julianday(?) THEN -quantity_delta ELSE 0 END) AS recentUsed,
+        MIN(julianday(COALESCE(NULLIF(occurred_at,''),created_at))) AS earliestDay,
         COUNT(DISTINCT date(COALESCE(NULLIF(occurred_at,''),created_at))) AS days
       FROM stock_movements
       WHERE quantity_delta < 0 AND movement_type IN ('sale_deduction','job_usage','wastage','damaged')
@@ -1393,23 +1396,27 @@ apiRouter.get('/inventory/demand', requireAuth, requireRole(['admin','manager'])
       SELECT i.id, i.name, i.unit, COALESCE(u.used,0) AS usageTotal, COALESCE(u.days,0) AS usageDays,
         MAX(0,i.quantity_on_hand - COALESCE(i.reserved_quantity,0)) AS available,
         MAX(0,i.reorder_level,i.minimum_threshold) AS threshold,
-        MAX(0,i.lead_time_days) AS leadDays, i.reorder_quantity AS orderQty
+        MAX(0,i.lead_time_days) AS leadDays, i.reorder_quantity AS orderQty,
+        COALESCE(u.recentUsed,0) AS recentUsed,
+        MIN(30,MAX(7,CAST(julianday(?) - u.earliestDay + 0.999999999 AS INTEGER))) AS activeSpanDays
       FROM inventory_items i LEFT JOIN usage u ON u.inventory_item_id=i.id
       WHERE i.archived_at IS NULL
     ), forecast AS (
-      SELECT *, CASE WHEN usageDays >= 2 THEN usageTotal / 30.0 END AS dailyRate
+      SELECT *, CASE WHEN usageDays >= 2 THEN
+        ROUND(0.60 * ROUND(recentUsed / 7.0,2) + 0.40 * ROUND(1.0 * usageTotal / activeSpanDays,2),2)
+      END AS dailyRate
       FROM stock WHERE usageDays > 0 OR (threshold > 0 AND available <= threshold)
     )
     SELECT id, name, unit, ROUND(usageTotal,2) AS used, available, threshold, leadDays,
-      ROUND(available / dailyRate,1) AS runwayDays,
-      CASE WHEN dailyRate IS NOT NULL AND available <= threshold + dailyRate * leadDays
+      ROUND(available / NULLIF(dailyRate,0),1) AS runwayDays,
+      CASE WHEN dailyRate > 0 AND available <= threshold + dailyRate * leadDays
         THEN MAX(orderQty, threshold + dailyRate * (30 + leadDays) - available)
-        WHEN dailyRate IS NULL AND threshold > 0 AND available <= threshold
+        WHEN COALESCE(dailyRate,0) = 0 AND threshold > 0 AND available <= threshold
         THEN MAX(orderQty, 2 * threshold - available)
-        WHEN dailyRate IS NOT NULL THEN 0 END AS suggestedOrder
+        WHEN dailyRate > 0 THEN 0 END AS suggestedOrder
     FROM forecast
     ORDER BY (suggestedOrder > 0) IS TRUE DESC, runwayDays IS NULL, runwayDays, name COLLATE NOCASE, id LIMIT 101
-  `).all(start,end);
+  `).all(recentStart,start,end,end);
   const materials = rows.slice(0,100).map(entry => {
     const row = entry as Record<string, unknown> & { suggestedOrder: number | null };
     return { ...row, suggestedOrder: row.suggestedOrder === null ? null : Math.ceil(row.suggestedOrder) };

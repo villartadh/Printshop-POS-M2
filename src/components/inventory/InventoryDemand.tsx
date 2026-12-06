@@ -32,7 +32,7 @@ export function InventoryDemand({ online }: { online: boolean }) {
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h2 className="text-sm font-semibold">Material demand · Last 30 days</h2>
-        <p className="text-xs text-[var(--pos-text-muted)]">Suggestions use available stock, the last 30 days of usage and the supplier lead time. When stock is projected to reach its threshold by delivery, the suggestion covers another 30 days plus the threshold buffer. With fewer than two usage days, low-stock suggestions use the configured order quantity or twice the threshold minus available stock, whichever is greater.</p>
+        <p className="text-xs text-[var(--pos-text-muted)]">Suggestions combine available stock and supplier lead time with a forecast weighted 60% toward the last 7 days and 40% toward recorded usage over the active period (up to 30 days). A forecast needs two separate usage days. Without a usable forecast, low-stock suggestions use the configured order quantity or twice the threshold minus available stock, whichever is greater.</p>
       </div>
       <button type="button" className="text-xs underline" disabled={!online} onClick={() => { setState(null); setReload(n => n + 1); }}>Refresh demand</button>
     </div>
