@@ -114,8 +114,45 @@ final class NativeDesktopSyncSmoke {
                 awaitCustomerBalance(test,screen,"Outstanding on desktop: PHP 2.75");
             }
             require(requestDigest.get()!=null,"restart phase did not reach desktop");
-            return requestDigest.get();
+            String documentDigest=verifyDocumentReplay(test,screen,prepare);
+            return digest((requestDigest.get()+documentDigest).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
         }finally{main(test,screen::finish);test.waitForIdleSync();}
+    }
+
+    private static void reviewDocument(android.app.Instrumentation test,android.app.Activity screen){
+        field(test,screen,R.id.desktop_sku,"PAIR-DOC");
+        field(test,screen,R.id.desktop_quantity,"2");
+        field(test,screen,R.id.desktop_cash,"20");
+        click(test,screen,R.id.desktop_sale_review);
+        awaitSaleText(test,screen,"Choose a paper size");
+        main(test,()->{
+            android.view.View color=screen.getWindow().getDecorView().findViewWithTag("document:A4:color");
+            require(color!=null&&color.performClick(),"A4 color choice unavailable");
+        });
+        awaitSaleText(test,screen,"Total PHP 14.5");
+        awaitSaleText(test,screen,"A4 · Colored");
+    }
+
+    private static String verifyDocumentReplay(android.app.Instrumentation test,android.app.Activity screen,boolean prepare){
+        if(prepare){
+            reviewDocument(test,screen);
+        }else{
+            awaitSaleText(test,screen,"A4 · Colored");
+            require(readText(test,screen,R.id.desktop_sale_send).startsWith("Retry"),"document sale was not restored");
+        }
+        var sentDigest=new java.util.concurrent.atomic.AtomicReference<String>();
+        var paired=(SyncPairingActivity)screen;
+        main(test,()->paired.desktopSale.submitTransport=(origin,bearer,body)->{
+            byte[] response=SyncHttpsTransport.post(origin,bearer,body);
+            assertSaleResult(body,response,prepare?"applied":"duplicate");
+            require(sentDigest.compareAndSet(null,digest(body)),"unexpected extra document sale transmission");
+            if(prepare)throw new IOException("Synthetic loss of document sale confirmation");
+            return response;
+        });
+        click(test,screen,R.id.desktop_sale_send);
+        awaitSaleText(test,screen,prepare?"Sale unconfirmed":"Desktop sale confirmed");
+        require(sentDigest.get()!=null,"document sale did not reach the desktop");
+        return sentDigest.get();
     }
 
     private static String digest(byte[] body){
@@ -299,17 +336,7 @@ final class NativeDesktopSyncSmoke {
             awaitStatus(test,beforeRestart,"Desktop sign-in was rejected. Check the username, password and pairing permissions.");
             main(test,()->require(((android.widget.EditText)beforeRestart.findViewById(R.id.sync_password)).length()==0,"failed login retained password"));
             pair(test,beforeRestart,args);
-            field(test,beforeRestart,R.id.desktop_sku,"PAIR-DOC");
-            field(test,beforeRestart,R.id.desktop_quantity,"2");
-            field(test,beforeRestart,R.id.desktop_cash,"20");
-            click(test,beforeRestart,R.id.desktop_sale_review);
-            awaitSaleText(test,beforeRestart,"Choose a paper size");
-            main(test,()->{
-                android.view.View color=beforeRestart.getWindow().getDecorView().findViewWithTag("document:A4:color");
-                require(color!=null&&color.performClick(),"A4 color choice unavailable");
-            });
-            awaitSaleText(test,beforeRestart,"Total PHP 14.5");
-            awaitSaleText(test,beforeRestart,"A4 · Colored");
+            reviewDocument(test,beforeRestart);
             click(test,beforeRestart,R.id.desktop_sale_review);
             submitWithoutConfirmation(test,beforeRestart,args,firstRequest);
         }finally{main(test,beforeRestart::finish);}
