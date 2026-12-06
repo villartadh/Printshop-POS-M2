@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { extractSupplierInfo } from '../../shared/inventoryModel.ts';
 import type { InventoryItem } from '../../types/inventory.ts';
+import { SupplierComparison } from './SupplierComparison.tsx';
 import { ReorderRequestModal } from './ReorderRequestModal.tsx';
 import { Button, Input } from '../ui/Primitives.tsx';
 import { Modal } from '../ui/Overlays.tsx';
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export function SupplierDirectory({ items, onClose, onSelect }: Props) {
+  const [comparing, setComparing] = useState(false);
   const [search, setSearch] = useState('');
   const [reorderSupplier, setReorderSupplier] = useState<string | null>(null);
   const directory = useMemo(() => {
@@ -34,11 +36,13 @@ export function SupplierDirectory({ items, onClose, onSelect }: Props) {
     });
     return matches.length ? [{ name, matches }] : [];
   });
+  if (comparing) return <SupplierComparison groups={directory} onClose={() => setComparing(false)} />;
   if (reorderSupplier !== null) {
     return <ReorderRequestModal supplierName={reorderSupplier} onClose={() => setReorderSupplier(null)} />;
   }
   return (
     <Modal open onClose={onClose} title="Supplier directory" maxWidth="lg">
+      <Button size="sm" variant="outline" onClick={() => setComparing(true)}>Compare suppliers</Button>
       <Input aria-label="Search supplier directory" placeholder="Search supplier, contact, material or SKU"
         value={search} onChange={event => setSearch(event.target.value)} />
       {sections.length === 0 && <p className="py-4">{query ? 'No matching suppliers or materials.' : 'No suppliers assigned to active inventory.'}</p>}

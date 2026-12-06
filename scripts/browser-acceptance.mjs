@@ -1200,6 +1200,28 @@ try {
     const after=await api('/bootstrap');
     for(const key of ['inventory','stockMovements','transactions','customers','shifts']) assert.deepEqual(after[key],before[key]);
   });
+  await check('compare supplier stock, unit costs and lead times from the directory', async () => {
+    await api('/inventory', {sku:'CMP-SHEET',name:'Comparison paper',supplier:'Comparison Paper Co',unit:'sheet',quantityOnHand:20,reservedQuantity:18,reorderLevel:4,unitCost:1.25,leadTimeDays:3});
+    await api('/inventory', {sku:'CMP-INK',name:'Comparison ink',supplier:'Comparison Ink Co',unit:'bottle',quantityOnHand:8,reorderLevel:2,unitCost:32});
+    await page.reload(); await signIn(); await click('Inventory Management'); await click('Supplier directory');
+    await click('Compare suppliers');
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('First supplier',{exact:true}).selectOption('Comparison Paper Co');
+    await dialog.getByLabel('Second supplier',{exact:true}).selectOption('Comparison Ink Co');
+    const paper = dialog.getByRole('region',{name:'Comparison Paper Co',exact:true});
+    await paper.getByText('Available: 2 sheet',{exact:true}).waitFor();
+    await paper.getByText(/At reorder level or below: 1/).waitFor();
+    await paper.getByText('Estimated unit cost: ₱1.25 / sheet',{exact:true}).waitFor();
+    await paper.getByText('Supplier lead time: 3 days',{exact:true}).waitFor();
+    const ink = dialog.getByRole('region',{name:'Comparison Ink Co',exact:true});
+    await ink.getByText('Estimated unit cost: ₱32.00 / bottle',{exact:true}).waitFor();
+    await ink.getByText('Supplier lead time: Unspecified',{exact:true}).waitFor();
+    await dialog.getByLabel('First supplier',{exact:true}).selectOption('Comparison Ink Co');
+    assert.equal(await dialog.getByLabel('Second supplier',{exact:true}).inputValue(),'Comparison Paper Co');
+    await click('Close dialog');
+    await page.getByLabel('Search supplier directory').waitFor();
+    await click('Close dialog');
+  });
   await check('logout and password login',async()=>{
     await page.getByRole('button',{name:'Lock Terminal / Switch User',exact:true}).filter({visible:true}).first().click();
     await click('Sign Out Completely');
