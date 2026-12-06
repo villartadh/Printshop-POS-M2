@@ -34,6 +34,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const [docType, setDocType] = useState<ReceiptTemplateConfig['defaultDocumentType']>(
     documentKind(transaction?.type, Boolean(printJob)),
   );
+  const [zoomPercent, setZoomPercent] = useState(100);
   const [copyMode, setCopyMode] = useState<'customer' | 'internal'>('customer');
 
   const docReference =
@@ -43,6 +44,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     if (open) {
       setPaperSize(settings.receiptTemplate.defaultPaperSize);
       setDocType(transaction?.type === 'sale' && ['sales_receipt','invoice','payment_acknowledgment'].includes(settings.receiptTemplate.defaultDocumentType) ? settings.receiptTemplate.defaultDocumentType : documentKind(transaction?.type, Boolean(printJob)));
+      setZoomPercent(100);
       setCopyMode('customer');
       setPreviewOpened(false);
     }
@@ -172,12 +174,26 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           />
         </div>
 
-        <div className="bg-slate-100 dark:bg-slate-900/70 p-4 rounded-xl flex justify-center overflow-x-auto border border-[var(--pos-border)]">
+        <div role="group" aria-label="Preview zoom" className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium">Preview zoom</span>
+          {[75, 100, 125].map(percent => (
+            <button
+              key={percent}
+              type="button"
+              aria-pressed={zoomPercent === percent}
+              onClick={() => setZoomPercent(percent)}
+              className="min-h-11 rounded-lg border border-[var(--pos-border)] px-3 text-sm aria-pressed:bg-slate-800 aria-pressed:text-white"
+            >
+              {percent}%
+            </button>
+          ))}
+        </div>
+        <div className="bg-slate-100 dark:bg-slate-900/70 p-4 rounded-xl overflow-x-auto border border-[var(--pos-border)]">
           <div
             ref={documentRef}
             id="printable-document"
-            style={{ width: `${widthPx}px` }}
-            className={`bg-white text-slate-900 border border-slate-300 shadow-sm ${
+            style={{ width: `${widthPx}px`, zoom: zoomPercent / 100 }}
+            className={`mx-auto bg-white text-slate-900 border border-slate-300 shadow-sm ${
               isWide ? 'p-8 text-xs' : 'p-4 text-[11px]'
             } font-mono leading-relaxed`}
           >

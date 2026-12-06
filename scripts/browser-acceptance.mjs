@@ -376,6 +376,19 @@ try {
     const recorded=receiptState.transactions[0];
     const custom=receiptState.settings.receiptTemplate.customWidthMm;
     const currency=receiptState.settings.taxAndCurrency.currencySymbol;
+    const zoomGroup = page.getByRole('group', {name: 'Preview zoom'});
+    const paper = page.locator('#printable-document');
+    const paperWidth = () => paper.evaluate(el => el.getBoundingClientRect().width);
+    const originalWidth = await paperWidth();
+    const originalContent = await paper.innerText();
+    assert.equal(await zoomGroup.getByRole('button', {name: '100%'}).getAttribute('aria-pressed'), 'true');
+    for (const percent of [75, 100, 125]) {
+      const control = zoomGroup.getByRole('button', {name: percent + '%'});
+      await control.click();
+      assert.equal(await control.getAttribute('aria-pressed'), 'true');
+      assert.ok(Math.abs(await paperWidth() - originalWidth * percent / 100) <= 1);
+      assert.equal(await paper.innerText(), originalContent);
+    }
     const measurements=[];
     for(const format of ['58mm','80mm','A4','Letter','Custom']){
       await page.getByLabel('Paper Format',{exact:true}).selectOption(format);
