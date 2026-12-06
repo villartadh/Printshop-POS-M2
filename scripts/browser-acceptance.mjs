@@ -661,6 +661,35 @@ try {
     await notice.getByRole('button',{name:'Close',exact:true}).click();
   });
 
+  await check('receive a delivery by exact barcode or SKU after quantity review', async () => {
+    const item = await api('/inventory', {name:'Synthetic Receiving Paper', unit:'sheet', sku:'SCAN-PAPER', barcode:'0001234', quantityOnHand:6});
+    await api('/inventory', {name:'Synthetic Receiving Ink', unit:'ml', sku:'SCAN-INK', barcode:'SCAN-PAPER', quantityOnHand:1});
+    await page.reload(); await signIn(); await click('Inventory Management');
+    await click('Receive by code');
+    const code = page.getByLabel('Scan barcode or enter SKU');
+    for (const [value, message] of [['1234', 'No active material matches'], ['SCAN-PAPER', 'Multiple materials match']]) {
+      await code.fill(value);
+      await code.press('Enter');
+      await page.getByRole('alert').filter({hasText:message}).waitFor();
+    }
+    await code.fill('scan-ink'); await code.press('Enter');
+    await page.getByText('Adjust Stock · Synthetic Receiving Ink', {exact:true}).waitFor();
+    await click('Cancel');
+    await click('Receive by code');
+    await code.fill('0001234'); await code.press('Enter');
+    const review = page.getByRole('dialog').filter({hasText:'Adjust Stock · Synthetic Receiving Paper'});
+    const qty = review.getByLabel('Quantity (sheet)');
+    assert.equal(await qty.inputValue(), '1');
+    assert.equal((await api('/bootstrap')).inventory.find(row => row.id === item.id).quantityOnHand, 6);
+    await qty.fill('3');
+    await review.getByRole('button', {name:'Apply Stock Update'}).click();
+    await review.waitFor({state:'hidden'});
+    const result = await api('/bootstrap');
+    assert.equal(result.inventory.find(row => row.id === item.id).quantityOnHand, 9);
+    const receipts = result.stockMovements.filter(row => row.inventoryItemId === item.id && row.movementType === 'purchase' && row.quantityDelta === 3);
+    assert.equal(receipts.length, 1);
+  });
+
   await check('inventory purchase history, archive and restore through operator interface',async()=>{
     const item=await api('/inventory',{name:'Synthetic Retired Material',unit:'sheet',quantityOnHand:0,unitCost:2});
     const adjustment=(body)=>api('/inventory/'+item.id+'/adjust',{clientMutationId:randomUUID(),...body},200);

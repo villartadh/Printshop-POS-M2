@@ -29,6 +29,7 @@ import { SupplierOrderHistory } from '../../components/inventory/SupplierOrderHi
 import { SupplierDirectory } from '../../components/inventory/SupplierDirectory.tsx';
 import { InventoryTable } from '../../components/inventory/InventoryTable.tsx';
 import { ReorderRequestModal } from '../../components/inventory/ReorderRequestModal.tsx';
+import { ReceiveByCode } from '../../components/inventory/ReceiveByCode.tsx';
 import { InventoryDemand } from '../../components/inventory/InventoryDemand.tsx';
 import { InventoryHistory } from '../../components/inventory/InventoryHistory.tsx';
 import { ArchivedInventory } from '../../components/inventory/ArchivedInventory.tsx';
@@ -88,6 +89,7 @@ export const InventoryModule: React.FC = () => {
   const [sortKey, setSortKey] = useState<InventorySortKey>('name');
   const [sortDir, setSortDir] = useState<InventorySortDirection>('asc');
 
+  const [receivingByCode, setReceivingByCode] = useState(false);
   const [orderHistoryOpen, setOrderHistoryOpen] = useState(false);
   const [supplierDirectoryOpen, setSupplierDirectoryOpen] = useState(false);
 
@@ -362,6 +364,9 @@ export const InventoryModule: React.FC = () => {
         </div>
       )}
 
+      {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setReceivingByCode(true)}>Receive by code</Button>}
+      {canEditCatalog && receivingByCode && <ReceiveByCode items={inventory} onClose={() => setReceivingByCode(false)}
+        onSelect={item => { setReceivingByCode(false); openAdjustModal(item); setDelta('1'); }} />}
       {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setSupplierDirectoryOpen(true)}>Supplier directory</Button>}
       {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setOrderHistoryOpen(true)}>Supplier order history</Button>}
       {canEditCatalog && orderHistoryOpen && <SupplierOrderHistory onClose={() => setOrderHistoryOpen(false)} />}
