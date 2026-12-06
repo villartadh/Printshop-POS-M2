@@ -8,6 +8,9 @@ interface DemandRow {
   unit: string;
   used: number;
   available: number;
+  suggestedOrder: number | null;
+  threshold: number;
+  leadDays: number;
   runwayDays: number | null;
 }
 
@@ -29,7 +32,7 @@ export function InventoryDemand({ online }: { online: boolean }) {
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h2 className="text-sm font-semibold">Material demand · Last 30 days</h2>
-        <p className="text-xs text-[var(--pos-text-muted)]">Recorded usage and waste only. Runway is an estimate based on available stock and at least two days of usage. No orders are placed.</p>
+        <p className="text-xs text-[var(--pos-text-muted)]">Suggestions use available stock, the last 30 days of usage and the supplier lead time. When stock is projected to reach its threshold by delivery, the suggestion covers another 30 days plus the threshold buffer. With fewer than two usage days, low-stock suggestions use the configured order quantity or twice the threshold minus available stock, whichever is greater.</p>
       </div>
       <button type="button" className="text-xs underline" disabled={!online} onClick={() => { setState(null); setReload(n => n + 1); }}>Refresh demand</button>
     </div>
@@ -37,11 +40,12 @@ export function InventoryDemand({ online }: { online: boolean }) {
       : state === 'error' ? <p role="alert">Demand could not be loaded. Select Refresh demand to try again.</p>
       : state === null ? <p role="status">Loading material demand…</p>
       : <>
-        {state.truncated && <p className="text-xs">Showing the first 100 materials, with the shortest estimated runway first.</p>}
-        <DataTable rows={state.rows} rowKey={row => row.id} emptyTitle="No recorded usage in the last 30 days" columns={[
+        {state.truncated && <p className="text-xs">Showing the first 100 materials, with suggested orders first.</p>}
+        <DataTable rows={state.rows} rowKey={row => row.id} emptyTitle="No recent usage or materials at a configured reorder threshold" columns={[
           {key:'name',label:'Material',render:row => row.name},
           {key:'used',label:'Used in 30 days',render:row => `${row.used} ${row.unit}`},
           {key:'available',label:'Available now',render:row => `${row.available} ${row.unit}`},
+          {key:'order',label:'Suggested reorder',render:row => row.suggestedOrder === null ? 'Not enough history' : row.suggestedOrder === 0 ? 'No order due' : <><strong>{row.suggestedOrder} {row.unit}</strong><div className="text-xs">{row.runwayDays === null ? 'Threshold only' : `Usage forecast · ${row.leadDays}d lead`} · threshold {row.threshold}</div></>},
           {key:'runway',label:'Estimated stock runway',render:row => row.runwayDays === null ? 'Not enough history' : `${row.runwayDays} days`},
         ]}/>
       </>}

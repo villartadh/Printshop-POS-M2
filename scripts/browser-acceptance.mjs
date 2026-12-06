@@ -606,7 +606,7 @@ try {
     await click('Close');
   });
   await check('inventory demand uses recorded deductions, not purchases or old usage',async()=>{
-    const item=await api('/inventory',{name:'Synthetic Demand Paper',unit:'sheet',quantityOnHand:30,reservedQuantity:2});
+    const item=await api('/inventory',{name:'Synthetic Demand Paper',unit:'sheet',quantityOnHand:30,reservedQuantity:2,reorderLevel:22,reorderQuantity:0,leadTimeDays:14});
     const adjust=(body)=>api('/inventory/'+item.id+'/adjust',{clientMutationId:randomUUID(),...body},200);
     const date=(days)=>new Date(Date.now()-days*86400000).toISOString();
     await adjust({movementType:'job_usage',quantityDelta:3,occurredAt:date(2)});
@@ -620,6 +620,16 @@ try {
     await row.getByText('5 sheet',{exact:true}).waitFor();
     await row.getByText('24 sheet',{exact:true}).waitFor();
     await row.getByText('144 days',{exact:true}).waitFor();
+    await row.getByText('6 sheet',{exact:true}).waitFor();
+    await row.getByText('Usage forecast · 14d lead · threshold 22',{exact:true}).waitFor();
+    const low = await api('/inventory',{name:'Synthetic Low Ink',unit:'bottle',quantityOnHand:1,reorderLevel:2,reorderQuantity:4});
+    await demand.getByRole('button',{name:'Refresh demand'}).click();
+    const lowRow = demand.getByRole('row').filter({hasText:low.name});
+    await lowRow.getByText('4 bottle',{exact:true}).waitFor();
+    await lowRow.getByText('Threshold only · threshold 2',{exact:true}).waitFor();
+    await adjust({movementType:'purchase',quantityDelta:10,purchaseUnitCost:1});
+    await demand.getByRole('button',{name:'Refresh demand'}).click();
+    await row.getByText('No order due',{exact:true}).waitFor();
   });
 
   await check('inventory purchase history, archive and restore through operator interface',async()=>{
