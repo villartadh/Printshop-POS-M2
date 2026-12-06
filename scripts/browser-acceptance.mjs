@@ -338,7 +338,7 @@ try {
     await directory.getByRole('button', {name:'Review reorder for Synthetic Paper Supplier'}).click();
     const order = page.getByRole('dialog').filter({has:page.getByLabel('Supplier order reference')});
     await order.getByLabel('Order quantity Synthetic Alert Paper').fill('12');
-    await order.getByLabel('Supplier order reference').fill('BROWSER-PO-1');
+    await order.getByLabel('Supplier order reference').fill('BROWSER-PO-1 <proof>');
     const recorded = page.waitForResponse(response => response.url().endsWith('/api/supplier-orders')
       && response.request().method() === 'POST');
     await order.getByRole('button', {name:'Record placed order'}).click();
@@ -348,6 +348,27 @@ try {
     const history = page.getByRole('dialog').filter({has:page.getByText('Supplier order history', {exact:true})});
     await history.locator('summary').filter({hasText:'BROWSER-PO-1'}).click();
     await history.getByText('Synthetic Alert Paper · 12 sheet', {exact:true}).waitFor();
+    const ordersBefore = await api('/supplier-orders');
+    const preview = page.waitForEvent('popup');
+    await history.getByRole('button', {name:'Print order'}).click();
+    const document = await preview;
+    try {
+      const main = document.locator('main');
+      await main.getByRole('heading', {name:'Placed supplier order'}).waitFor();
+      assert.match(await main.innerText(), /BROWSER-PO-1 <proof>/);
+      const line = main.getByRole('row').filter({hasText:'Synthetic Alert Paper'});
+      await line.getByRole('cell', {name:'12', exact:true}).waitFor();
+      await line.getByRole('cell', {name:'sheet', exact:true}).waitFor();
+      await document.emulateMedia({media:'print'});
+      assert.equal(await document.locator('aside').isVisible(), false);
+    } finally { await document.close(); }
+    const exportEvent = page.waitForEvent('download');
+    await history.getByRole('button', {name:'Download order'}).click();
+    const exported = await exportEvent;
+    const html = await fs.readFile(await exported.path(), 'utf8');
+    assert.match(html, /BROWSER-PO-1 &lt;proof&gt;/);
+    assert.match(html, /Synthetic Alert Paper/);
+    assert.deepEqual(await api('/supplier-orders'), ordersBefore);
     await history.getByRole('button', {name:'Close dialog', exact:true}).click();
     assert.equal((await api('/bootstrap')).inventory.find(item => item.name === 'Synthetic Alert Paper').quantityOnHand, 100);
     await click('POS Terminal');
