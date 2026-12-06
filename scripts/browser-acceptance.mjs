@@ -559,6 +559,10 @@ try {
     assert.match(revenue,/80\.00/);
     const sale=state.transactions.find(t=>t.type==='sale'&&t.totalAmount===40);
     assert.ok(sale?.receiptSnapshot);
+    await click('Financial Dashboard');
+    const trend=page.getByRole('region',{name:'Financial dashboard results'});
+    assert.match(await trend.getByText('Trend revenue',{exact:true}).locator('..').innerText(),/80\.00/);
+    assert.equal(await trend.getByRole('list',{name:'Daily revenue trend data'}).getByRole('listitem').count(),30);
     await click('Sales Overview');
     const salesOverview=page.getByRole('region',{name:'Sales overview results'});
     assert.match(await salesOverview.getByText('Billed sales',{exact:true}).locator('..').innerText(),/80\.00/);
@@ -585,6 +589,8 @@ try {
     await click('Sales Overview');
     await salesOverview.getByText('No active sales in range',{exact:true}).waitFor();
     assert.equal(await salesOverview.getByRole('list',{name:'Daily billed sales'}).count(),0);
+    await click('Financial Dashboard');
+    await trend.getByText('No active sales in the trend period',{exact:true}).waitFor();
   });
   await check('historical receipt survives business identity change and reprint',async()=>{
     const original=await api('/bootstrap');

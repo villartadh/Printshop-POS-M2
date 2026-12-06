@@ -1,4 +1,4 @@
-import { summarizeSalesOverview } from '../src/shared/salesOverview.ts';
+import { summarizeRevenueTrend, summarizeSalesOverview } from '../src/shared/salesOverview.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -655,6 +655,11 @@ async function main(){
     assert.equal(overview.paidCents,305000);
     assert.equal(overview.balanceCents,0);
     assert.deepEqual(overview.days,[{date:'2020-01-02',count:305,billedCents:305000}]);
+    const trend=summarizeRevenueTrend(report.transactions,report.from,report.to);
+    assert.equal(trend.revenueCents,305000);
+    assert.equal(trend.averageCents,305000);
+    assert.deepEqual(trend.peak,{date:'2020-01-02',count:305,billedCents:305000});
+    assert.equal(trend.growthPercent,null);
     assert.equal(report.expenses.reduce((sum,e)=>sum+e.amount,0),410);
     assert.ok(report.transactions.every(t=>/^report-sale-/.test(t.id)));
     assert.ok(report.expenses.every(e=>e.expenseDate==='2020-01-02'));
