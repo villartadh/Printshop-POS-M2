@@ -1,3 +1,4 @@
+import { equipmentChecklistRouter, readEquipmentChecklist } from './equipmentChecklist.ts';
 import { createSyncedCustomer, CustomerCreationError } from './syncCustomerCreation.ts';
 import {hostedPilot} from './hostedPilot.ts';
 import {MAX_SYNC_INVENTORY,projectSyncInventory,MAX_SYNC_CUSTOMERS,projectSyncCustomers} from '../shared/syncInventoryProjection.ts';
@@ -59,6 +60,7 @@ import {
 import { supplierOrders } from './supplierOrders.ts';
 
 export const apiRouter = express.Router();
+apiRouter.use('/equipment-checklist', equipmentChecklistRouter);
 apiRouter.use('/supplier-orders', requireAuth, requireRole(['admin', 'manager']), supplierOrders);
 
 function genId(prefix: string) {
@@ -2561,6 +2563,7 @@ apiRouter.get(
         const { manual_request_digest, ...job } = row as Record<string, unknown>;
         return job;
       }),
+      equipment_checklist: readEquipmentChecklist().entries,
       supplier_orders: db.prepare('SELECT sequence,supplier,reference,recorded_at,lines_json FROM supplier_orders ORDER BY sequence').all(),
       order_conversions: db.prepare('SELECT * FROM order_conversions').all(),
       expenses: db.prepare('SELECT id,category,description,amount,vendor,recorded_by,expense_date,is_demo,created_at,voided_at,voided_by,void_reason FROM expenses').all(),

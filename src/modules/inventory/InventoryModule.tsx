@@ -1,3 +1,4 @@
+import { EquipmentChecklist } from '../../components/inventory/EquipmentChecklist.tsx';
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowUpDown, Edit2, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
@@ -92,6 +93,7 @@ export const InventoryModule: React.FC = () => {
 
   const [receivingByCode, setReceivingByCode] = useState(false);
   const [orderHistoryOpen, setOrderHistoryOpen] = useState(false);
+  const [checklistOpen, setChecklistOpen] = useState(false);
   const [supplierDirectoryOpen, setSupplierDirectoryOpen] = useState(false);
 
   // Modals
@@ -370,6 +372,8 @@ export const InventoryModule: React.FC = () => {
         onSelect={item => { setReceivingByCode(false); openAdjustModal(item); setDelta('1'); }} />}
       {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setSupplierDirectoryOpen(true)}>Supplier directory</Button>}
       {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setOrderHistoryOpen(true)}>Supplier order history</Button>}
+      {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setChecklistOpen(true)}>Equipment checklist</Button>}
+      {canEditCatalog && checklistOpen && <EquipmentChecklist key={session?.user.id} onClose={() => setChecklistOpen(false)} />}
       {canEditCatalog && orderHistoryOpen && <SupplierOrderHistory onClose={() => setOrderHistoryOpen(false)} />}
       {canEditCatalog && supplierDirectoryOpen && (
         <SupplierDirectory items={inventory} onClose={() => setSupplierDirectoryOpen(false)}

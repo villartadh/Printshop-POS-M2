@@ -334,6 +334,38 @@ try {
     const state=await api('/bootstrap');
     assert.equal(state.inventory.find(i=>i.name==='Synthetic Alert Paper').quantityOnHand,100);
   });
+  await check('maintain the equipment and supplies readiness checklist from Inventory', async () => {
+    await click('Inventory Management');
+    const before=await api('/bootstrap');
+    await click('Equipment checklist');
+    const dialog=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Equipment and supplies checklist'})});
+    const name=dialog.getByLabel('Item name');
+    const add=dialog.getByRole('button',{name:'Add checklist item'});
+    await name.fill('Synthetic 4 ft printer'); await add.click();
+    await dialog.getByRole('checkbox',{name:/Synthetic 4 ft printer/}).waitFor();
+    await name.fill('Synthetic media roll'); await dialog.getByLabel('Item type').selectOption('supply');
+    await add.click();
+    await dialog.getByRole('checkbox',{name:/Synthetic media roll/}).waitFor();
+    await dialog.getByRole('checkbox',{name:/Synthetic 4 ft printer/}).click();
+    await dialog.getByText('1 of 2 ready',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Edit Synthetic media roll'}).click();
+    await name.fill('Synthetic matte media roll');
+    await dialog.getByRole('button',{name:'Save item'}).click();
+    await dialog.getByRole('checkbox',{name:/Synthetic matte media roll/}).waitFor();
+    await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+    await click('Equipment checklist');
+    await dialog.getByText('1 of 2 ready',{exact:true}).waitFor();
+    assert.equal(await dialog.getByRole('checkbox',{name:/Synthetic 4 ft printer/}).isChecked(),true);
+    await dialog.getByRole('button',{name:'Remove Synthetic matte media roll'}).click();
+    await dialog.getByRole('button',{name:'Keep item'}).click();
+    await dialog.getByText('1 of 2 ready',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Remove Synthetic matte media roll'}).click();
+    await dialog.getByRole('button',{name:'Confirm removal'}).click();
+    await dialog.getByText('1 of 1 ready',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+    const after=await api('/bootstrap');
+    for (const key of ['inventory','stockMovements','expenses']) assert.deepEqual(after[key],before[key]);
+  });
   await check('record a placed supplier order from inventory and reopen its history', async () => {
     await click('Inventory Management');
     await click('Supplier directory');

@@ -404,6 +404,32 @@ async function main(){
       await write('/settings',{...original,updatedAt:current.updatedAt},200,'PUT');
     }
   });
+  await check('equipment checklist persists without changing stock, expenses or shop settings', async () => {
+    const route='/equipment-checklist';
+    const read=async()=>verifyResponse(await request('/api'+route,{auth:true}),200);
+    verifyResponse(await request('/api'+route),401);
+    const before=await state();
+    const empty=await read();
+    assert.deepEqual(empty,{revision:'',entries:[]});
+    const printer={action:'save', revision:empty.revision, name:' Synthetic 4 ft printer ',kind:'equipment',ready:false};
+    await write(route,{...printer,ready:'false'},400,'PUT');
+    const created=await write(route,printer,200,'PUT');
+    assert.equal(created.entries[0].name,'Synthetic 4 ft printer');
+    await write(route,printer,409,'PUT');
+    const withSupplies=await write(route,{action:'save',revision:created.revision,name:'Synthetic media roll',kind:'supply',ready:false},200,'PUT');
+    const [first,second]=withSupplies.entries;
+    const revised=await write(route,{...first,action:'save',revision:withSupplies.revision,ready:true},200,'PUT');
+    assert.deepEqual(revised.entries,[{...first,ready:true},second]);
+    assert.deepEqual((await read()).entries,revised.entries);
+    await stop();await start();
+    assert.deepEqual(await read(),revised);
+    const exportData=verifyResponse(await request('/api/backup/export',{auth:true}),200);
+    assert.deepEqual(exportData.equipment_checklist,revised.entries);
+    const removed=await write(route,{action:'remove',revision:revised.revision,id:second.id},200,'PUT');
+    assert.deepEqual(removed.entries,[{...first,ready:true}]);
+    const after=await state();
+    for (const key of ['inventory','stockMovements','expenses','settings']) assert.deepEqual(after[key],before[key]);
+  });
   await check('cashier controls and sanitized bootstrap',async()=>{
     const cashierPassword = randomUUID();
     await write('/auth/users',{username:'acceptance-cashier',fullName:'Synthetic Cashier',
@@ -412,6 +438,8 @@ async function main(){
       method:'POST',body:{username:'acceptance-cashier',password:cashierPassword}
     }),200);
     const headers = {Authorization:'Bearer '+cashier.token};
+    verifyResponse(await request('/api/equipment-checklist',{headers}),403);
+    verifyResponse(await request('/api/equipment-checklist',{method:'PUT',headers,body:{action:'save',revision:'',name:'Forbidden',kind:'equipment',ready:false}}),403);
     const bootstrap = await request('/api/bootstrap',{headers});
     assert.equal(bootstrap.headers.get('cache-control'),'no-store');
     const userRows = verifyResponse(bootstrap,200).users;
