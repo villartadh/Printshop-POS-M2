@@ -366,6 +366,27 @@ try {
     const after=await api('/bootstrap');
     for (const key of ['inventory','stockMovements','expenses']) assert.deepEqual(after[key],before[key]);
   });
+
+  await check('review and apply supplier CSV from Inventory without changing cost or stock', async () => {
+    const paper=await api('/inventory',{name:'Synthetic Supplier CSV Paper',sku:'CSV-007',unit:'sheet',quantityOnHand:25,unitCost:4,supplier:'Previous CSV Supplier'});
+    await click('Inventory Management');
+    await click('Import supplier CSV');
+    const dialog=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Import supplier CSV'})});
+    await dialog.getByLabel('Supplier CSV file').setInputFiles({
+      name:'supplier.csv',mimeType:'text/csv',buffer:Buffer.from('sku,supplier,supplier_sku,lead_time_days\nCSV-007,Updated CSV Supplier,0007,3')
+    });
+    await dialog.getByRole('button',{name:'Review supplier changes'}).click();
+    await dialog.getByRole('cell',{name:'Updated CSV Supplier',exact:true}).waitFor();
+    assert.equal((await api('/bootstrap')).inventory.find(item=>item.id===paper.id).supplier,'Previous CSV Supplier');
+    await dialog.getByRole('button',{name:'Apply reviewed supplier changes'}).click();
+    await dialog.waitFor({state:'hidden'});
+    const after=(await api('/bootstrap')).inventory.find(item=>item.id===paper.id);
+    assert.equal(after.supplier,'Updated CSV Supplier');
+    assert.equal(after.supplierSku,'0007');
+    assert.equal(after.leadTimeDays,3);
+    assert.equal(after.quantityOnHand,25);
+    assert.equal(after.unitCost,4);
+  });
   await check('record a placed supplier order from inventory and reopen its history', async () => {
     await click('Inventory Management');
     await click('Supplier directory');

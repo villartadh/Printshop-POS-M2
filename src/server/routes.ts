@@ -1,4 +1,5 @@
 import { equipmentChecklistRouter, readEquipmentChecklist } from './equipmentChecklist.ts';
+import { supplierCsvRouter } from './supplierCsvImport.ts';
 import { createSyncedCustomer, CustomerCreationError } from './syncCustomerCreation.ts';
 import {hostedPilot} from './hostedPilot.ts';
 import {MAX_SYNC_INVENTORY,projectSyncInventory,MAX_SYNC_CUSTOMERS,projectSyncCustomers} from '../shared/syncInventoryProjection.ts';
@@ -61,6 +62,7 @@ import { supplierOrders } from './supplierOrders.ts';
 
 export const apiRouter = express.Router();
 apiRouter.use('/equipment-checklist', equipmentChecklistRouter);
+apiRouter.use('/supplier-csv', supplierCsvRouter);
 apiRouter.use('/supplier-orders', requireAuth, requireRole(['admin', 'manager']), supplierOrders);
 
 function genId(prefix: string) {

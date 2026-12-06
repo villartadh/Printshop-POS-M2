@@ -440,6 +440,7 @@ async function main(){
     const headers = {Authorization:'Bearer '+cashier.token};
     verifyResponse(await request('/api/equipment-checklist',{headers}),403);
     verifyResponse(await request('/api/equipment-checklist',{method:'PUT',headers,body:{action:'save',revision:'',name:'Forbidden',kind:'equipment',ready:false}}),403);
+    verifyResponse(await request('/api/supplier-csv',{method:'POST',body:{action:'preview',csv:'sku,supplier\nSKU,Forbidden'},headers}),403);
     const bootstrap = await request('/api/bootstrap',{headers});
     assert.equal(bootstrap.headers.get('cache-control'),'no-store');
     const userRows = verifyResponse(bootstrap,200).users;
@@ -694,6 +695,34 @@ async function main(){
     const bootstrap=await state();
     assert.equal(bootstrap.transactions.length,300);
     assert.equal(bootstrap.expenses.length,200);
+  });
+  await check('supplier CSV is reviewed and atomic without changing stock or costs',async()=>{
+    const item=await write('/inventory',{name:'Synthetic CSV Paper',sku:'0007',supplier:'Old Supplier',supplierContact:'keep@example.invalid',unit:'sheet',quantityOnHand:25,unitCost:2});
+    const second=await write('/inventory',{name:'Synthetic CSV Ink',sku:'CSV-B',supplier:'Old Ink Supplier',unit:'ml',quantityOnHand:12,unitCost:3});
+    const route='/supplier-csv';
+    const csv='sku,supplier,supplier_contact,supplier_sku,lead_time_days\n0007,"New, Supplier",,0040,0\nCSV-B,New Ink Supplier,,,2';
+    verifyResponse(await request('/api'+route,{method:'POST',body:{action:'preview',csv}}),401);
+    await write(route,{action:'preview',csv:csv+'\nMISSING,Unknown,,,3'},400);
+    const first=await write(route,{action:'preview',csv},200);
+    assert.equal(first.changes[0].before.supplier,'Old Supplier');
+    assert.equal(first.changes[0].after.supplierContact,'keep@example.invalid');
+    assert.equal(first.changes[0].after.supplierSku,'0040');
+    assert.equal((await state()).inventory.find(row=>row.id===item.id).supplier,'Old Supplier');
+    await write('/inventory/bulk',{ids:[second.id],supplier:'Concurrent Ink Supplier'},200,'PATCH');
+    await write(route,{action:'apply',csv,revision:first.revision},409);
+    assert.equal((await state()).inventory.find(row=>row.id===item.id).supplier,'Old Supplier');
+    const refreshed=await write(route,{action:'preview',csv},200);
+    const before=await state();
+    assert.deepEqual(await write(route,{action:'apply',csv,revision:refreshed.revision},200),{updated:2});
+    await write(route,{action:'apply',csv,revision:refreshed.revision},409);
+    const after=await state();
+    assert.equal(after.inventory.find(row=>row.id===item.id).supplier,'New, Supplier');
+    assert.equal(after.inventory.find(row=>row.id===second.id).leadTimeDays,2);
+    for (const id of [item.id,second.id]) for (const field of ['quantityOnHand','unitCost','reservedQuantity']) {
+      assert.equal(after.inventory.find(row=>row.id===id)[field],before.inventory.find(row=>row.id===id)[field]);
+    }
+    assert.deepEqual(after.stockMovements,before.stockMovements);
+    assert.deepEqual(after.expenses,before.expenses);
   });
   await check('supplier order recording is replay-safe and independent of receiving stock',async()=>{
     const item=await write('/inventory',{name:'Order test paper',supplier:'Order test supplier',unit:'sheet',quantityOnHand:0});

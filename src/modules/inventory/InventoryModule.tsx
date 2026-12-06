@@ -1,4 +1,5 @@
 import { EquipmentChecklist } from '../../components/inventory/EquipmentChecklist.tsx';
+import { SupplierCsvImport } from '../../components/inventory/SupplierCsvImport.tsx';
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowUpDown, Edit2, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
@@ -94,6 +95,7 @@ export const InventoryModule: React.FC = () => {
   const [receivingByCode, setReceivingByCode] = useState(false);
   const [orderHistoryOpen, setOrderHistoryOpen] = useState(false);
   const [checklistOpen, setChecklistOpen] = useState(false);
+  const [supplierImportOpen, setSupplierImportOpen] = useState(false);
   const [supplierDirectoryOpen, setSupplierDirectoryOpen] = useState(false);
 
   // Modals
@@ -374,6 +376,9 @@ export const InventoryModule: React.FC = () => {
       {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setOrderHistoryOpen(true)}>Supplier order history</Button>}
       {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setChecklistOpen(true)}>Equipment checklist</Button>}
       {canEditCatalog && checklistOpen && <EquipmentChecklist key={session?.user.id} onClose={() => setChecklistOpen(false)} />}
+      {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setSupplierImportOpen(true)}>Import supplier CSV</Button>}
+      {canEditCatalog && supplierImportOpen && <SupplierCsvImport key={session?.user.id} onClose={() => setSupplierImportOpen(false)}
+        onApplied={count => { setSupplierImportOpen(false); void loadInventory(); notify(`Updated supplier details for ${count} inventory item(s).`, 'success'); }} />}
       {canEditCatalog && orderHistoryOpen && <SupplierOrderHistory onClose={() => setOrderHistoryOpen(false)} />}
       {canEditCatalog && supplierDirectoryOpen && (
         <SupplierDirectory items={inventory} onClose={() => setSupplierDirectoryOpen(false)}
