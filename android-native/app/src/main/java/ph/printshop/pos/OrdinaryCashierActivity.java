@@ -666,10 +666,34 @@ public final class OrdinaryCashierActivity extends Activity {
             button("Back to shift",this::reload);
         });
     }
+    private LinearLayout paymentReview(String secondaryLabel,long total,String tenderLabel,long tender,long secondary){
+        LinearLayout panel=new LinearLayout(this);
+        panel.setId(R.id.ordinary_checkout_payment_review);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT);
+        layout.topMargin=dp(16);
+        root.addView(panel,layout);
+        TextView heading=reviewText(panel,"Payment summary",18,true);
+        if(android.os.Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+        reviewText(panel,"Total: "+money(total),18,false);
+        reviewText(panel,tenderLabel+": "+money(tender),18,false);
+        reviewText(panel,secondaryLabel+": "+money(secondary),24,true);
+        reviewText(panel,"Not recorded yet. Saving keeps this checkout pending.",14,false);
+        return panel;
+    }
+    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    private TextView reviewText(LinearLayout panel,String message,int size,boolean bold){
+        TextView text=new TextView(this);
+        text.setText(message);text.setTextSize(size);
+        if(bold)text.setTypeface(text.getTypeface(),android.graphics.Typeface.BOLD);
+        panel.addView(text);
+        return text;
+    }
     private void showCreditReview(String shift,CustomerLinkJournal.Selection customer,CreditCheckoutPlan p){
-        surface("Review credit checkout");label(customer.name,20);label("Total: "+money(p.total),18);label("Paid: "+money(p.paid),18);label("Balance: "+money(p.owed),18);
+        surface("Review credit checkout");label(customer.name,20);
         for(CheckoutPlan.Consumption m:p.materials)label(m.name+" · stock deduction "+java.math.BigDecimal.valueOf(m.quantityMilli,3).toPlainString()+" "+m.unit,14);
-        confirm("I confirm the reviewed credit sale.","Save pending credit",()->creditWork(shift,"Saving credit…",p.id,false,store->store.stageAuthorizedOrdinaryCreditCheckout(token,shift,p),r->showCreditRecord(shift,r)));
+        LinearLayout panel=paymentReview("Balance",p.total,"Paid",p.paid,p.owed);
+        consentAction(panel,"I confirm the reviewed credit sale.","Save pending credit",()->creditWork(shift,"Saving credit…",p.id,false,store->store.stageAuthorizedOrdinaryCreditCheckout(token,shift,p),r->showCreditRecord(shift,r)));
         button("Cancel review",this::reload);
     }
     private void showCreditRecord(String shift,CreditCheckoutJournal.Record r){
@@ -726,9 +750,10 @@ public final class OrdinaryCashierActivity extends Activity {
         });
     }
     private void showReview(String shift,CheckoutPlan.Proposal p){
-        surface("Review cash checkout");label(p.serviceName,20);label("Total: "+money(p.totalCentavos),18);label("Cash received: "+money(p.receivedCentavos),18);label("Change: "+money(p.changeCentavos),18);
+        surface("Review cash checkout");label(p.serviceName,20);
         for(CheckoutPlan.Consumption m:p.materials)label(m.name+" · stock deduction "+java.math.BigDecimal.valueOf(m.quantityMilli,3).toPlainString()+" "+m.unit,14);
-        confirm("I confirm the reviewed checkout.","Save pending checkout",()->{
+        LinearLayout panel=paymentReview("Change",p.totalCentavos,"Cash received",p.receivedCentavos,p.changeCentavos);
+        consentAction(panel,"I confirm the reviewed checkout.","Save pending checkout",()->{
             int ticket=++generation;surface("Saving pending checkout…");
             worker.execute(()->{
                 if(!current(ticket))return;
@@ -794,8 +819,15 @@ public final class OrdinaryCashierActivity extends Activity {
         button("Close",this::finish);
     }
     private void confirm(String message,String action,Runnable work){
-        CheckBox consent=new CheckBox(this);consent.setText(message);consent.setSaveEnabled(false);root.addView(consent);
-        Button commit=button(action,()->{if(consent.isChecked()&&foreground)work.run();});commit.setEnabled(false);
+        consentAction(root,message,action,work);
+    }
+    private void consentAction(LinearLayout parent,String message,String action,Runnable work){
+        CheckBox consent=new CheckBox(this);consent.setText(message);consent.setSaveEnabled(false);parent.addView(consent);
+        Button commit=new Button(this);commit.setText(action);parent.addView(commit);commit.setEnabled(false);
+        if(parent.getId()==R.id.ordinary_checkout_payment_review){
+            consent.setMinimumHeight(dp(48));commit.setMinimumHeight(dp(48));
+        }
+        commit.setOnClickListener(v->{if(consent.isChecked()&&foreground)work.run();});
         consent.setOnCheckedChangeListener((v,checked)->commit.setEnabled(checked));
     }
     private interface Mutation{void run(CatalogStore store);}
