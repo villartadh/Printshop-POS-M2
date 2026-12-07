@@ -694,6 +694,7 @@ public final class OrdinaryOwnerActivity extends Activity {
         for(PricingMath.Tier tier:tiers){
             String threshold=PricingMath.displayQuantity(tier.minQuantityHundredths);
             text(threshold+" · "+QuoteMath.display(tier.rateCentavos),16);
+            button("Edit tier "+threshold,()->showTierEditor(view,offset,methods[method.getSelectedItemPosition()],pages.isChecked(),tiers,tier));
             button("Remove tier "+threshold,()->{
                 java.util.List<PricingMath.Tier> next=new java.util.ArrayList<>(tiers);next.remove(tier);
                 showPricing(view,offset,methods[method.getSelectedItemPosition()],pages.isChecked(),next);
@@ -717,6 +718,25 @@ public final class OrdinaryOwnerActivity extends Activity {
             }catch(IllegalArgumentException ex){status.setText("Pages and copies require a document billing method.");}
         });
         button("Cancel",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,offset,""));
+    }
+    private void showTierEditor(CatalogStore.OrdinaryPricingView view,int offset,PricingMath.Method method,boolean pages,
+                                java.util.List<PricingMath.Tier> tiers,PricingMath.Tier original){
+        surface();status.setText("Edit bulk tier");
+        text("Changes are a draft until you save service pricing.",16);
+        EditText threshold=catalogField("Tier minimum quantity",PricingMath.displayQuantity(original.minQuantityHundredths),9,true);
+        EditText rate=catalogField("Tier rate (PHP)",TrainingForms.money(original.rateCentavos),16,true);
+        button("Apply tier edit",()->{
+            try {
+                java.util.List<PricingMath.Tier> other=new java.util.ArrayList<>(tiers);
+                if(!other.remove(original))throw new IllegalArgumentException("Tier is not in the draft");
+                java.util.List<PricingMath.Tier> changed=TrainingForms.addTier(method,pages,other,
+                        threshold.getText().toString(),rate.getText().toString());
+                showPricing(view,offset,method,pages,changed);
+            } catch(IllegalArgumentException ex){
+                status.setText("Use a unique positive quantity and a valid rate. Check the billing method.");
+            }
+        });
+        button("Cancel tier edit",()->showPricing(view,offset,method,pages,tiers));
     }
     private void loadRecipe(String id,int serviceOffset,int materialOffset,String notice){
         int ticket=++generation;surface();status.setText("Loading material recipe…");

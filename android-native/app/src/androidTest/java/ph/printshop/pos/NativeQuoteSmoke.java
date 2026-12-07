@@ -614,6 +614,27 @@ public final class NativeQuoteSmoke extends Instrumentation {
         ownerInput(screen,"Tier minimum quantity","10");ownerInput(screen,"Tier rate (PHP)","2.75");
         trainingSelect(screen,"Add bulk tier");
         awaitText(screen,"Service pricing","Tier form not rebuilt");
+        ownerInput(screen,"Tier minimum quantity","20");ownerInput(screen,"Tier rate (PHP)","2.25");
+        trainingSelect(screen,"Add bulk tier");
+        trainingSelect(screen,"Edit tier 10");
+        awaitText(screen,"Edit bulk tier","Tier editor unavailable");
+        ownerInput(screen,"Tier minimum quantity","20");
+        trainingSelect(screen,"Apply tier edit");
+        awaitText(screen,"Use a unique positive quantity and a valid rate. Check the billing method.","Duplicate threshold accepted");
+        trainingSelect(screen,"Cancel tier edit");
+        awaitText(screen,"Service pricing","Tier edit cancellation did not return to pricing");
+        runOnMainChecked(()->require(findText(screen.getWindow().getDecorView(),"Edit tier 10")!=null,"Cancelled tier edit lost the original draft"));
+        trainingSelect(screen,"Edit tier 10");
+        ownerInput(screen,"Tier minimum quantity","12");ownerInput(screen,"Tier rate (PHP)","2.60");
+        trainingSelect(screen,"Apply tier edit");
+        awaitText(screen,"Service pricing","Tier edit not applied to the draft");
+        runOnMainChecked(()->require(findText(screen.getWindow().getDecorView(),"Edit tier 10")==null&&findText(screen.getWindow().getDecorView(),"Edit tier 12")!=null,
+                "Tier edit did not replace the original"));
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry selected=null;
+            for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner service"))selected=item;
+            require(selected!=null&&store.pricing(selected.id).revision==0,"Tier edit wrote pricing before Save");
+        }
         trainingSelect(screen,"Save pricing");
         awaitText(screen,"Pricing saved.","Owner pricing save failed");
         try(CatalogStore store=new CatalogStore(getTargetContext())){
@@ -621,7 +642,11 @@ public final class NativeQuoteSmoke extends Instrumentation {
             for(CatalogEntry item:store.list(true))if(item.name.equals("AAA Synthetic owner service"))found=item;
             require(found!=null,"Pricing service missing");
             PricingProfile profile=store.pricing(found.id);
-            require(profile.revision==1&&profile.method==PricingMath.Method.PER_PAGE&&profile.pagesAndCopies&&profile.tiers.size()==1&&profile.tiers.get(0).minQuantityHundredths==1000&&profile.tiers.get(0).rateCentavos==275,"Saved pricing mismatch");
+            require(profile.revision==1&&profile.method==PricingMath.Method.PER_PAGE&&profile.pagesAndCopies&&profile.tiers.size()==2&&profile.tiers.get(0).minQuantityHundredths==1200&&profile.tiers.get(0).rateCentavos==260
+                    &&profile.tiers.get(1).minQuantityHundredths==2000&&profile.tiers.get(1).rateCentavos==225,"Saved pricing mismatch");
+            require(PricingMath.quote(found.centavos,1100,profile.tiers).totalCentavos==3575
+                    &&PricingMath.quote(found.centavos,1200,profile.tiers).totalCentavos==3120
+                    &&PricingMath.quote(found.centavos,2000,profile.tiers).totalCentavos==4500,"Updated tiers not applied at matching quantities");
         }
         trainingSelect(screen,"Owner menu");
         awaitText(screen,"Owner signed in.","Owner menu unavailable");

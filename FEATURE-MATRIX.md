@@ -72,6 +72,8 @@ Windows/web and PWA checkout share a pinned payment preview, tap targets of at l
 
 The standalone Android cashier reviews cash change or credit balance beside the consent and save controls, with 48 dp touch targets and an explicit pending-state notice. Installed emulator coverage must confirm both reviews and preserve existing pending, recovery and ledger behavior. Paired-device checkout is separate.
 
+Android owner service pricing supports editing existing bulk tier quantities and rates as a draft, matching the Windows edit workflow. The authenticated pricing save and duplicate-threshold checks remain authoritative; the advanced option-group editor and full pricing parity remain separate.
+
 ### Original POS comparison for the Milestone 3 closeout
 
 Reference: original Printshop-POS snapshot `55c101dcb13268737945a768653c6e8520f1e65c`. Original code and operator flows are the comparison, not a claim that the original snapshot's CI passed. PR #56 is the single closeout candidate; its final exact-head results and any unresolved disposition belong in issue #14.
