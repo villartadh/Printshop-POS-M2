@@ -12,13 +12,26 @@ import android.widget.TextView;
 /** Exercises the real installed native activity, not a WebView or mock. */
 public final class NativeQuoteSmoke extends Instrumentation {
     private Bundle syncArgs;
+    private String upgradePhase;
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        if(args!=null)upgradePhase=args.getString("upgrade_phase");
         if(args!=null&&"1".equals(args.getString("installed_sync")))syncArgs=args;
         start();
     }
     @Override public void onStart() {
         Bundle evidence = new Bundle();
+        if(upgradePhase!=null){
+            try{
+                verifyInstalledUpgrade(upgradePhase);
+                evidence.putString("stream","NATIVE_M5_UPGRADE_"+upgradePhase.toUpperCase(java.util.Locale.ROOT)+"_PASS\n");
+                finish(Activity.RESULT_OK,evidence);
+            }catch(Throwable failure){
+                evidence.putString("stream","NATIVE_M5_UPGRADE_FAIL: "+failure+"\n");
+                finish(Activity.RESULT_CANCELED,evidence);
+            }
+            return;
+        }
         if(syncArgs!=null){
             try{
                 String digest=NativeDesktopSyncSmoke.verify(this,syncArgs);
@@ -4276,6 +4289,43 @@ public final class NativeQuoteSmoke extends Instrumentation {
             for(char[] secret:new char[][]{owner,staff,changed,next,ownerNext,wrong})java.util.Arrays.fill(secret,'\0');
             context.deleteDatabase(filename);
         }
+    }
+
+    /** Two separate processes and APK installations on one disposable emulator. */
+    private void verifyInstalledUpgrade(String phase){
+        String fixture="8a21d985-1cde-4ca8-8cc9-0d569dd135f0";
+        String settled="6a663ff7-cce2-4659-984e-f913285068de";
+        String pending="0919114c-51ca-41f7-8008-986cebddbb34";
+        android.content.Context context=getTargetContext();
+        String filename="checkout-fixture-"+fixture+".db";
+        boolean seed=phase.equals("seed");
+        require(seed||phase.equals("resume"),"Unknown upgrade phase");
+        require(context.getDatabasePath(filename).isFile()!=seed,"Upgrade fixture unexpectedly present or absent");
+        CheckoutPlan.Inputs input=new CheckoutPlan.Inputs(1,1,1,null,null,null,CheckoutPlan.UsageBasis.NONE,500);
+        try(CatalogStore store=CatalogStore.checkoutFixture(context,fixture)){
+            if(seed){
+                CatalogEntry service=store.create(CatalogEntry.Kind.SERVICE,"Synthetic upgrade print","page","2.50");
+                CheckoutPlan.Proposal first=store.prepareCheckout(settled,service.id,1,0,0,input);
+                store.stageFixtureCheckout(first);
+                require("APPLIED".equals(store.applyFixtureCheckout(settled,first.fingerprint()).state),"Baseline sale not recorded");
+                store.stageFixtureCheckout(store.prepareCheckout(pending,service.id,1,0,0,input));
+                require("PENDING".equals(store.fixtureCheckout(pending).state),"Baseline pending request missing");
+            }else{
+                CheckoutJournal.Record applied=store.fixtureCheckout(settled);
+                CheckoutJournal.Record staged=store.fixtureCheckout(pending);
+                require("APPLIED".equals(applied.state)&&"PENDING".equals(staged.state),"Upgrade lost request states");
+                store.applyFixtureCheckout(settled,applied.fingerprint);
+                require(checkoutCount(store,"checkout_sales",settled)==1&&
+                    checkoutCount(store,"checkout_cash",settled)==1,"Upgrade duplicated baseline sale or cash");
+                require(checkoutCount(store,"checkout_sales",pending)==0&&
+                    checkoutCount(store,"checkout_cash",pending)==0,"Upgrade posted an unconfirmed request");
+                require("APPLIED".equals(store.applyFixtureCheckout(pending,staged.fingerprint).state),"Pending request did not recover after upgrade");
+                store.applyFixtureCheckout(pending,staged.fingerprint);
+                require(checkoutCount(store,"checkout_sales",pending)==1&&
+                    checkoutCount(store,"checkout_cash",pending)==1,"Recovery duplicated sale or cash");
+            }
+        }
+        if(!seed)require(context.deleteDatabase(filename),"Synthetic upgrade fixture cleanup failed");
     }
 
     private void verifyDurableCheckout(){

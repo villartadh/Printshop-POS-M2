@@ -42,3 +42,15 @@ Coordinator head 4029825d98a054c538a6dd5486456a376c0a50e0 passed software 460948
 
 ## Per-fixture retained recovery export (prepared)
 Startup rollback/integrity head 54cf8022ffc7ce8ae7ea0f93e46dc4da62353d94 passed native 46096227246 and software 46096227312. Owner-confirmed UI 3200e6f3167bb8cda4def634cee098320d4f6a77 published; fresh gates required. Prepared recovery export: new private recovery archives stored below canonical UUID fixture scope; historical unscoped preview archives preserved but never exposed to another fixture. Owner-only paginated newest-first list, validated filename and no symlink/traversal/partial file access, independent recovery passphrase and full historical candidate review before exporting ciphertext through Storage Access Framework; original remains retained. Local archive scoping, bounded read and wrong fixture/link/traversal refusal tests passed; all 23 host classes pass. Mandatory installed NATIVE_RECOVERY_EXPORT_PASS uses intercepted document creation, exact exported bytes, authenticated envelope and retained original, with cashier UI role fence. External provider save/reopen UAT remains separate. Keep prepared commit unattached until exact parent gates pass, reconcile if failed. Next isolated migration; no production restore.
+
+## Milestone 5 package lifecycle gate
+On disposable hosted Android API 34, build the pinned, verified Milestone 4 baseline
+and the candidate with the same runner's debug signing key. Install the baseline APK,
+seed one synthetic paid sale and one pending request, stop its process, then replace it
+with the candidate using `adb install -r` without clearing app data. On a new process,
+confirm the completed sale and cash entry are not duplicated, the pending request was
+not posted by the upgrade, and resuming it posts exactly once. Record APK SHA-256 and
+both instrumentation phases; require success before the separate clean-install suite.
+Historical schema migration, encrypted backup/restore, crash rollback, and transaction
+fault tests remain independently required. This is an emulator package-replacement
+check, not stable-signing, external document provider, physical device, or pairing acceptance.
