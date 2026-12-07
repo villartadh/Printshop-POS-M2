@@ -64,6 +64,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 require(hasText(root, "Total: PHP 0.01"), "centavo total mismatch");
                 require(hasText(root, "Change: PHP 0.00"), "exact tender mismatch");
             });
+            phase = "adaptive native operator layout"; verifyAdaptiveOperatorLayout(screen);
             phase = "native pairing screen"; verifyPairingScreen(screen);
             phase = "catalog store"; verifyCatalog();
             phase = "catalog screen"; verifyCatalogScreen(screen);
@@ -120,7 +121,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase="installed ordinary recovery screen";
             runOnMainChecked(screen::finish);waitForIdleSync();activity=null;
             verifyOrdinaryRecoveryScreen();
-            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_ORDINARY_RECOVERY_SCREEN_PASS\nNATIVE_ORDINARY_OWNER_UI_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
+            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_ORDINARY_RECOVERY_SCREEN_PASS\nNATIVE_ORDINARY_OWNER_UI_PASS\nNATIVE_M4_ADAPTIVE_LAYOUT_PASS\nNATIVE_M4_MANAGED_KIOSK_GUARD_PASS\nNATIVE_M4_SERVICE_TEMPLATE_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
             result = Activity.RESULT_OK;
         } catch (Throwable error) {
             evidence.putString("stream", failureDetails(phase, error));
@@ -135,6 +136,45 @@ public final class NativeQuoteSmoke extends Instrumentation {
             }
             finish(result, evidence);
         }
+    }
+
+    private void verifyAdaptiveOperatorLayout(Activity screen){
+        runOnMainChecked(()->{
+            for (int width:new int[]{360,840}) for(float font:new float[]{1f,1.6f}){
+                android.widget.LinearLayout host=OperatorLayout.column(screen);
+                OperatorLayout.Panes panes=OperatorLayout.panes(host,width,font);
+                android.widget.EditText entry=new android.widget.EditText(screen);
+                OperatorLayout.fieldLabel(panes.first,entry,"Synthetic label");
+                panes.first.addView(entry);
+                android.widget.Button action=new android.widget.Button(screen);
+                action.setText("Confirm");OperatorLayout.touch(action);panes.second.addView(action);
+                int pixels=OperatorLayout.dp(screen,width);
+                host.measure(View.MeasureSpec.makeMeasureSpec(pixels,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+                host.layout(0,0,pixels,host.getMeasuredHeight());
+                android.widget.TextView label=(android.widget.TextView)panes.first.getChildAt(0);
+                require(label.getLabelFor()==entry.getId(),"Adaptive field lost its native accessibility label");
+                int minimum=OperatorLayout.dp(screen,48);
+                require(entry.getHeight()>=minimum&&action.getHeight()>=minimum,"Adaptive touch target too small");
+                boolean wide=width>=720&&font<=1.30f;
+                if(wide)require(panes.first.getRight()<=panes.second.getLeft()&&panes.second.getRight()<=pixels
+                        &&panes.first.getWidth()>0&&panes.second.getWidth()>0,"Tablet panes overlap or clip");
+                else require(panes.first.getBottom()<=panes.second.getTop()&&panes.second.getRight()<=pixels,
+                        "Phone or large-type panes are not stacked");
+            }
+            require(ManagedKiosk.access(false,false,android.app.ActivityManager.LOCK_TASK_MODE_NONE,false)==ManagedKiosk.Access.UNAVAILABLE,
+                    "Unmanaged device must not fall back to screen pinning");
+            require(ManagedKiosk.access(true,true,android.app.ActivityManager.LOCK_TASK_MODE_NONE,false)==ManagedKiosk.Access.DEVICE_LOCKED,
+                    "Managed kiosk must not start on a locked device");
+            require(ManagedKiosk.access(true,false,android.app.ActivityManager.LOCK_TASK_MODE_NONE,false)==ManagedKiosk.Access.READY,
+                    "Allowlisted, unlocked device should offer managed kiosk");
+            require(ManagedKiosk.access(true,false,android.app.ActivityManager.LOCK_TASK_MODE_LOCKED,false)==ManagedKiosk.Access.MANAGED_ELSEWHERE,
+                    "Another session's kiosk must not offer an in-app exit");
+            require(ManagedKiosk.access(true,false,android.app.ActivityManager.LOCK_TASK_MODE_LOCKED,true)==ManagedKiosk.Access.STARTED_HERE,
+                    "Starting session must offer authorized exit");
+            require(ManagedKiosk.access(true,false,android.app.ActivityManager.LOCK_TASK_MODE_PINNED,true)==ManagedKiosk.Access.SCREEN_PINNED,
+                    "Screen pinning must never be labeled managed kiosk");
+        });
     }
 
     private Activity launchRecoveryMain(){
@@ -334,6 +374,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 }finally{java.util.Arrays.fill(proof,(char)0);}
             }
             verifyOrdinaryCatalogUi(shown);
+            verifyMilestoneFourOwnerUi(shown);
             verifyOrdinaryCustomerUi(shown);
             trainingSelect(shown,"Sign out");
             awaitText(shown,"Sign in as the local owner.","Sign-out did not return to account form",30000);
@@ -572,6 +613,45 @@ public final class NativeQuoteSmoke extends Instrumentation {
         awaitText(screen,"Revision 1 · Synthetic UI 100%_ customer · Active","Original customer history missing");
         trainingSelect(screen,"Back to customers");awaitText(screen,"Customers · Active","Back to customers failed");
         trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable");
+    }
+    private void verifyMilestoneFourOwnerUi(Activity screen){
+        trainingSelect(screen,"Managed kiosk");
+        awaitText(screen,"Unavailable: the device administrator has not allowed this app for managed kiosk.",
+                "Unmanaged emulator did not show the kiosk restriction");
+        runOnMainChecked(()->require(findText(screen.getWindow().getDecorView(),"Start managed kiosk")==null,
+                "Unmanaged emulator was offered a lock task action"));
+        trainingSelect(screen,"Owner menu");
+        trainingSelect(screen,"Manage services");
+        awaitText(screen,"Service catalog · Active","Service templates catalog was unavailable");
+        final int count;
+        try(CatalogStore store=new CatalogStore(getTargetContext())){count=store.list(true).size();}
+        trainingSelect(screen,"Use a service template");
+        trainingSelect(screen,"Document printing");
+        awaitText(screen,"Review service template","Document printing template missing");
+        trainingSelect(screen,"Save service from template");
+        awaitText(screen,"Enter a valid name, unit, price and billing method.","Template applied a default price");
+        trainingSelect(screen,"Cancel template");trainingSelect(screen,"Cancel templates");
+        awaitText(screen,"Service catalog · Active","Template cancel did not return to the catalog");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){require(store.list(true).size()==count,"Template cancel created a service");}
+        trainingSelect(screen,"Use a service template");
+        trainingSelect(screen,"Document printing");
+        ownerInput(screen,"Catalog name","00A Synthetic template service");
+        ownerInput(screen,"Amount (PHP)","4.25");
+        trainingSelect(screen,"Save service from template");
+        awaitText(screen,"Template service saved.","Template did not persist");
+        try(CatalogStore store=new CatalogStore(getTargetContext())){
+            CatalogEntry saved=null;
+            for(CatalogEntry item:store.list(true))if(item.name.equals("00A Synthetic template service"))saved=item;
+            require(saved!=null&&saved.centavos==425&&saved.unit.equals("page"),"Template service price or unit incorrect");
+            PricingProfile profile=store.pricing(saved.id);
+            require(profile.revision==1&&profile.method==PricingMath.Method.PER_PAGE&&profile.pagesAndCopies,
+                    "Template billing profile was not persisted with the service");
+            require(store.list(true).size()==count+1,"Template created unexpected catalog records");
+        }
+        trainingSelect(screen,"Archive 00A Synthetic template service");
+        trainingSelect(screen,"Confirm archive");
+        awaitText(screen,"Archive completed.","Synthetic service cleanup failed");
+        trainingSelect(screen,"Owner menu");awaitText(screen,"Owner signed in.","Owner menu unavailable after template");
     }
     private void verifyOrdinaryCatalogUi(Activity screen){
         trainingSelect(screen,"Manage services");

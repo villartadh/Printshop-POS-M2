@@ -66,13 +66,17 @@ Integrated develop `db195fe65cb009ac3049704b8f2811376c10509c`: Windows/Linux 462
 - Draft evidence belongs to PR #56. Local API/browser or hosted emulator evidence does not certify physical Windows–Android sync, the receipt printer, or production use.
 
 
-### Milestone 4 starting slice: touch checkout
+### Milestone 4: unified touch layout and managed kiosk
 
 Windows/web and PWA checkout share a pinned payment preview, tap targets of at least 44 CSS pixels for the main controls, a decimal input hint, and keyboard/screen-reader names for payment selection and split removal. Hosted Chromium touch geometry at 390 and 320 CSS pixels and offline reconciliation are the acceptance targets for this slice; they do not certify native Android checkout or actual hardware.
 
 The standalone Android cashier reviews cash change or credit balance beside the consent and save controls, with 48 dp touch targets and an explicit pending-state notice. Installed emulator coverage must confirm both reviews and preserve existing pending, recovery and ledger behavior. Paired-device checkout is separate.
 
 Android owner service pricing supports editing existing bulk tier quantities and rates as a draft, matching the Windows edit workflow. The authenticated pricing save and duplicate-threshold checks remain authoritative; the advanced option-group editor and full pricing parity remain separate.
+
+The native launcher, owner dashboard and reviewed cashier payments share adaptive panes: narrow screens and large text stack controls; wider tablet windows show related areas side by side. Operator actions and payment review controls have 48 dp touch targets, with explicit field label associations, section headings and status announcements. The owner can start and end managed Android lock task only where device policy allows it; the app does not enroll devices, change policy, silently use screen pinning or act as an overlay. A physical managed-device exercise and hardware acceptance remain separate from installed emulator geometry and unmanaged guard evidence.
+
+The Android owner catalog supplies editable document, signage, photo/ID, and finishing templates without pre-filled prices or stock links. Creating from a template saves the service and applicable billing profile together. This batch does not implement Windows-only advanced options, separate paper-size/colour rates in the native editor, supplier purchasing, or full Android report parity.
 
 ### Original POS comparison for the Milestone 3 closeout
 
