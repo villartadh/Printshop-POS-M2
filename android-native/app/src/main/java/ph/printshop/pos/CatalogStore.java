@@ -507,6 +507,21 @@ public final class CatalogStore extends SQLiteOpenHelper {
     CatalogEntry createAuthorizedOrdinaryCatalog(String token,String id,CatalogEntry.Kind kind,String name,String unit,String price){
         return create(ordinaryOwnerToken(token),new CatalogEntry(id,kind,name,unit,QuoteMath.parseCentavos(price),1,false),true);
     }
+    CatalogEntry createAuthorizedOrdinaryServiceStarter(String token,String id,String name,String unit,String price,
+                                                       PricingMath.Method method,boolean pages){
+        PricingProfile requested=new PricingProfile(0,method,pages,java.util.Collections.emptyList());
+        CatalogEntry entry=new CatalogEntry(id,CatalogEntry.Kind.SERVICE,name,unit,QuoteMath.parseCentavos(price),1,false);
+        return ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);
+            String owner=ordinaryOwnerToken(token);
+            // The nested catalog/pricing operations share this transaction on the current thread.
+            // A pricing failure rolls back the catalog row and both audit entries.
+            CatalogEntry saved=create(owner,entry,false);
+            if(!PricingProfile.defaults().sameConfiguration(requested))
+                savePricing(owner,id,saved.revision,0,method,pages,requested.tiers);
+            return saved;
+        });
+    }
     CatalogEntry editAuthorizedOrdinaryCatalog(String token,String id,long expectedRevision,String name,String unit,String price){
         return mutate(ordinaryOwnerToken(token),id,expectedRevision,current->current.edit(name,unit,price),"EDIT");
     }

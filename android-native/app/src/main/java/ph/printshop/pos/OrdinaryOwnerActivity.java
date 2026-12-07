@@ -15,13 +15,14 @@ import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Local owner setup and session screen. No checkout or catalog mutation controls. */
+/** Authenticated local owner setup, catalog administration and reports. */
 public final class OrdinaryOwnerActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     // Worker-owned token. Never stored in an Intent, Bundle, preferences or a view.
     private String token;
     private volatile int generation;
     private volatile boolean foreground;
+    private boolean kioskStartedHere;
     private LinearLayout root;
     private EditText username,password,repeat,recovery,recoveryRepeat;
     private CheckBox consent;
@@ -42,9 +43,9 @@ public final class OrdinaryOwnerActivity extends Activity {
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         int padding=Math.round(20*getResources().getDisplayMetrics().density);
         root.setPadding(padding,padding,padding,padding);scroll.addView(root);setContentView(scroll);
-        text("Local owner account",24);text("Android preview · local device only · no sales enabled",14);
+        OperatorLayout.heading(text("Local owner account",24));text("Android preview · local device only · no sales enabled",14);
         username=password=repeat=recovery=recoveryRepeat=null;consent=null;action=null;
-        status=text("",16);
+        status=text("",16);OperatorLayout.live(status);
     }
     private TextView text(String value,int size){
         TextView view=new TextView(this);view.setText(value);view.setTextSize(size);root.addView(view);return view;
@@ -54,10 +55,11 @@ public final class OrdinaryOwnerActivity extends Activity {
         view.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(secret?128:32)});
         view.setInputType(InputType.TYPE_CLASS_TEXT|(secret?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
         if(android.os.Build.VERSION.SDK_INT>=26)view.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
-        root.addView(view);return view;
+        OperatorLayout.fieldLabel(root,view,hint);root.addView(view);return view;
     }
-    private Button button(String label,Runnable task){
-        Button b=new Button(this);b.setText(label);root.addView(b);b.setOnClickListener(v->task.run());return b;
+    private Button button(String label,Runnable task){return button(root,label,task);}
+    private Button button(LinearLayout parent,String label,Runnable task){
+        Button b=new Button(this);b.setText(label);OperatorLayout.touch(b);parent.addView(b);b.setOnClickListener(v->task.run());return b;
     }
     private void loadState(){
         final int ticket=++generation;surface();status.setText("Checking local account…");
@@ -136,14 +138,67 @@ public final class OrdinaryOwnerActivity extends Activity {
     }
     private void showSignedIn(){
         surface();status.setText("Owner signed in.");
-        button("Manage services",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,0,""));
-        button("Manage materials",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,0,""));
-        button("Add cashier account",this::showCashierSetup);
-        button("Manage customers",()->loadCustomers(true,"",0,""));
-        button("Sales and expenses report",()->loadOrdinaryReport(ReportMath.Period.DAY));
-        button("Local backups",()->loadBackups(0,""));
+        OperatorLayout.Panes dashboard=OperatorLayout.panes(root);
+        TextView setup=new TextView(this);setup.setText("Business setup");setup.setTextSize(18);
+        OperatorLayout.heading(setup);dashboard.first.addView(setup);
+        button(dashboard.first,"Manage services",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,0,""));
+        button(dashboard.first,"Manage materials",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,0,""));
+        button(dashboard.first,"Manage customers",()->loadCustomers(true,"",0,""));
+        TextView operations=new TextView(this);operations.setText("Operations");operations.setTextSize(18);
+        OperatorLayout.heading(operations);dashboard.second.addView(operations);
+        button(dashboard.second,"Add cashier account",this::showCashierSetup);
+        button(dashboard.second,"Sales and expenses report",()->loadOrdinaryReport(ReportMath.Period.DAY));
+        button(dashboard.second,"Local backups",()->loadBackups(0,""));
+        button(dashboard.second,"Managed kiosk",()->showKiosk(null));
         button("Sign out",()->{surface();status.setText("Signing out…");worker.execute(this::revoke);loadState();});
         button("Close",this::finish);
+    }
+    private void showKiosk(String notice){
+        surface();status.setText(notice==null?"Managed kiosk":notice);
+        ManagedKiosk.Access state=ManagedKiosk.inspect(this,kioskStartedHere);
+        if(state==ManagedKiosk.Access.READY){
+            text("This device administrator has allowed POS lock task. Starting restricts navigation outside the POS task.",16);
+            button("Start managed kiosk",()->confirmKiosk(true));
+        }else if(state==ManagedKiosk.Access.STARTED_HERE){
+            text("Managed kiosk is active.",16);
+            button("Open cashier in kiosk",()->startActivity(new android.content.Intent(this,OrdinaryCashierActivity.class)));
+            button("End managed kiosk",()->confirmKiosk(false));
+        }else if(state==ManagedKiosk.Access.MANAGED_ELSEWHERE){
+            text("Android is locked by another session. Use the device administrator to exit.",16);
+        }else if(state==ManagedKiosk.Access.DEVICE_LOCKED){
+            text("Unlock the device before starting managed kiosk.",16);
+        }else if(state==ManagedKiosk.Access.SCREEN_PINNED){
+            text("Android screen pinning is active. It is not managed kiosk.",16);
+        }else{
+            text("Unavailable: the device administrator has not allowed this app for managed kiosk.",16);
+        }
+        button("Owner menu",this::showSignedIn);
+    }
+    private void confirmKiosk(boolean start){
+        String action=start?"Start managed kiosk":"End managed kiosk";
+        new android.app.AlertDialog.Builder(this).setTitle(action)
+                .setMessage(start?"Keep this device in the POS task? A signed-in owner or device administrator can end it.":
+                        "Allow ordinary Android navigation again?")
+                .setNegativeButton("Cancel",null).setPositiveButton("Confirm",(dialog,which)->applyKiosk(start)).show();
+    }
+    private void applyKiosk(boolean start){
+        int ticket=++generation;surface();status.setText("Checking owner authorization…");
+        worker.execute(()->{
+            if(!current(ticket))return;
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CashierSecurity.requireOwner(store.ordinaryOperator(token).role);
+                post(ticket,()->{
+                    try{
+                        ManagedKiosk.Access before=ManagedKiosk.inspect(this,kioskStartedHere);
+                        if(start&&before==ManagedKiosk.Access.READY){startLockTask();kioskStartedHere=true;}
+                        else if(!start&&before==ManagedKiosk.Access.STARTED_HERE){stopLockTask();kioskStartedHere=false;}
+                        else {showKiosk("Kiosk state changed. No action taken.");return;}
+                        ManagedKiosk.Access after=ManagedKiosk.inspect(this,kioskStartedHere);
+                        showKiosk(start&&after!=ManagedKiosk.Access.STARTED_HERE?"Android did not confirm managed kiosk.":null);
+                    }catch(RuntimeException ex){showKiosk("Android did not allow that kiosk change.");}
+                });
+            }catch(RuntimeException ex){post(ticket,()->{status.setText("Sign in as owner again to change managed kiosk.");button("Return to sign-in",this::loadState);});}
+        });
     }
     private void label(String value){text(value,16);}
     private static String reportMoney(java.math.BigInteger value){return "PHP "+new java.math.BigDecimal(value,2).toPlainString();}
@@ -560,6 +615,7 @@ public final class OrdinaryOwnerActivity extends Activity {
         button("Owner menu",this::showSignedIn);
         button(archived?"Show active":"Show archived",()->loadCatalog(kind,!archived,0,""));
         if(!archived)button("Add "+label.toLowerCase(java.util.Locale.ROOT),()->showCatalogEditor(kind,null,offset));
+        if(!archived&&kind==CatalogEntry.Kind.SERVICE)button("Use a service template",()->showServiceStarters(offset));
         if(page.entries.isEmpty())text("No entries on this page.",16);
         for(CatalogEntry item:page.entries){
             text(item.name+" · "+item.unit+" · "+QuoteMath.display(item.centavos),16);
@@ -579,7 +635,7 @@ public final class OrdinaryOwnerActivity extends Activity {
         EditText field=new EditText(this);field.setHint(hint);field.setSingleLine(true);field.setSaveEnabled(false);
         field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});
         field.setInputType(money?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL:InputType.TYPE_CLASS_TEXT);
-        field.setText(value);root.addView(field);return field;
+        field.setText(value);OperatorLayout.fieldLabel(root,field,hint);root.addView(field);return field;
     }
     private void showCatalogEditor(CatalogEntry.Kind kind,CatalogEntry item,int offset){
         surface();status.setText((item==null?"Add ":"Edit ")+kindLabel(kind).toLowerCase(java.util.Locale.ROOT));
@@ -597,6 +653,43 @@ public final class OrdinaryOwnerActivity extends Activity {
             },"Catalog entry saved.");
         });
         button("Cancel",()->loadCatalog(kind,false,offset,""));
+    }
+    private void showServiceStarters(int offset){
+        surface();status.setText("Service templates");
+        text("Choose editable starting settings. Templates do not set your price or link stock.",16);
+        for(ServiceStarter starter:ServiceStarter.values())button(starter.title,()->showServiceStarter(starter,offset));
+        button("Cancel templates",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,offset,""));
+    }
+    private void showServiceStarter(ServiceStarter starter,int offset){
+        surface();status.setText("Review service template");
+        EditText name=catalogField("Catalog name",starter.title,80,false);
+        EditText unit=catalogField("Catalog unit",starter.unit,24,false);
+        EditText price=catalogField("Amount (PHP)","",16,true);
+        PricingMath.Method[] methods=PricingMath.Method.values();
+        String[] labels=new String[methods.length];
+        for(int i=0;i<methods.length;i++)labels[i]=PricingProfile.label(methods[i]);
+        android.widget.Spinner spinner=new android.widget.Spinner(this);
+        spinner.setId(android.view.View.generateViewId());
+        text("Billing method",16).setLabelFor(spinner.getId());OperatorLayout.touch(spinner);
+        android.widget.ArrayAdapter<String> adapter=new android.widget.ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);spinner.setSelection(starter.method.ordinal());spinner.setSaveEnabled(false);root.addView(spinner);
+        CheckBox pages=new CheckBox(this);pages.setText("Use pages × copies");pages.setChecked(starter.pages);pages.setSaveEnabled(false);
+        OperatorLayout.touch(pages);root.addView(pages);
+        String id=java.util.UUID.randomUUID().toString();
+        button("Save service from template",()->{
+            String n=name.getText().toString(),u=unit.getText().toString(),amount=price.getText().toString();
+            int selected=spinner.getSelectedItemPosition();boolean countPages=pages.isChecked();
+            if(selected<0||selected>=methods.length){status.setText("Choose a billing method.");return;}
+            PricingMath.Method method=methods[selected];
+            try{
+                new CatalogEntry(id,CatalogEntry.Kind.SERVICE,n,u,QuoteMath.parseCentavos(amount),1,false);
+                new PricingProfile(0,method,countPages,java.util.Collections.emptyList());
+            }catch(IllegalArgumentException ex){status.setText("Enter a valid name, unit, price and billing method.");return;}
+            runCatalogMutation(CatalogEntry.Kind.SERVICE,false,offset,
+                    store->store.createAuthorizedOrdinaryServiceStarter(token,id,n,u,amount,method,countPages),"Template service saved.");
+        });
+        button("Cancel template",()->showServiceStarters(offset));
     }
     private void confirmArchive(CatalogEntry.Kind kind,CatalogEntry item,int offset){
         surface();String verb=item.archived?"Restore":"Archive";
