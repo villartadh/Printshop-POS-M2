@@ -52,7 +52,8 @@ export function verifyCatalogPricing(t: Transaction, lookup: (id: string) => Pri
   const payments = t.payments.map(p=>{
     const method = settings.paymentMethods.find(m=>m.id===p.methodId && m.enabled);
     if (!method || method.type==='credit_balance' || method.type!==p.methodType || (method.requiresReference && !p.referenceNumber?.trim())) return fail('Invalid or disabled payment method.');
-    if (!['verified','pending_verification'].includes(p.verificationStatus)) fail('Invalid verification status.');
+    // This runs only for new transactions; exact retries of recorded sales are returned first.
+    if (p.verificationStatus !== 'verified') fail('Confirm payment received before recording it.');
     return {...p,methodName:method.name,methodType:method.type};
   });
   return {...t,...totals,items,payments};

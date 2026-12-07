@@ -1410,6 +1410,65 @@ try {
     assert.equal(await event.count(),1);
     await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
   });
+  await check('customer discount follows selection and electronic tender requires confirmation',async()=>{
+    const vip=await api('/customers',{name:'Synthetic Checkout VIP',group:'vip',discountPercent:15});
+    const student=await api('/customers',{name:'Synthetic Checkout Student',group:'student',discountPercent:10});
+    const category=await api('/categories',{name:'Checkout audit fixture'});
+    const item=await api('/services',{name:'Synthetic Checkout Audit Print',sku:'AUDIT-CHECKOUT',
+      categoryId:category.id,pricingMethod:'fixed',basePrice:20});
+    const {settings}=await api('/bootstrap');
+    const saved=await context.request.put(origin+'/api/settings',{data:{...settings,
+      paymentMethods:settings.paymentMethods.map(m=>m.id==='gcash'?{...m,enabled:true}:m)},
+      headers:{Authorization:'Bearer '+session.token}});
+    assert.equal(saved.status(),200);
+    await page.reload();
+    await signIn();
+    await click('POS Terminal');
+    const selector=page.getByLabel('Order customer',{exact:true}).filter({visible:true});
+    const amount=page.getByLabel(/Amount Tendered/);
+    const selectAndCheck=async(id,expected)=>{
+      await selector.selectOption(id);
+      await click(/Receive payment/);
+      assert.equal(await amount.inputValue(),expected);
+      await click('Cancel');
+    };
+    const add=()=>page.getByText(item.name,{exact:true}).first().click();
+    await add();
+    await selectAndCheck(vip.id,'17.00');
+    await selectAndCheck(student.id,'18.00');
+    await selectAndCheck('','20.00');
+    await selector.selectOption(vip.id);
+    await click(/Receive payment/);
+    assert.equal(await amount.inputValue(),'17.00');
+    await click('Complete Payment');
+    await waitText('Document & Receipt Preview');
+    await click('Close');
+    await add(); // Same customer, new sale: the automatic discount must return.
+    await click(/Receive payment/);
+    assert.equal(await amount.inputValue(),'17.00');
+    await click('GCash');
+    const reference=page.getByLabel('Reference / Approval #');
+    const received=page.getByRole('checkbox',{name:/Confirm electronic payment received/});
+    await reference.fill('SYNTH-OLD');
+    const before=await api('/bootstrap');
+    await click('Add Split Payment');
+    await page.getByRole('alert').filter({hasText:'Confirm that you received the GCash payment'}).waitFor();
+    await received.check();
+    await reference.fill('SYNTH-NEW');
+    assert.equal(await received.isChecked(),false);
+    await click('Complete Payment');
+    await page.getByRole('alert').filter({hasText:'Confirm that you received the GCash payment'}).waitFor();
+    const rejected=await api('/bootstrap');
+    assert.deepEqual(rejected.transactions,before.transactions);
+    assert.deepEqual(rejected.shifts,before.shifts);
+    await received.check();
+    await click('Complete Payment');
+    await waitText('Document & Receipt Preview');
+    await click('Close');
+    const confirmed=(await api('/bootstrap')).transactions.find(t=>t.payments.some(p=>p.referenceNumber==='SYNTH-NEW'));
+    assert.equal(confirmed.amountPaid,17);
+    assert.equal(confirmed.payments[0].verificationStatus,'verified');
+  });
   await check('logout and password login',async()=>{
     await page.getByRole('button',{name:'Lock Terminal / Switch User',exact:true}).filter({visible:true}).first().click();
     await click('Sign Out Completely');

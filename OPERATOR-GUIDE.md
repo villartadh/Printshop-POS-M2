@@ -7,7 +7,7 @@ Use this candidate with synthetic transactions until the installation, hardware 
 1. Verify the ZIP against the supplied SHA-256 file and extract it into a new folder. Keep the extracted package for uninstalling this version.
 2. Run `INSTALL.cmd`. The installer prints the versioned release path under `%LOCALAPPDATA%\Printshop POS\releases`.
 3. Open `RUN-POS.cmd` in that release and keep its terminal open. The launcher opens Edge or Chrome when available. You can also open `http://127.0.0.1:3000/`. Create the first administrator with a unique password.
-4. Add the shop's own catalog and prices, stock and payment settings. Open a cashier shift before taking payments. Select a registered customer before accepting a partial payment.
+4. Add the shop's own catalog and prices, stock and payment settings. Open a cashier shift before taking payments. Select a registered customer before accepting a partial payment. For GCash and other methods that require confirmation, record the tender only after you verify that the funds arrived. If they haven't arrived, leave the amount unpaid on the registered customer's account rather than entering an unconfirmed tender. A new cart uses the selected customer's group discount; switching customers clears the previous cart's discount override.
 5. Stop with `STOP-POS.cmd` or Ctrl+C in the launcher. Update by installing a newer version alongside the previous release. Review and back up the shared data before switching versions. A downgrade may require restoring a compatible copy.
 6. Run `UNINSTALL.cmd` from the extracted package after stopping POS. This removes that version's program files. The shared `%LOCALAPPDATA%\Printshop POS\data` directory, including backups, is retained.
 

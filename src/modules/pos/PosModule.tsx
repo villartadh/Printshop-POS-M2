@@ -73,8 +73,9 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
   const [sourceOrderId, setSourceOrderId] = useState<string | undefined>();
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
-  const [orderDiscountType, setOrderDiscountType] = useState<'none' | 'percent' | 'fixed'>('none');
-  const [orderDiscountValue, setOrderDiscountValue] = useState<number>(0);
+  const [discountOverride, setDiscountOverride] = useState<{
+    type: 'none' | 'percent' | 'fixed'; value: number;
+  } | null>(null);
   const [orderNotes, setOrderNotes] = useState('');
   const [loyaltyInput, setLoyaltyInput] = useState('');
 
@@ -106,13 +107,15 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     [transactions],
   );
 
-  // Apply customer group discount automatically when selecting customer
-  useEffect(() => {
-    if (selectedCustomer && selectedCustomer.discountPercent > 0 && orderDiscountType === 'none') {
-      setOrderDiscountType('percent');
-      setOrderDiscountValue(selectedCustomer.discountPercent);
-    }
-  }, [selectedCustomer]);
+  // Automatic pricing follows the current customer, not the last cart.
+  // A recalled order keeps its stored discount (even when explicitly zero).
+  const automaticPercent = sourceOrderId ? 0 : selectedCustomer?.discountPercent ?? 0;
+  const orderDiscountType = discountOverride?.type ?? (automaticPercent > 0 ? 'percent' : 'none');
+  const orderDiscountValue = discountOverride?.value ?? automaticPercent;
+  const selectCustomer = (id: string) => {
+    if (id !== selectedCustomerId && !sourceOrderId) setDiscountOverride(null);
+    setSelectedCustomerId(id);
+  };
 
   const orderTotals = useMemo(
     () => calculateOrderTotals(cart, orderDiscountType, orderDiscountValue, taxCurr),
@@ -313,8 +316,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     setSourceOrderId(undefined);
     setOrderNotes('');
     setLoyaltyInput('');
-    setOrderDiscountType('none');
-    setOrderDiscountValue(0);
+    setDiscountOverride(null);
     setMobileCartOpen(false);
     if (type === 'quotation') {
       setReceiptTxn(res.transaction);
@@ -376,8 +378,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     setSourceOrderId(undefined);
     setOrderNotes('');
     setLoyaltyInput('');
-    setOrderDiscountType('none');
-    setOrderDiscountValue(0);
+    setDiscountOverride(null);
     setMobileCartOpen(false);
     if (!redeem || !res.queuedOffline) setReceiptTxn(res.transaction);
     notify(res.queuedOffline ? `Sale ${res.transaction.receiptNumber} queued; server confirmation pending.` : `Sale ${res.transaction.receiptNumber} completed.`, res.queuedOffline ? 'info' : 'success');
@@ -435,8 +436,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     setSourceOrderId(held.id);
     setCart(held.items);
     setSelectedCustomerId(held.customerId || '');
-    setOrderDiscountType(held.orderDiscountType);
-    setOrderDiscountValue(held.orderDiscountValue);
+    setDiscountOverride({type: held.orderDiscountType, value: held.orderDiscountValue});
     setOrderNotes(held.notes);
     setRecallModalOpen(false);
     notify(`Recalled order ${held.receiptNumber}.`, 'info');
@@ -463,7 +463,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
         {cart.length > 0 && (
           <button
             type="button"
-            onClick={() => { setCart([]); setSourceOrderId(undefined); }}
+            onClick={() => { setCart([]); setSourceOrderId(undefined); setDiscountOverride(null); }}
             className="text-xs font-medium text-[#DC2626] hover:underline cursor-pointer"
           >
             Clear
@@ -477,7 +477,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
           <Select
             aria-label="Order customer"
             value={selectedCustomerId}
-            onChange={(e) => setSelectedCustomerId(e.target.value)}
+            onChange={(e) => selectCustomer(e.target.value)}
             options={[
               { value: '', label: 'Walk-in customer' },
               ...customers.map((c) => ({
@@ -1002,7 +1002,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
           <Select
             label="Discount Type"
             value={orderDiscountType}
-            onChange={(e) => { setOrderDiscountType(e.target.value as typeof orderDiscountType); if (e.target.value === "none") setOrderDiscountValue(0); }}
+            onChange={(e) => setDiscountOverride({type: e.target.value as typeof orderDiscountType, value: 0})}
             options={[
               { value: 'none', label: 'No Discount' },
               { value: 'percent', label: 'Percentage (%)' },
@@ -1016,7 +1016,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
               min="0"
               step="0.01"
               value={orderDiscountValue}
-              onChange={(e) => setOrderDiscountValue(Math.max(0, Number(e.target.value) || 0))}
+              onChange={(e) => setDiscountOverride({type: orderDiscountType, value: Math.max(0, Number(e.target.value) || 0)})}
             />
           )}
         </div>
@@ -1060,7 +1060,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
 
       {loyaltyLookupOpen && <LoyaltyLookup customers={customers}
         onClose={() => setLoyaltyLookupOpen(false)} onSelect={id => {
-          if (!selectedCustomerId && customers.filter(c => c.id === id).length === 1) setSelectedCustomerId(id);
+          if (!selectedCustomerId && customers.filter(c => c.id === id).length === 1) selectCustomer(id);
           setLoyaltyLookupOpen(false);
         }} />}
 
@@ -1076,7 +1076,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
             e.preventDefault();
             if (!newCustName.trim()) return;
             const created = await createCustomer({ name: newCustName, phone: newCustPhone });
-            setSelectedCustomerId(created.id);
+            selectCustomer(created.id);
             setNewCustName('');
             setNewCustPhone('');
             setQuickCustomerOpen(false);

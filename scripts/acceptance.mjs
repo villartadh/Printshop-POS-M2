@@ -1161,6 +1161,49 @@ async function main(){
     await write(endpoint,{...enabled.settings,enabled:false},200,'PUT');
     assert.deepEqual(events(await write(endpoint+'/check',{},200)),reopened);
   });
+  await check('electronic split tender is booked only after confirmation',async()=>{
+    const active=(await state()).shifts.find(s=>s.status==='open'&&s.openingCash===1);
+    assert.ok(active);
+    const group=await write('/categories',{name:'Synthetic tender category'});
+    const material=await write('/inventory',{name:'Synthetic tender stock',unit:'pc',quantityOnHand:5});
+    const item=await write('/services',{categoryId:group.id,sku:'TENDER-PROOF',
+      name:'Synthetic tender print',basePrice:20,pricingMethod:'fixed',unitLabel:'pc',
+      consumables:[{inventoryItemId:material.id,quantityPerUnit:1}]});
+    const config={quantity:1,pages:1,copies:1,width:1,height:1,dimensionUnit:'in',
+      designFee:0,laborFee:0,isRush:false,selectedAttributes:{}};
+    const tax=DEFAULT_SETTINGS.taxAndCurrency;
+    const line={id:randomUUID(),serviceId:item.id,serviceName:item.name,config,
+      ...calculateServicePrice(item,config,tax),discountType:'none',discountValue:0};
+    Object.assign(line,calculateCartItemTotals(line,tax));
+    const totals=calculateOrderTotals([line],'none',0,tax);
+    const electronic={methodId:'gcash',methodType:'ewallet',amount:15,
+      referenceNumber:'SYNTHETIC-ONLY',verificationStatus:'pending_verification'};
+    const guest=await write('/customers',{name:'Synthetic tender customer'});
+    const sale={id:randomUUID(),clientMutationId:randomUUID(),type:'sale',items:[line],...totals,
+      shiftId:active.id,cashierId:active.cashierId,customerId:guest.id,customerName:guest.name,
+      orderDiscountType:'none',orderDiscountValue:0,amountPaid:20,balanceDue:0,
+      changeAmount:0,paymentStatus:'paid',payments:[
+        {methodId:'cash',methodType:'cash',amount:5,verificationStatus:'verified'},electronic]};
+    const before=await state();
+    assert.match((await write('/transactions',sale,409)).error,/Confirm payment received/);
+    const sync=await write('/sync/batch',{mutations:[{type:'CREATE_TRANSACTION',ownerId:active.cashierId,
+      clientMutationId:sale.clientMutationId,payload:sale}]},200);
+    assert.match(sync.results[0].error,/Confirm payment received/);
+    const rejected=await state();
+    for(const key of ['transactions','shifts','customers','stockMovements','inventory'])
+      assert.deepEqual(rejected[key],before[key],`No unconfirmed tender effects in ${key}`);
+    const confirmed={...sale,payments:[sale.payments[0],{...electronic,verificationStatus:'verified'}]};
+    const recorded=(await write('/transactions',confirmed)).transaction;
+    assert.equal(recorded.amountPaid,20);
+    assert.equal(recorded.payments[1].verificationStatus,'verified');
+    assert.equal((await write('/transactions',confirmed,200)).duplicate,true);
+    const after=await state();
+    const ledger=after.shifts.find(s=>s.id===active.id);
+    assert.equal(ledger.electronicSales,active.electronicSales+15);
+    assert.equal(ledger.expectedCash,active.expectedCash+5);
+    assert.equal(after.inventory.find(i=>i.id===material.id).quantityOnHand,4);
+    assert.equal(after.customers.find(c=>c.id===guest.id).loyaltyPoints,2);
+  });
   await check('logout revokes session',async()=>{verifyResponse(await request('/api/auth/logout',{method:'POST',auth:true}),200);verifyResponse(await request('/api/bootstrap',{auth:true}),401);});
   await stop();report.status='PASS';
  }catch(e){report.error=String(e.message);console.error(report.status,report.error);process.exitCode=1;}
