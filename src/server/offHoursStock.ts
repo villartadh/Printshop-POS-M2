@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { db } from './db.ts';
 import { requireAuth, requireRole } from './auth.ts';
-import { DEFAULT_OFF_HOURS, offHoursWindow, parseOffHoursSettings,
+import { DEFAULT_OFF_HOURS, offHoursWindow, parseOffHoursSettings, shouldRepeatOffHoursAlert,
   type OffHoursSettings, type OffHoursEvent, type OffHoursSnapshot } from '../shared/offHoursStock.ts';
 
 const key = 'off_hours_stock';
@@ -11,7 +11,9 @@ const HISTORY_LIMIT = 200;
 const number = "ROUND(MAX(0,i.quantity_on_hand-MAX(0,i.reserved_quantity)),2)";
 function read(): OffHoursSnapshot {
   const row = db.prepare('SELECT value_json FROM app_settings WHERE key=?').get(key) as {value_json:string} | undefined;
-  return row ? JSON.parse(row.value_json) : {settings:DEFAULT_OFF_HOURS,events:[],truncated:false};
+  if (!row) return {settings:DEFAULT_OFF_HOURS,events:[],truncated:false};
+  const snapshot:OffHoursSnapshot=JSON.parse(row.value_json);
+  return {...snapshot,settings:parseOffHoursSettings(snapshot.settings) ?? DEFAULT_OFF_HOURS};
 }
 function save(snapshot: OffHoursSnapshot, stamp: string) {
   db.prepare(`INSERT INTO app_settings(key,value_json,updated_at) VALUES(?,?,?)
@@ -25,16 +27,17 @@ function collect(snapshot: OffHoursSnapshot, now: Date): OffHoursSnapshot {
       SELECT i.id AS itemId,e.epoch,i.name AS label,i.unit,${number} AS available,i.minimum_threshold AS threshold
       FROM inventory_items i JOIN inventory_alert_epochs e ON e.item_id=i.id
       WHERE i.is_demo=0 AND i.archived_at IS NULL
-        AND (${number}<=0 OR (i.minimum_threshold>0 AND ${number}<i.minimum_threshold))
+        AND (${number}<=0 OR (i.minimum_threshold>0 AND
+          (${number}<i.minimum_threshold OR (?=1 AND ${number}=i.minimum_threshold))))
       ORDER BY available,i.id LIMIT ?`)
-    .all(SCAN_LIMIT+1) as Pick<OffHoursEvent,'itemId'|'epoch'|'label'|'unit'|'available'|'threshold'>[];
+    .all(snapshot.settings.triggerMode === 'at_or_below_minimum' ? 1 : 0, SCAN_LIMIT+1) as Pick<OffHoursEvent,'itemId'|'epoch'|'label'|'unit'|'available'|'threshold'>[];
   const current = rows.slice(0,SCAN_LIMIT);
   const retained = new Map([...snapshot.events].reverse().map(e => [e.epoch,e]));
   const additions: OffHoursEvent[] = [];
   for (const row of current) {
     const last = retained.get(row.epoch);
-    // Existing shortage episode stays quiet unless a new lower inventory reading is observed.
-    if (last && row.available >= last.available) continue;
+    // A worsening shortage is immediate. Repeats for non-worsening stock are opt-in.
+    if (last && !shouldRepeatOffHoursAlert(last,row.available,snapshot.settings.cooldownMinutes,now)) continue;
     additions.push({ ...row, id:randomUUID(),trigger,recordedAt:now.toISOString(),acknowledgedAt:null });
   }
   const truncated = rows.length > SCAN_LIMIT;
@@ -78,7 +81,7 @@ offHoursStockRouter.use(requireAuth,requireRole(['admin','manager']));
 offHoursStockRouter.get('/',(_req,res)=>res.json(read()));
 offHoursStockRouter.put('/',(req,res)=>{
   const incoming=parseOffHoursSettings(req.body);
-  if(!incoming) return res.status(400).json({error:'Choose unequal opening/closing times and at least one watch period when enabled.'});
+  if(!incoming) return res.status(400).json({error:'Choose valid hours, a watch period and a threshold rule. Repeat reminders must be off or 5–1440 minutes.'});
   const now=new Date();
   const next=db.transaction(()=>{
     const snapshot=read();

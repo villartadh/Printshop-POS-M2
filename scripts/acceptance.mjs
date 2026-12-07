@@ -1161,6 +1161,50 @@ async function main(){
     await write(endpoint,{...enabled.settings,enabled:false},200,'PUT');
     assert.deepEqual(events(await write(endpoint+'/check',{},200)),reopened);
   });
+  await check('off-hours threshold equality and opt-in reminder survive a restart',async()=>{
+    const endpoint='/inventory/off-hours';
+    const read=async()=>verifyResponse(await request('/api'+endpoint,{auth:true}),200);
+    const initial=(await read()).settings;
+    const now=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Manila',hour:'2-digit',
+      minute:'2-digit',hourCycle:'h23'}).format(new Date());
+    const [opens,closes]=now.startsWith('23:')?['09:00','09:01']:['23:00','23:01'];
+    const item=await write('/inventory',{name:'Synthetic exact threshold',unit:'pc',
+      quantityOnHand:6,reservedQuantity:2,reorderLevel:8,minimumThreshold:4});
+    const events=x=>x.events.filter(e=>e.itemId===item.id);
+    const strict=await write(endpoint,{...initial,enabled:true,opens,closes},200,'PUT');
+    assert.equal(events(strict).length,0);
+    for(const invalid of [{triggerMode:'bad'},{cooldownMinutes:4},{cooldownMinutes:'5'}]){
+      await write(endpoint,{...strict.settings,...invalid},400,'PUT');
+    }
+    const repeat=await write(endpoint,{...strict.settings,triggerMode:'at_or_below_minimum',cooldownMinutes:5},200,'PUT');
+    assert.equal(events(repeat).length,1);
+    const first=events(repeat)[0];
+    assert.equal(first.available,4);
+    assert.deepEqual(events(await write(endpoint+'/check',{},200)),[first]);
+    await write(endpoint+'/'+first.id+'/acknowledge',{},200);
+    const before=await state();
+    await stop();
+    const fixture = new DatabaseSync(path.join(sandbox,'data','printshop-pos.db'));
+    try {
+      const row=fixture.prepare("SELECT value_json FROM app_settings WHERE key='off_hours_stock'").get();
+      const snapshot=JSON.parse(row.value_json);
+      snapshot.events.find(e=>e.id===first.id).recordedAt=new Date(Date.now()-6*60_000).toISOString();
+      fixture.prepare("UPDATE app_settings SET value_json=? WHERE key='off_hours_stock'").run(JSON.stringify(snapshot));
+    } finally {fixture.close();}
+    await start();
+    const restarted=await read();
+    assert.equal(restarted.settings.cooldownMinutes,5);
+    assert.equal(events(restarted).length,2);
+    assert.equal(events(restarted)[0].epoch,first.epoch);
+    assert.notEqual(events(restarted)[0].id,first.id);
+    assert.equal(events(restarted)[0].acknowledgedAt,null);
+    assert.ok(events(restarted)[1].acknowledgedAt);
+    assert.deepEqual(events(await write(endpoint+'/check',{},200)),events(restarted));
+    const after=await state();
+    for(const key of ['inventory','stockMovements','transactions','customers','shifts'])
+      assert.deepEqual(after[key],before[key],key);
+    await write(endpoint,{...restarted.settings,enabled:false},200,'PUT');
+  });
   await check('electronic split tender is booked only after confirmation',async()=>{
     const active=(await state()).shifts.find(s=>s.status==='open'&&s.openingCash===1);
     assert.ok(active);

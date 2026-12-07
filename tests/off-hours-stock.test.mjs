@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_OFF_HOURS, offHoursWindow, parseOffHoursSettings } from '../src/shared/offHoursStock.ts';
+import { DEFAULT_OFF_HOURS, offHoursWindow, parseOffHoursSettings, shouldRepeatOffHoursAlert } from '../src/shared/offHoursStock.ts';
 const optIn={...DEFAULT_OFF_HOURS,enabled:true};
 const at=(stamp)=>new Date(stamp);
 
@@ -22,4 +22,22 @@ test('overnight business hours stay open across Manila midnight and invalid sett
   assert.deepEqual(parseOffHoursSettings(night),night);
   for (const v of [{opens:'24:00'},{opens:'6:00'},{closes:'08:00'},{weekdays:false,weekends:false},
     {enabled:'true'},{revision:'bad'}]) assert.equal(parseOffHoursSettings({...optIn,...v}),undefined);
+});
+
+test('alert mode and cooldown are validated and older settings preserve no-repeat behavior',()=>{
+  const {triggerMode,cooldownMinutes,...older}=optIn;
+  assert.deepEqual(parseOffHoursSettings(older),optIn);
+  for (const cooldownMinutes of [0,4,1441,5.5,'60',true]) {
+    assert.equal(parseOffHoursSettings({...optIn,cooldownMinutes}),undefined);
+  }
+  assert.equal(parseOffHoursSettings({...optIn,triggerMode:'invalid'}),undefined);
+  assert.equal(parseOffHoursSettings({...optIn,triggerMode:'at_or_below_minimum',cooldownMinutes:1440}).cooldownMinutes,1440);
+});
+test('unresolved alerts repeat on the exact cooldown boundary and worsen immediately',()=>{
+  const last={available:3,recordedAt:'2026-12-07T10:00:00.000Z'};
+  assert.equal(shouldRepeatOffHoursAlert(last,3,5,at('2026-12-07T10:04:59.999Z')),false);
+  assert.equal(shouldRepeatOffHoursAlert(last,3,5,at('2026-12-07T10:05:00.000Z')),true);
+  assert.equal(shouldRepeatOffHoursAlert(last,3,null,at('2026-12-08T10:00:00.000Z')),false);
+  assert.equal(shouldRepeatOffHoursAlert(last,2,60,at(last.recordedAt)),true);
+  assert.equal(shouldRepeatOffHoursAlert(last,3,5,at('2026-12-07T09:59:00.000Z')),false);
 });

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest } from '../../services/apiClient.ts';
 import type { OffHoursSettings, OffHoursSnapshot } from '../../shared/offHoursStock.ts';
-import { Button, Input } from '../ui/Primitives.tsx';
+import { Button, Input, Select } from '../ui/Primitives.tsx';
 
 export function OffHoursStock({online}:{online:boolean}) {
   const [open,setOpen]=useState(false);
@@ -52,6 +52,19 @@ function StockSettings(){
           onChange={e=>setDraft({...draft,weekdays:e.target.checked})}/> Outside weekday business hours</label>
         <label className="flex gap-2"><input type="checkbox" checked={draft.weekends}
           onChange={e=>setDraft({...draft,weekends:e.target.checked})}/> All day Saturday and Sunday</label>
+        <Select label="Alert threshold" value={draft.triggerMode}
+          options={[
+            {value:'below_minimum',label:'Below the minimum'},
+            {value:'at_or_below_minimum',label:'At or below the minimum'},
+          ]}
+          onChange={e=>setDraft({...draft,triggerMode:e.target.value==='at_or_below_minimum'
+            ? 'at_or_below_minimum' : 'below_minimum'})}/>
+        <label className="flex gap-2"><input type="checkbox" checked={draft.cooldownMinutes!==null}
+          onChange={e=>setDraft({...draft,cooldownMinutes:e.target.checked?60:null})}/> Repeat unresolved reminders</label>
+        {draft.cooldownMinutes!==null && <Input type="number" label="Repeat interval (minutes)"
+          required min={5} max={1440} step={1} value={Number.isNaN(draft.cooldownMinutes)?'':draft.cooldownMinutes}
+          onChange={e=>setDraft({...draft,cooldownMinutes:e.currentTarget.valueAsNumber})}/>}
+        <p className="text-xs text-[var(--pos-text-muted)]">Running out always triggers an alert. If available stock gets lower, the next check can alert before the repeat interval.</p>
         <Button type="submit" size="sm">Save alert schedule</Button>
       </fieldset>
     </form>}

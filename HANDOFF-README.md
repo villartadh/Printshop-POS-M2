@@ -8,7 +8,7 @@ Use the canonical [USDM v1.2](https://chatgpt.com/library?file_id=libfile_7ba15f
 
 ## Product delivery priority
 
-Follow the six operational milestones and exit criteria in [FEATURE-MATRIX.md](FEATURE-MATRIX.md). The 2026-12-01 correction supersedes foundation-count progress reporting. Batch connected operator screens, shared service APIs and acceptance into reachable vertical slices, preserving mandatory exact candidate gates. Historical queue checkpoints remain in Git history; the active queue is concise and issue #14 records exact run evidence. Do not start another automation project or repeat accepted work without an observable defect or missing product requirement.
+Follow the current seven milestones and exit criteria in [FEATURE-MATRIX.md](FEATURE-MATRIX.md). The 2026-12-01 correction supersedes foundation-count progress reporting. Batch connected operator screens, shared service APIs and acceptance into reachable vertical slices, preserving mandatory exact candidate gates. Historical queue checkpoints remain in Git history; the active queue is concise and issue #14 records exact run evidence. Do not start another automation project or repeat accepted work without an observable defect or missing product requirement.
 
 ## Canonical source and authority
 

@@ -1392,7 +1392,7 @@ try {
     assert.equal(await balance(),1);
   });
   await check('off-hours stock schedule and acknowledgment are usable in the notification center',async()=>{
-    await api('/inventory',{name:'UI Off-hours Stock',unit:'pc',quantityOnHand:0,reorderLevel:3,minimumThreshold:2});
+    await api('/inventory',{name:'UI Off-hours Stock',unit:'pc',quantityOnHand:2,reorderLevel:3,minimumThreshold:2});
     await click('Inventory notifications');
     await page.getByText('Off-hours stock alerts',{exact:true}).click();
     const panel=page.getByRole('region',{name:'Off-hours stock alerts',exact:true});
@@ -1402,12 +1402,19 @@ try {
     await panel.getByLabel('Monitor off-hours stock',{exact:true}).check();
     await panel.getByLabel('Opens (Philippine time)',{exact:true}).fill(opens);
     await panel.getByLabel('Closes (Philippine time)',{exact:true}).fill(closes);
+    await panel.getByLabel('Alert threshold',{exact:true}).selectOption('at_or_below_minimum');
+    await panel.getByLabel('Repeat unresolved reminders',{exact:true}).check();
+    await panel.getByLabel('Repeat interval (minutes)',{exact:true}).fill('45');
     await panel.getByRole('button',{name:'Save alert schedule',exact:true}).click();
     const event=panel.getByRole('listitem').filter({hasText:'UI Off-hours Stock'});
     await event.getByRole('button',{name:'Acknowledge off-hours alert for UI Off-hours Stock',exact:true}).click();
     await event.getByText('Acknowledged',{exact:true}).waitFor();
     await panel.getByRole('button',{name:'Check now',exact:true}).click();
     assert.equal(await event.count(),1);
+    await panel.getByLabel('Repeat interval (minutes)',{exact:true}).fill('25');
+    await panel.getByRole('button',{name:'Reload alerts and settings',exact:true}).click();
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('section[aria-label="Off-hours stock alerts"] input[type="number"]')).some(i=>i.value==='45'));
+
     await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
   });
   await check('customer discount follows selection and electronic tender requires confirmation',async()=>{
