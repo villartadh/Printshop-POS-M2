@@ -1245,6 +1245,8 @@ apiRouter.post('/print-jobs', requireAuth, (req: AuthenticatedRequest, res) => {
     if (prior) return prior.manual_request_digest === digest
       ? { status:200, body:mapPrintJobRow(prior) }
       : { status:409, body:{error:'Job request reference already used with different details.'} };
+    if (!isLedgerMoney(j.totalAmount))
+      return { status:400, body:{error:'Enter a quotation total in pesos with at most two decimal places.'} };
     if (j.customerId && !db.prepare('SELECT id FROM customers WHERE id=?').get(j.customerId))
       return { status:400, body:{error:'Customer not found.'} };
     db.prepare(`
@@ -1316,22 +1318,17 @@ apiRouter.patch('/print-jobs/:id', requireAuth, (req: AuthenticatedRequest, res)
     });
   }
 
-  const total = Number(existing.total_amount) || 0;
-  const nextDeposit = Number(existing.deposit_amount);
-  const nextRemaining = Math.max(0, total - nextDeposit);
-
+  // Production edits must never recalculate receivables. The sale, collection
+  // and reversal ledger paths own all financial fields, including a cancelled balance.
   db.prepare(`
     UPDATE print_jobs
-    SET production_status = ?, payment_status = ?, assigned_operator = ?, instructions = ?,
-        deposit_amount = ?, remaining_balance = ?, history_json = ?, updated_at = ?
+    SET production_status = ?, assigned_operator = ?, instructions = ?,
+        history_json = ?, updated_at = ?
     WHERE id = ?
   `).run(
     productionStatus ?? existing.production_status,
-    existing.payment_status,
     assignedOperator ?? existing.assigned_operator,
     instructions ?? existing.instructions,
-    nextDeposit,
-    nextRemaining,
     JSON.stringify(history),
     now,
     id,

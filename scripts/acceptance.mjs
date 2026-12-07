@@ -346,11 +346,16 @@ async function main(){
     assert.equal(settled.customers.find(c=>c.id===customer.id).outstandingBalance,0);
     assert.equal(settled.shifts.find(s=>s.id===shift.id).expectedCash,540);
   });
-  await check('cash void retains audit history', async () => {
+  await check('cash void retains audit history and production edits preserve cancelled balance', async () => {
     const sale = (await write('/transactions',makeOrder('sale',0))).transaction;
     assert.equal((await write('/transactions/'+sale.id+'/void',{reason:'Synthetic void'},200)).paymentStatus,'voided');
     const data = await state();
     assert.ok(data.auditLogs.some(log=>log.entityId===sale.id && log.action==='TXN_VOIDED'));
+    const job=data.printJobs.find(row=>row.transactionId===sale.id);
+    assert.equal(job.remainingBalance,0);
+    const edited=await write('/print-jobs/'+job.id,{instructions:'Synthetic pickup note'},200,'PATCH');
+    assert.equal(edited.instructions,'Synthetic pickup note');
+    for(const field of ['paymentStatus','depositAmount','remainingBalance','totalAmount']) assert.equal(edited[field],job[field],field);
     assert.equal(data.inventory.find(i=>i.id===stock.id).quantityOnHand,14);
   });
   await check('live backup and isolated recovery copy', async () => {
@@ -1083,10 +1088,18 @@ async function main(){
   });
   await check('manual job retries and operational history limits',async()=>{
     const jobPayload = {title:'Retry job',customerName:'Synthetic',totalAmount:15,clientMutationId:randomUUID()};
+    const before=(await state()).printJobs.length;
+    for(const totalAmount of [undefined,null,'15',true,0.001,1000000001]){
+      await write('/print-jobs',{...jobPayload,totalAmount},400);
+    }
+    assert.equal((await state()).printJobs.length,before);
+    jobPayload.totalAmount=15.01;
     const attempts = await Promise.all([1,2].map(()=>request('/api/print-jobs',{method:'POST',auth:true,body:jobPayload})));
     assert.deepEqual(attempts.map(a=>a.status).sort(),[200,201]);
     const job = attempts[0].body;
     assert.equal(job.id,attempts[1].body.id);
+    assert.equal(job.totalAmount,15.01);
+    assert.equal(job.remainingBalance,15.01);
     await write('/print-jobs',{...jobPayload,title:'Different job'},409);
     const active = await write('/shifts/start',{openingCash:1});
     const fixture = new DatabaseSync(path.join(sandbox,'data','printshop-pos.db'));

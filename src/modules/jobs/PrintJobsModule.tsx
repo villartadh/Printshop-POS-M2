@@ -1,3 +1,4 @@
+import { isLedgerMoney, MAX_LEDGER_AMOUNT } from '../../shared/money.ts';
 import { allowedJobStatuses } from '../../shared/jobWorkflow.ts';
 import React, { useMemo, useRef, useState } from 'react';
 import { Columns, List, Plus, Printer, Table as TableIcon } from 'lucide-react';
@@ -38,7 +39,7 @@ export const PrintJobsModule: React.FC = () => {
   const [specs, setSpecs] = useState('');
   const [instructions, setInstructions] = useState('');
   const [attachments, setAttachments] = useState('');
-  const [totalAmount, setTotalAmount] = useState('500');
+  const [totalAmount, setTotalAmount] = useState('');
   const [deadline, setDeadline] = useState('');
   const [pending, setPending] = useState<(Partial<PrintJob> & {clientMutationId:string}) | null>(null);
   const sending = useRef(false);
@@ -73,6 +74,11 @@ export const PrintJobsModule: React.FC = () => {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (sending.current || !session) return;
+    const enteredTotal = totalAmount.trim() ? Number(totalAmount) : NaN;
+    if (!pending && !isLedgerMoney(enteredTotal)) {
+      notify('Enter a quotation total in pesos with at most two decimal places.', 'error');
+      return;
+    }
     sending.current = true;
     setBusy(true);
     let storageKey: string | undefined;
@@ -90,7 +96,7 @@ export const PrintJobsModule: React.FC = () => {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean),
-        totalAmount: Number(totalAmount) || 0,
+        totalAmount: enteredTotal,
         depositAmount: 0,
         deadline: deadline ? new Date(deadline).toISOString() : undefined,
       };
@@ -102,7 +108,7 @@ export const PrintJobsModule: React.FC = () => {
       setPending(null);
       setCustomerId('');
       setCustomerName('');
-      setTotalAmount('500');
+      setTotalAmount('');
       setTitle('');
       setSpecs('');
       setInstructions('');
@@ -507,6 +513,8 @@ export const PrintJobsModule: React.FC = () => {
               type="number"
               min="0"
               step="0.01"
+              max={MAX_LEDGER_AMOUNT}
+              required
               value={totalAmount}
               onChange={(e) => setTotalAmount(e.target.value)}
             />
