@@ -15,6 +15,10 @@ GATES = {"software": 429885109, "android": 431215336, "bridge": 433543295}
 REQUIRED = {"software", "android"}
 
 DEC07_FEATURE_ALLOWLIST = frozenset({
+    "feature/milestone-4-unified-ui-batch",
+    "feature/milestone-5-consolidated-acceptance",
+    "fix/pilot-audit-job-financial-integrity",
+    "security/portable-startup-integrity",
     "feature/android-paired-collections",
     "feature/android-paired-document-pricing",
     "feature/android-pairing-diagnostics",

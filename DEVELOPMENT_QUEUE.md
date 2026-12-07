@@ -74,3 +74,12 @@ Owner requested removal of redundant features only. Verified develop: `953fb6512
 - `feature/windows-clean-header` → `501bb3474f5ec344d55c78e859bc02124c008ae6`
 - `feature/windows-desktop-window` → `8f07c5d3c284a4efe0f8771a9d03082ddf20bd8d`
 - `feature/windows-pairing-preflight` → `1c16a7f2270e9b1b927e15691215d7c548388cad`
+
+## Dec 7: approved provisionally eligible branch recovery refs
+
+Integrated develop `93863500a438f9ac64083effa906eabbab21b755`; exact software 47814970601 and Android 47814970794. Only the following branches are authorized for this apply plan after the verified housekeeping workflow revalidates them. A successful apply posts deletion evidence separately to issue #14; this entry alone does not claim deletion.
+
+- `feature/milestone-4-unified-ui-batch` at `d9326c0f720845e6568f5d42f0b68bab8875dd96` (software 47763254253; Android 47763254443).
+- `feature/milestone-5-consolidated-acceptance` at `26e1e42b8d8de38db29cc00ddbedd39eb7370f9e` (software 47782760026; Android 47782760024).
+- `fix/pilot-audit-job-financial-integrity` at `3db7ea05ea23eeaec083dc46f8d7b434c4e12e56` (software 47805354727; Android 47805354738).
+- `security/portable-startup-integrity` at `58b707a7a51819a846096cc4f4ecc41d3ce7182d` (software 47809719096; Android 47809719015).
