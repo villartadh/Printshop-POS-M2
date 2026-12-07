@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Download, Printer } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import type { PrintJob, ReceiptTemplateConfig, Transaction } from '../../shared/types.ts';
 import { Button, Select } from '../../components/ui/Primitives.tsx';
-import { paperLayout, documentKind } from '../../shared/printDocument.ts';
+import { paperLayout, documentKind, PILOT_DOCUMENT_NOTICE } from '../../shared/printDocument.ts';
 import { openPrintPreview, downloadPrintDocument } from '../../services/printService.ts';
 import { Modal } from '../../components/ui/Overlays.tsx';
 
@@ -14,6 +14,7 @@ interface ReceiptModalProps {
   transaction?: Transaction | null;
   printJob?: PrintJob | null;
   reprint?: boolean;
+  readOnly?: boolean;
 }
 
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({
@@ -22,15 +23,23 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   transaction,
   printJob,
   reprint = false,
+  readOnly = false,
 }) => {
   const { settings, notify, session, voidTransaction, refundTransaction } = useApp();
+  const documentRef = useRef<HTMLDivElement>(null);
   const [reversing, setReversing] = useState(false);
+  const reversalPending = useRef(false);
+  const [reviewSaleId, setReviewSaleId] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [refundConfirmed, setRefundConfirmed] = useState(false);
+  const [reversalError, setReversalError] = useState('');
   const [paperSize, setPaperSize] = useState<ReceiptTemplateConfig['defaultPaperSize']>(
     settings.receiptTemplate.defaultPaperSize,
   );
   const [docType, setDocType] = useState<ReceiptTemplateConfig['defaultDocumentType']>(
     documentKind(transaction?.type, Boolean(printJob)),
   );
+  const [zoomPercent, setZoomPercent] = useState(100);
   const [copyMode, setCopyMode] = useState<'customer' | 'internal'>('customer');
 
   const docReference =
@@ -40,10 +49,15 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     if (open) {
       setPaperSize(settings.receiptTemplate.defaultPaperSize);
       setDocType(transaction?.type === 'sale' && ['sales_receipt','invoice','payment_acknowledgment'].includes(settings.receiptTemplate.defaultDocumentType) ? settings.receiptTemplate.defaultDocumentType : documentKind(transaction?.type, Boolean(printJob)));
+      setZoomPercent(100);
       setCopyMode('customer');
       setPreviewOpened(false);
+      setReviewSaleId(null);
+      setReason('');
+      setRefundConfirmed(false);
+      setReversalError('');
     }
-  }, [open, docReference, transaction?.type, Boolean(printJob), settings.receiptTemplate.defaultPaperSize, settings.receiptTemplate.defaultDocumentType]);
+  }, [open, docReference, transaction?.id, transaction?.type, Boolean(printJob), settings.receiptTemplate.defaultPaperSize, settings.receiptTemplate.defaultDocumentType]);
   const allowedTypes = transaction?.type === 'sale' ? ['sales_receipt','invoice','payment_acknowledgment'] : [documentKind(transaction?.type, Boolean(printJob))];
   const effectiveType = allowedTypes.includes(docType) ? docType : documentKind(transaction?.type, Boolean(printJob));
 
@@ -59,10 +73,39 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
   const widthPx = Math.round(paperLayout(paperSize, settings.receiptTemplate.customWidthMm).width * 96 / 25.4);
   const isWide = widthPx >= 500;
-  const taxCurr = settings.taxAndCurrency;
+  const branding = transaction?.receiptSnapshot?.branding ?? settings.branding;
+  const taxCurr = transaction?.receiptSnapshot?.taxAndCurrency ?? settings.taxAndCurrency;
+  const legacyIdentity = Boolean(transaction && !transaction.receiptSnapshot && transaction.syncStatus === 'synced');
+
+  const canReverse = !readOnly && transaction?.type === 'sale' &&
+    !['voided','refunded'].includes(transaction.paymentStatus) &&
+    ['admin','manager'].includes(session?.user.role || '');
+  const refund = Number(transaction?.amountPaid) > 0;
+  const reviewing = canReverse && reviewSaleId === transaction?.id;
+  const closePreview = () => { if (!reversalPending.current) onClose(); };
+
+  const submitReversal = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmedReason = reason.trim();
+    if (!reviewing || !transaction || !trimmedReason || trimmedReason.length > 500 ||
+        (refund && !refundConfirmed) || reversalPending.current) return;
+    reversalPending.current = true;
+    setReversing(true);
+    setReversalError('');
+    try {
+      await (refund ? refundTransaction : voidTransaction)(transaction.id, trimmedReason);
+      setReviewSaleId(null);
+      onClose();
+    } catch (err) {
+      setReversalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      reversalPending.current = false;
+      setReversing(false);
+    }
+  };
 
   const handlePrint = () => {
-    const el = document.getElementById('printable-document');
+    const el = documentRef.current;
     if (!el) return;
     try { openPrintPreview(docReference, el.innerHTML, paperSize, settings.receiptTemplate.customWidthMm); setPreviewOpened(true); }
     catch (err) { notify(err instanceof Error ? err.message : String(err), 'error'); }
@@ -71,9 +114,10 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const handleCopySummary = async () => {
     const total = transaction ? transaction.totalAmount : printJob?.totalAmount || 0;
     const customer = transaction?.customerName || printJob?.customerName || 'Customer';
-    const text = `${settings.branding.businessName}\n${transaction?.type === 'held' ? 'HELD ORDER — NOT A SALE' : docTitleMap[effectiveType]} #${docReference}\nCustomer: ${customer}\nTotal: ${formatCurrency(total, taxCurr)}`;
+    const text = `${PILOT_DOCUMENT_NOTICE}\n${branding.businessName}\n${transaction?.type === 'held' ? 'HELD ORDER — NOT A SALE' : docTitleMap[effectiveType]} #${docReference}\nCustomer: ${customer}\nTotal: ${formatCurrency(total, taxCurr)}`;
+    const status = transaction ? [legacyIdentity ? 'HISTORICAL IDENTITY UNAVAILABLE — CURRENT BUSINESS SETTINGS USED' : '',transaction.syncStatus !== 'synced' ? 'PROVISIONAL — SERVER CONFIRMATION PENDING' : '', ['voided','refunded'].includes(transaction.paymentStatus) ? transaction.paymentStatus.toUpperCase()+' — ORIGINAL SALE RECORD' : '', reprint || previewOpened ? 'REPRINT / COPY' : ''].filter(Boolean).join('\n') : '';
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(status ? status+'\n'+text : text);
       notify('Receipt summary copied to clipboard.', 'success');
     } catch {
       notify('Unable to copy automatically in this browser.', 'error');
@@ -81,7 +125,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   };
 
   const handleDownloadHtml = () => {
-    const el = document.getElementById('printable-document');
+    const el = documentRef.current;
     if (!el) return;
     try { downloadPrintDocument(docReference, el.innerHTML, paperSize, settings.receiptTemplate.customWidthMm); }
     catch (err) { notify(err instanceof Error ? err.message : String(err), 'error'); }
@@ -90,7 +134,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={closePreview}
       title="Document & Receipt Preview"
       subtitle={`${docReference} · ${paperSize} layout`}
       maxWidth="xl"
@@ -107,18 +151,15 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             </Button>
           </div>
           <div className="flex items-center gap-2">
-            {transaction?.type === 'sale' && !['voided','refunded'].includes(transaction.paymentStatus) && ['admin','manager'].includes(session?.user.role || '') && (
-              <Button variant="outline" size="sm" disabled={reversing} onClick={async () => {
-                const refund = transaction.amountPaid > 0;
-                const reason = window.prompt(refund ? 'Confirm original-method refund externally, then enter reason. Stock is not returned automatically.' : 'Enter void reason. Stock is not returned automatically.');
-                if (!reason?.trim()) return;
-                setReversing(true);
-                try { await (refund ? refundTransaction : voidTransaction)(transaction.id,reason); onClose(); }
-                catch (err) { notify(err instanceof Error ? err.message : String(err),'error'); }
-                finally { setReversing(false); }
-              }}>{transaction.amountPaid > 0 ? 'Record Refund' : 'Void Unpaid Sale'}</Button>
+            {canReverse && !reviewing && transaction && (
+              <Button variant="outline" size="sm" disabled={reversing} onClick={() => {
+                setReason('');
+                setRefundConfirmed(false);
+                setReversalError('');
+                setReviewSaleId(transaction.id);
+              }}>{refund ? 'Record Refund' : 'Void Unpaid Sale'}</Button>
             )}
-            <Button variant="secondary" size="sm" onClick={onClose}>
+            <Button variant="secondary" size="sm" disabled={reversing} onClick={closePreview}>
               Close
             </Button>
             <Button size="sm" onClick={handlePrint}>
@@ -130,6 +171,38 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
       }
     >
       <div className="space-y-4">
+        {reviewing && transaction && (
+          <form aria-label="Review sale reversal" onSubmit={submitReversal}
+            className="space-y-3 rounded-lg border border-[var(--pos-border)] p-3">
+            <h3 className="font-semibold">{refund ? 'Review refund record' : 'Review unpaid sale void'}</h3>
+            <p className="text-sm">
+              {docReference}{refund && ` · Amount paid: ${formatCurrency(transaction.amountPaid, taxCurr)}`}.
+              Stock is not returned automatically.
+            </p>
+            {refund && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={refundConfirmed} disabled={reversing}
+                  onChange={(event) => setRefundConfirmed(event.target.checked)} />
+                I already refunded the customer using the original payment method.
+                This records the refund only; the app does not send money.
+              </label>
+            )}
+            <label className="block text-sm">
+              Reason
+              <textarea autoFocus required maxLength={500} value={reason} disabled={reversing}
+                onChange={(event) => setReason(event.target.value)}
+                className="mt-1 block w-full rounded border border-[var(--pos-border)] bg-[var(--pos-bg)] p-2" />
+            </label>
+            {reversalError && <p role="alert" className="text-sm">{reversalError}</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={reversing}
+                onClick={() => setReviewSaleId(null)}>Cancel review</Button>
+              <Button type="submit" size="sm" disabled={reversing || !reason.trim() || (refund && !refundConfirmed)}>
+                {reversing ? 'Saving…' : refund ? 'Confirm refund record' : 'Confirm void'}
+              </Button>
+            </div>
+          </form>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Select
             label="Document Type"
@@ -137,7 +210,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             onChange={(e) => setDocType(e.target.value as typeof docType)}
             options={[
               { value: 'sales_receipt', label: 'Sales Receipt' },
-              { value: 'invoice', label: 'Invoice' },
+              { value: 'invoice', label: 'Non-tax invoice draft' },
               { value: 'quotation', label: 'Quotation' },
               { value: 'job_order_slip', label: 'Job Order Slip' },
               { value: 'payment_acknowledgment', label: 'Payment Acknowledgment' },
@@ -166,36 +239,53 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           />
         </div>
 
-        <div className="bg-slate-100 dark:bg-slate-900/70 p-4 rounded-xl flex justify-center overflow-x-auto border border-[var(--pos-border)]">
+        <div role="group" aria-label="Preview zoom" className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium">Preview zoom</span>
+          {[75, 100, 125].map(percent => (
+            <button
+              key={percent}
+              type="button"
+              aria-pressed={zoomPercent === percent}
+              onClick={() => setZoomPercent(percent)}
+              className="min-h-11 rounded-lg border border-[var(--pos-border)] px-3 text-sm aria-pressed:bg-slate-800 aria-pressed:text-white"
+            >
+              {percent}%
+            </button>
+          ))}
+        </div>
+        <div className="bg-slate-100 dark:bg-slate-900/70 p-4 rounded-xl overflow-x-auto border border-[var(--pos-border)]">
           <div
+            ref={documentRef}
             id="printable-document"
-            style={{ width: `${widthPx}px` }}
-            className={`bg-white text-slate-900 border border-slate-300 shadow-sm ${
+            style={{ width: `${widthPx}px`, zoom: zoomPercent / 100 }}
+            className={`mx-auto bg-white text-slate-900 border border-slate-300 shadow-sm ${
               isWide ? 'p-8 text-xs' : 'p-4 text-[11px]'
             } font-mono leading-relaxed`}
           >
             <div className="text-center border-b border-dashed border-slate-300 pb-3 mb-3">
-              {settings.branding.showLogoOnReceipt && settings.branding.logoDataUrl && (
+              {branding.showLogoOnReceipt && branding.logoDataUrl && (
                 <img
-                  src={settings.branding.logoDataUrl}
-                  alt={settings.branding.businessName}
+                  src={branding.logoDataUrl}
+                  alt={branding.businessName}
                   className="h-10 mx-auto mb-2 object-contain"
                   referrerPolicy="no-referrer"
                 />
               )}
-              <div className="font-bold text-sm">{settings.branding.businessName}</div>
-              <div className="text-slate-600">{settings.branding.address}</div>
+              <div className="font-bold text-sm">{branding.businessName}</div>
+              <div className="text-slate-600">{branding.address}</div>
               <div className="text-slate-600">
-                {settings.branding.phone} · {settings.branding.email}
+                {branding.phone} · {branding.email}
               </div>
-              {settings.branding.taxRegistrationNumber && (
+              {branding.taxRegistrationNumber && (
                 <div className="text-slate-600">
-                  {settings.branding.taxIdLabel}: {settings.branding.taxRegistrationNumber}
+                  {branding.taxIdLabel}: {branding.taxRegistrationNumber}
                 </div>
               )}
               <div className="mt-2 font-bold tracking-wide text-slate-900">
                 {transaction?.type === 'held' ? 'HELD ORDER — NOT A SALE' : docTitleMap[effectiveType]}
               </div>
+              <div className="font-bold border border-slate-700 mt-2 p-1">{PILOT_DOCUMENT_NOTICE}</div>
+              {legacyIdentity && <div className="font-bold border border-slate-700 mt-2 p-1">HISTORICAL IDENTITY UNAVAILABLE — CURRENT BUSINESS SETTINGS USED</div>}
               {transaction && transaction.syncStatus !== "synced" && <div className="font-bold border border-slate-700 mt-2 p-1">PROVISIONAL — SERVER CONFIRMATION PENDING</div>}
               {transaction && ['voided','refunded'].includes(transaction.paymentStatus) && <div className="font-bold border border-slate-700 mt-2 p-1">{transaction.paymentStatus.toUpperCase()} — ORIGINAL SALE RECORD</div>}
               <div className="text-[10px] text-slate-500">
@@ -214,7 +304,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <span>
                   {new Date(
                     transaction?.createdAt || printJob?.createdAt || Date.now(),
-                  ).toLocaleString()}
+                  ).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -270,6 +360,12 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     <span>Subtotal</span>
                     <span>{formatCurrency(transaction.subtotal, taxCurr)}</span>
                   </div>
+                  {transaction.receiptSnapshot?.loyalty && (
+                    <div className="flex justify-between">
+                      <span>Loyalty points used (included in discounts)</span>
+                      <span>{transaction.receiptSnapshot.loyalty.redeemed}</span>
+                    </div>
+                  )}
                   {transaction.itemDiscountsTotal + transaction.orderDiscountAmount > 0 && (
                     <div className="flex justify-between">
                       <span>Discounts</span>
@@ -355,9 +451,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             )}
 
             <div className="text-center space-y-2 pt-1">
-              {settings.branding.showQrOnReceipt && <div>Reference: {docReference}</div>}
-              <div className="font-semibold">{settings.branding.receiptHeader}</div>
-              <div className="text-[10px] text-slate-600">{settings.branding.receiptFooter}</div>
+              {branding.showQrOnReceipt && <div>Reference: {docReference}</div>}
+              <div className="font-semibold">{branding.receiptHeader}</div>
+              <div className="text-[10px] text-slate-600">{branding.receiptFooter}</div>
             </div>
           </div>
         </div>

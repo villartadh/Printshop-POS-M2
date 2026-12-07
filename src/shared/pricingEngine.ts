@@ -1,4 +1,6 @@
+import { hasDocumentPricing, PRINT_MODES, resolveDocumentPrint } from './documentPrinting.ts';
 import type {
+  MaterialConsumptionBinding,
   CartItem,
   PrintService,
   ServiceConfigSelection,
@@ -18,6 +20,7 @@ export interface PricingCalculationResult {
   lineSubtotal: number;
   estimatedCost: number;
   displaySummary: string;
+  consumables: MaterialConsumptionBinding[];
 }
 
 export function roundAmount(value: number, config: TaxAndCurrencyConfig): number {
@@ -94,6 +97,10 @@ export function getDefaultServiceSelection(service: PrintService): ServiceConfig
     } else if (group.options.length > 0) {
       selectedAttributes[group.key] = group.options[0].id;
     }
+  }
+  if (hasDocumentPricing(service)) {
+    const paper = service.attributeGroups.find(g => g.key === "paperSize")?.options.find(o => o.id === selectedAttributes.paperSize);
+    selectedAttributes.colorMode = PRINT_MODES.find(mode => paper?.documentPaper?.rates[mode.id] !== undefined)?.id ?? "";
   }
   return {
     quantity: 1,
@@ -179,7 +186,10 @@ export function calculateServicePrice(
     }
   }
 
-  let unitPrice = (resolvedBasePrice + attributesDelta) * attributeMultiplier;
+  const document = hasDocumentPricing(service);
+  const print = document ? resolveDocumentPrint(service, config) : undefined;
+  const consumables = print ? [...service.consumables, {inventoryItemId: print.row.inventoryItemId, quantityPerUnit: 1}] : service.consumables;
+  let unitPrice = document ? print?.rate ?? 0 : (resolvedBasePrice + attributesDelta) * attributeMultiplier;
   let baseSubtotal = unitPrice * effectiveQuantity;
 
   if (service.pricingMethod === 'formula') {
@@ -229,6 +239,7 @@ export function calculateServicePrice(
 
   return {
     unitPrice: roundedUnitPrice,
+    consumables,
     effectiveQuantity,
     areaSqFt,
     linearFt,
@@ -263,6 +274,7 @@ export function calculateOrderTotals(
   orderDiscountType: 'none' | 'percent' | 'fixed',
   orderDiscountValue: number,
   taxCurrency: TaxAndCurrencyConfig,
+  loyaltyPoints = 0,
 ) {
   const subtotal = roundAmount(
     items.reduce((sum, item) => sum + item.lineSubtotal, 0),
@@ -283,6 +295,8 @@ export function calculateOrderTotals(
   }
   orderDiscountAmount = roundAmount(orderDiscountAmount, taxCurrency);
 
+  // One whole point discounts one peso before tax, using the existing tax/rounding rules.
+  orderDiscountAmount = roundAmount(orderDiscountAmount + loyaltyPoints, taxCurrency);
   const taxableBase = Math.max(0, afterItemDiscounts - orderDiscountAmount);
   let taxAmount = 0;
   let totalAmount = taxableBase;

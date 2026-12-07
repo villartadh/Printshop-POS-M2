@@ -181,6 +181,8 @@ export interface ServiceAttributeOption {
   label: string;
   priceDelta: number;
   priceMultiplier?: number;
+  /** Set only by the document printing price grid on a paper-size option. */
+  documentPaper?: import('./documentPrinting.ts').DocumentPaper;
 }
 
 export interface ServiceAttributeGroup {
@@ -315,7 +317,12 @@ export type ProductionStatus =
 
 export type PaymentStatus = 'unpaid' | 'partial' | 'paid' | 'refunded' | 'voided';
 
+export type ReceiptSnapshot = Pick<AppSettings, 'branding' | 'taxAndCurrency'> & { loyalty?: { redeemed: number; earned: number } };
+
 export interface Transaction {
+  receiptSnapshot?: ReceiptSnapshot;
+  /** Whole PHP loyalty points requested at checkout, not a client-authoritative balance. */
+  loyaltyPointsToRedeem?: number;
   id: string;
   receiptNumber: string;
   clientMutationId: string;

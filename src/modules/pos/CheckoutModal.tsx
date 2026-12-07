@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { CheckCircle2, CreditCard, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import type { PaymentEntry, PaymentMethodConfig } from '../../shared/types.ts';
-import { Button, Input, Select } from '../../components/ui/Primitives.tsx';
+import { Button, Input } from '../../components/ui/Primitives.tsx';
 import { BottomSheet, Modal } from '../../components/ui/Overlays.tsx';
 
 interface CheckoutModalProps {
@@ -23,7 +23,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   isMobileLayout,
   onCompletePayment,
 }) => {
-  const { settings, notify } = useApp();
+  const { settings } = useApp();
   const enabledMethods = settings.paymentMethods.filter((m) => m.enabled && m.type !== 'credit_balance');
   const taxCurr = settings.taxAndCurrency;
 
@@ -34,8 +34,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [splitPayments, setSplitPayments] = useState<PaymentEntry[]>([]);
   const [allowPartial, setAllowPartial] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError,setSubmitError]=useState('');
 
-  useEffect(() => {
+  // Initialize the controlled fields before the dialog becomes interactive.
+  useLayoutEffect(() => {
     if (open) {
       setSelectedMethodId(enabledMethods[0]?.id || 'cash');
       setTenderAmount(totalAmount.toFixed(taxCurr.decimalPlaces));
@@ -43,6 +45,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setOperatorVerified(false);
       setSplitPayments([]);
       setAllowPartial(false);
+      setSubmitError('');
     }
   }, [open, totalAmount, taxCurr.decimalPlaces]);
 
@@ -54,16 +57,22 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const paidSoFar = splitPayments.reduce((s, p) => s + p.amount, 0);
   const remainingBeforeCurrent = Math.max(0, Number((totalAmount - paidSoFar).toFixed(2)));
   const currentInputVal = Math.max(0, Number(tenderAmount) || 0);
-  const totalEntered = Number((paidSoFar + currentInputVal).toFixed(2));
+  const paymentInputError = currentInputVal <= 0 ? '' :
+    !activeMethod ? 'Select an enabled payment method.' :
+    activeMethod.requiresReference && !referenceNumber.trim()
+      ? `Please enter a reference number for ${activeMethod.name}.` :
+    activeMethod.requiresVerification && !operatorVerified
+      ? `Confirm that you received the ${activeMethod.name} payment before recording it.` : '';
+  const totalEntered = Number((paidSoFar + (paymentInputError ? 0 : currentInputVal)).toFixed(2));
   const changeAmount = Math.max(0, Number((totalEntered - totalAmount).toFixed(2)));
   const balanceRemaining = Math.max(0, Number((totalAmount - totalEntered).toFixed(2)));
 
   const buildPaymentEntry = (): PaymentEntry | null => {
-    if (!activeMethod || currentInputVal <= 0) return null;
-    if (activeMethod.requiresReference && !referenceNumber.trim()) {
-      notify(`Please enter a reference number for ${activeMethod.name}.`, 'error');
+    if (paymentInputError) {
+      setSubmitError(paymentInputError);
       return null;
     }
+    if (!activeMethod || currentInputVal <= 0) return null;
     return {
       id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       methodId: activeMethod.id,
@@ -71,16 +80,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       methodType: activeMethod.type,
       amount: currentInputVal,
       referenceNumber: referenceNumber.trim(),
-      verificationStatus: activeMethod.requiresVerification
-        ? operatorVerified
-          ? 'verified'
-          : 'pending_verification'
-        : 'verified',
+      verificationStatus: 'verified',
       paidAt: new Date().toISOString(),
     };
   };
 
   const handleAddSplit = () => {
+    setSubmitError('');
     const entry = buildPaymentEntry();
     if (!entry) return;
     const nextList = [...splitPayments, entry];
@@ -95,6 +101,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   const handleSubmit = async () => {
+    if(submitting)return;
+    setSubmitError('');
     const finalPayments = [...splitPayments];
     if (currentInputVal > 0) {
       const entry = buildPaymentEntry();
@@ -104,10 +112,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     const finalPaid = finalPayments.reduce((s, p) => s + p.amount, 0);
     if (!allowPartial && finalPaid + 0.001 < totalAmount) {
-      notify(
-        `Amount received is short by ${formatCurrency(totalAmount - finalPaid, taxCurr)}. Enable partial payment or collect full amount.`,
-        'error',
-      );
+      setSubmitError(`Amount received is short by ${formatCurrency(totalAmount - finalPaid, taxCurr)}. Enable partial payment or collect full amount.`);
       return;
     }
     if (allowPartial && finalPayments.length === 0) {
@@ -116,7 +121,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
     const cashTendered = finalPayments.filter(p => p.methodType === 'cash').reduce((sum, p) => sum + p.amount, 0);
     if (finalPaid - totalAmount > cashTendered + 0.01) {
-      notify('Change cannot exceed cash tendered.', 'error');
+      setSubmitError('Change cannot exceed cash tendered.');
       return;
     }
     setSubmitting(true);
@@ -124,7 +129,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       await onCompletePayment(finalPayments, allowPartial);
       onClose();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Checkout failed.', 'error');
+      setSubmitError(err instanceof Error ? err.message : 'Checkout failed.');
     } finally {
       setSubmitting(false);
     }
@@ -150,21 +155,23 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-[var(--pos-text-muted)] mb-1.5">
-          Payment Method
-        </label>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <p className="text-sm font-medium text-[var(--pos-text-muted)] mb-1.5">Payment Method</p>
+        <div role="group" aria-label="Payment method" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {enabledMethods.map((m) => (
             <button
               key={m.id}
               type="button"
+              aria-pressed={activeMethod?.id === m.id}
               onClick={() => {
+                if (selectedMethodId === m.id) return;
                 setSelectedMethodId(m.id);
+                setReferenceNumber('');
                 setOperatorVerified(false);
+                setSubmitError('');
               }}
               style={{ borderRadius: 'var(--pos-radius)' }}
-              className={`px-3 py-2.5 text-xs font-medium border text-left transition-colors cursor-pointer ${
-                selectedMethodId === m.id
+              className={`min-h-11 min-w-0 break-words px-3 py-2.5 text-sm font-medium border text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--pos-primary)] ${
+                activeMethod?.id === m.id
                   ? 'border-[var(--pos-primary)] bg-[var(--pos-primary)]/10 text-[var(--pos-text)] font-semibold'
                   : 'border-[var(--pos-border)] bg-[var(--pos-surface)] text-[var(--pos-text-muted)]'
               }`}
@@ -179,17 +186,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         <Input
           label={`Amount Tendered (${taxCurr.currencySymbol})`}
           type="number"
+          inputMode="decimal"
+          className="min-h-11! text-base!"
           step="0.01"
           min="0"
           value={tenderAmount}
-          onChange={(e) => setTenderAmount(e.target.value)}
+          onChange={(e) => {setTenderAmount(e.target.value);setOperatorVerified(false);setSubmitError('');}}
         />
         {activeMethod?.requiresReference && (
           <Input
             label="Reference / Approval #"
+            className="min-h-11! text-base!"
             placeholder="e.g. GCash Ref / Auth Code"
             value={referenceNumber}
-            onChange={(e) => setReferenceNumber(e.target.value)}
+            onChange={(e) => {setReferenceNumber(e.target.value);setOperatorVerified(false);setSubmitError('');}}
           />
         )}
       </div>
@@ -201,7 +211,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               key={`${amt}-${idx}`}
               type="button"
               onClick={() => setTenderAmount(amt.toFixed(taxCurr.decimalPlaces))}
-              className="px-3 py-1.5 rounded-lg border border-[var(--pos-border)] text-xs font-mono-num font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="min-h-11 min-w-11 px-3 py-2 rounded-lg border border-[var(--pos-border)] text-sm font-mono-num font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--pos-primary)]"
             >
               {idx === 0 ? 'Exact' : formatCurrency(amt, taxCurr)}
             </button>
@@ -214,7 +224,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           <input
             type="checkbox"
             checked={operatorVerified}
-            onChange={(e) => setOperatorVerified(e.target.checked)}
+            onChange={(e) => {setOperatorVerified(e.target.checked);setSubmitError('');}}
             className="mt-0.5 h-4 w-4 accent-[var(--pos-primary)]"
           />
           <div className="text-xs">
@@ -222,7 +232,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               Confirm electronic payment received
             </div>
             <div className="text-[var(--pos-text-muted)]">
-              Leave unchecked to record as pending verification until confirmed.
+              Only confirm after you see the funds received. For a registered customer, use partial payment to leave the unpaid amount on their account.
             </div>
           </div>
         </label>
@@ -231,9 +241,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       {splitPayments.length > 0 && (
         <div className="space-y-1.5 border border-[var(--pos-border)] rounded-lg p-3">
           <div className="text-xs font-semibold text-[var(--pos-text-muted)]">Split Payments</div>
-          {splitPayments.map((p) => (
+          {splitPayments.map((p, index) => (
             <div key={p.id} className="flex items-center justify-between text-xs">
-              <span>
+              <span className="min-w-0 break-words">
                 {p.methodName}
                 {p.referenceNumber ? ` · ${p.referenceNumber}` : ''}
               </span>
@@ -243,8 +253,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </span>
                 <button
                   type="button"
+                  aria-label={`Remove split payment ${index + 1}: ${p.methodName}`}
                   onClick={() => setSplitPayments((prev) => prev.filter((x) => x.id !== p.id))}
-                  className="text-[#DC2626] hover:opacity-80 cursor-pointer"
+                  className="min-h-11 min-w-11 inline-flex items-center justify-center text-[#DC2626] hover:opacity-80 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -255,59 +266,62 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <Button type="button" variant="outline" size="sm" onClick={handleAddSplit}>
+        <Button type="button" variant="outline" className="min-h-11" onClick={handleAddSplit}>
           <Plus className="w-3.5 h-3.5" />
           Add Split Payment
         </Button>
 
-        <label className="flex items-center gap-2 text-xs text-[var(--pos-text)] cursor-pointer">
+        <label className="min-h-11 flex items-center gap-2 px-2 text-sm text-[var(--pos-text)] cursor-pointer">
           <input
             type="checkbox"
             checked={allowPartial}
-            onChange={(e) => setAllowPartial(e.target.checked)}
+            onChange={(e) => {setAllowPartial(e.target.checked);setSubmitError('');}}
             className="h-4 w-4 accent-[var(--pos-primary)]"
           />
           Allow partial / down payment
         </label>
       </div>
+    </div>
+  );
 
-      <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-[var(--pos-border)] flex items-center justify-between text-sm">
+  const footer = (
+    <div className="w-full space-y-2">
+      <div role="status" aria-atomic="true" aria-label="Payment summary"
+        className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-[var(--pos-border)] flex flex-wrap items-center justify-between gap-x-2 text-sm">
         {changeAmount > 0 ? (
           <>
             <span className="font-medium text-[var(--pos-text-muted)]">Change Due</span>
-            <span className="font-mono-num font-bold text-[#16A34A]">
+            <span className="font-mono-num font-bold text-green-700 dark:text-green-300">
               {formatCurrency(changeAmount, taxCurr)}
             </span>
           </>
         ) : balanceRemaining > 0 ? (
           <>
             <span className="font-medium text-[var(--pos-text-muted)]">Remaining Balance</span>
-            <span className="font-mono-num font-bold text-[#D97706]">
+            <span className="font-mono-num font-bold text-amber-800 dark:text-amber-300">
               {formatCurrency(balanceRemaining, taxCurr)}
             </span>
           </>
         ) : (
           <>
-            <span className="font-medium text-[var(--pos-text-muted)]">Settlement Status</span>
-            <span className="inline-flex items-center gap-1 font-semibold text-[#16A34A] text-xs">
+            <span className="font-medium text-[var(--pos-text-muted)]">Payment Preview</span>
+            <span className="inline-flex items-center gap-1 font-semibold text-green-700 dark:text-green-300 text-xs">
               <CheckCircle2 className="w-4 h-4" />
-              Settled in Full
+              Amount covered
             </span>
           </>
         )}
       </div>
-    </div>
-  );
-
-  const footer = (
-    <div className="w-full flex items-center justify-end gap-2.5">
-      <Button variant="secondary" onClick={onClose}>
-        Cancel
-      </Button>
-      <Button loading={submitting} onClick={() => void handleSubmit()}>
-        <CreditCard className="w-4 h-4" />
-        Complete Payment
-      </Button>
+      {submitError&&<p role="alert" className="text-sm text-[var(--pos-error)] break-words">{submitError}</p>}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button variant="secondary" className="min-h-11" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button className="min-h-11 flex-1 sm:flex-none" loading={submitting} onClick={() => void handleSubmit()}>
+          <CreditCard className="w-4 h-4" />
+          Complete Payment
+        </Button>
+      </div>
     </div>
   );
 

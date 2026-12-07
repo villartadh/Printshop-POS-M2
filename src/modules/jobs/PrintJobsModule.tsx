@@ -1,5 +1,6 @@
+import { isLedgerMoney, MAX_LEDGER_AMOUNT } from '../../shared/money.ts';
 import { allowedJobStatuses } from '../../shared/jobWorkflow.ts';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Columns, List, Plus, Printer, Table as TableIcon } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
@@ -21,7 +22,7 @@ const PRODUCTION_STATUSES: Array<{ value: ProductionStatus; label: string }> = [
 ];
 
 export const PrintJobsModule: React.FC = () => {
-  const { settings, printJobs, customers, createPrintJob, updatePrintJob, notify } = useApp();
+  const { session, settings, printJobs, customers, createPrintJob, updatePrintJob, notify } = useApp();
   const taxCurr = settings.taxAndCurrency;
 
   const [viewMode, setViewMode] = useState<'kanban' | 'table' | 'list'>('table');
@@ -38,10 +39,23 @@ export const PrintJobsModule: React.FC = () => {
   const [specs, setSpecs] = useState('');
   const [instructions, setInstructions] = useState('');
   const [attachments, setAttachments] = useState('');
-  const [totalAmount, setTotalAmount] = useState('500');
-  const [deadline, setDeadline] = useState(
-    new Date(Date.now() + 86400000).toISOString().slice(0, 16),
-  );
+  const [totalAmount, setTotalAmount] = useState('');
+  const [deadline, setDeadline] = useState('');
+  const [pending, setPending] = useState<(Partial<PrintJob> & {clientMutationId:string}) | null>(null);
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const keyPrefix = 'pos.manual-job.' + session?.user.id + '.';
+
+  const openCreate = () => {
+    if (!session) return;
+    try {
+      const savedKey = Object.keys(localStorage).find(key => key.startsWith(keyPrefix));
+      setPending(savedKey ? JSON.parse(localStorage.getItem(savedKey)!) : null);
+      const next = new Date(Date.now() + 86400000);
+      setDeadline(new Date(next.getTime() - next.getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+      setCreateOpen(true);
+    } catch { notify('Unable to read saved job requests on this device.', 'error'); }
+  };
 
   const filteredJobs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -59,28 +73,57 @@ export const PrintJobsModule: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cust = customers.find((c) => c.id === customerId);
-    try { await createPrintJob({
-      title,
-      customerId: cust?.id || null,
-      customerName: cust?.name || customerName || 'Walk-in Customer',
-      customerPhone: cust?.phone || '',
-      specifications: specs,
-      instructions,
-      attachmentNames: attachments
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      totalAmount: Number(totalAmount) || 0,
-      depositAmount: 0,
-      deadline: new Date(deadline).toISOString(),
-    });
-    setTitle('');
-    setSpecs('');
-    setInstructions('');
-    setAttachments('');
-    setCreateOpen(false);
-    } catch (error) { notify((error as Error).message, 'error'); }
+    if (sending.current || !session) return;
+    const enteredTotal = totalAmount.trim() ? Number(totalAmount) : NaN;
+    if (!pending && !isLedgerMoney(enteredTotal)) {
+      notify('Enter a quotation total in pesos with at most two decimal places.', 'error');
+      return;
+    }
+    sending.current = true;
+    setBusy(true);
+    let storageKey: string | undefined;
+    try {
+      const cust = customers.find((c) => c.id === customerId);
+      const request = pending ?? {
+        clientMutationId: crypto.randomUUID(),
+        title,
+        customerId: cust?.id || null,
+        customerName: cust?.name || customerName || 'Walk-in Customer',
+        customerPhone: cust?.phone || '',
+        specifications: specs,
+        instructions,
+        attachmentNames: attachments
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        totalAmount: enteredTotal,
+        depositAmount: 0,
+        deadline: deadline ? new Date(deadline).toISOString() : undefined,
+      };
+      storageKey = keyPrefix + request.clientMutationId;
+      localStorage.setItem(storageKey, JSON.stringify(request));
+      setPending(request);
+      await createPrintJob(request);
+      localStorage.removeItem(storageKey);
+      setPending(null);
+      setCustomerId('');
+      setCustomerName('');
+      setTotalAmount('');
+      setTitle('');
+      setSpecs('');
+      setInstructions('');
+      setAttachments('');
+      setCreateOpen(false);
+    } catch (error) {
+      if (storageKey && (error as {status?:number}).status === 400) {
+        localStorage.removeItem(storageKey);
+        setPending(null);
+      }
+      notify((error as Error).message, 'error');
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   };
 
   const statusTone = (s: ProductionStatus) => {
@@ -139,7 +182,7 @@ export const PrintJobsModule: React.FC = () => {
               <List className="w-4 h-4" />
             </button>
           </div>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Button size="sm" onClick={openCreate}>
             <Plus className="w-4 h-4" />
             New Job Order
           </Button>
@@ -170,7 +213,7 @@ export const PrintJobsModule: React.FC = () => {
           title="No print jobs match"
           description="Create a new job order or run a production service checkout from the POS."
           actionLabel="Create Job Order"
-          onAction={() => setCreateOpen(true)}
+          onAction={openCreate}
         />
       ) : viewMode === 'table' ? (
         <DataTable
@@ -414,11 +457,12 @@ export const PrintJobsModule: React.FC = () => {
       {/* Create New Print Job Modal */}
       <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => { if (!sending.current) setCreateOpen(false); }}
         title="New Print Job Order"
         maxWidth="md"
       >
         <form onSubmit={handleCreate} className="space-y-3.5">
+          {pending ? <p role="status">Confirm the saved job for {pending.customerName}: {pending.title}.</p> : <fieldset className="space-y-3.5" disabled={busy}>
           <Input
             label="Job Title"
             placeholder="e.g. 10x12ft Event Tarpaulin"
@@ -469,6 +513,8 @@ export const PrintJobsModule: React.FC = () => {
               type="number"
               min="0"
               step="0.01"
+              max={MAX_LEDGER_AMOUNT}
+              required
               value={totalAmount}
               onChange={(e) => setTotalAmount(e.target.value)}
             />
@@ -480,11 +526,12 @@ export const PrintJobsModule: React.FC = () => {
               onChange={(e) => setDeadline(e.target.value)}
             />
           </div>
+          </fieldset>}
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>
+            <Button variant="secondary" type="button" disabled={busy} onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit">Create Job Order</Button>
+            <Button type="submit" disabled={busy}>{pending ? 'Retry saved job' : 'Create Job Order'}</Button>
           </div>
         </form>
       </Modal>

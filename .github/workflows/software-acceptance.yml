@@ -1,0 +1,265 @@
+name: Software acceptance
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+concurrency:
+  group: software-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ fromJSON(matrix.os == 'windows-2022' && github.event.repository.private && vars.PRINTSHOP_POS_WINDOWS_RUNNER == 'isolated' && github.repository == 'villartadh/Printshop-POS-M2' && (((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Windows","X64","printshop-pos-isolated"]' || format('["{0}"]', matrix.os)) }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The generic Windows runner is deliberately ineligible. This opt-in lane is only
+      # for an isolated disposable test machine; these checks are not a sandbox.
+      - name: Confirm isolated Windows runner prerequisites
+        if: runner.environment == 'self-hosted'
+        shell: powershell
+        env:
+          POS_WINDOWS_RUNNER_MODE: ${{ vars.PRINTSHOP_POS_WINDOWS_RUNNER }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:POS_WINDOWS_RUNNER_MODE -ne 'isolated' -or
+              $env:PRINTSHOP_POS_ISOLATED_TEST_RUNNER -ne '1' -or
+              $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') {
+            throw 'Isolated Windows runner opt-in and x64 identity required'
+          }
+          $root = $env:PRINTSHOP_POS_ISOLATED_TEST_ROOT
+          if ([string]::IsNullOrWhiteSpace($root) -or -not [IO.Path]::IsPathRooted($root)) {
+            throw 'Dedicated absolute runner work root required'
+          }
+          $root = [IO.Path]::GetFullPath($root).TrimEnd([char[]]@('\','/'))
+          $driveRoot = [IO.Path]::GetPathRoot($root + '\').TrimEnd([char[]]@('\','/'))
+          if ($root -eq $driveRoot -or -not (Test-Path -LiteralPath $root -PathType Container)) {
+            throw 'Dedicated existing runner work root required; never use a volume root'
+          }
+          if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Runner work root must not be a reparse point'
+          }
+          $prefix = $root + '\'
+          foreach ($candidate in @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP)) {
+            if ([string]::IsNullOrWhiteSpace($candidate) -or
+                -not [IO.Path]::GetFullPath($candidate).StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) {
+              throw 'Workspace and temp must be inside the dedicated runner work root'
+            }
+          }
+          foreach ($tool in @('git.exe','pwsh.exe','bash.exe')) {
+            if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+              throw ('Required executable missing: ' + $tool)
+            }
+          }
+          $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($root))
+          if ($drive.AvailableFreeSpace -lt 20GB) { throw 'At least 20 GiB of workspace free space required' }
+          Write-Output 'ISOLATED_WINDOWS_PREFLIGHT_PASS'
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - if: runner.os == 'Windows'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run acceptance
+      - name: Checkout immutable v0.9.5 baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 255518ed388bcee3d63ee211e17c199ba984547e
+          path: .baseline-v095
+          persist-credentials: false
+      - run: npm ci --prefix .baseline-v095
+      - name: Verify actual baseline database upgrade and restoration
+        run: node scripts/upgrade-acceptance.mjs .baseline-v095
+      - name: Build pinned baseline Windows distribution
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm run build --prefix .baseline-v095
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nodeDir = Split-Path (Get-Command node.exe).Source
+          node .baseline-v095/scripts/stage-windows.mjs $nodeDir windows-baseline-stage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Remove baseline checkout before packaging
+        run: rm -rf .baseline-v095
+      - if: runner.os == 'Linux'
+        run: npx playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: npx playwright install chromium
+      - run: npm run acceptance:browser
+      - if: runner.os == 'Linux'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: runner.os == 'Linux'
+        run: npm run acceptance:https
+      - name: Create versioned source package
+        if: runner.os == 'Linux' && success()
+        run: |
+          node scripts/package-source.mjs release-output/source
+          cd release-output/source
+          zip -q -r ../Printshop-POS-v0.9.7-Source.zip .
+          cd ..
+          sha256sum Printshop-POS-v0.9.7-Source.zip > SOURCE-SHA256SUMS.txt
+          sha256sum -c SOURCE-SHA256SUMS.txt
+      - name: Upload versioned source candidate
+        if: runner.os == 'Linux' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v0.9.7-source-candidate
+          path: |
+            release-output/Printshop-POS-v0.9.7-Source.zip
+            release-output/SOURCE-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Stage and verify Windows runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $nodeDir = Split-Path (Get-Command node.exe).Source
+          node scripts/stage-windows.mjs $nodeDir windows-stage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location windows-stage
+          try {
+            & .\runtime\node.exe --input-type=commonjs -e "const db = new (require('better-sqlite3'))(':memory:'); if(db.prepare('SELECT 1 AS ok').get().ok !== 1) process.exit(1); db.close();"
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled SQLite test failed' }
+            & .\runtime\node.exe --input-type=module -e "import fs from 'node:fs'; import {verifyRelease} from './scripts/install.mjs'; verifyRelease(process.cwd(), JSON.parse(fs.readFileSync('RELEASE-MANIFEST.json')));"
+            if ($LASTEXITCODE -ne 0) { throw 'Release manifest verification failed' }
+          } finally { Pop-Location }
+          node scripts/windows/package-smoke.mjs windows-stage
+          if ($LASTEXITCODE -ne 0) { throw 'Isolated packaged application smoke test failed' }
+          node scripts/windows/package-upgrade.mjs windows-baseline-stage windows-stage
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled Windows upgrade and restoration gate failed' }
+          Compress-Archive -Path windows-stage\* -DestinationPath Printshop-POS-v0.9.7-Windows-x64.zip
+          $hash = (Get-FileHash Printshop-POS-v0.9.7-Windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Encoding ascii SHA256SUMS.txt "$hash  Printshop-POS-v0.9.7-Windows-x64.zip"
+      - name: Upload Windows candidate
+        if: runner.os == 'Windows' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v0.9.7-windows-x64-candidate
+          path: |
+            Printshop-POS-v0.9.7-Windows-x64.zip
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: software-evidence-${{ runner.os }}
+          path: .ldc/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  desktop-window-preview:
+    if: >-
+      (github.event_name == 'pull_request' && (github.head_ref == 'feature/windows-desktop-window' || github.head_ref == 'feature/windows-android-pairing' ||
+        ((github.head_ref == 'feature/windows-clean-header' || github.head_ref == 'feature/windows-pairing-preflight') && github.event.pull_request.head.repo.full_name == github.repository))) ||
+      (github.repository == 'villartadh/Printshop-POS-M2' && github.ref == 'refs/heads/develop' &&
+        (github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && contains(github.event.head_commit.message, '[windows-preview]'))))
+    needs: acceptance
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: v0.9.7-windows-x64-candidate
+          path: verified-package
+      - name: Verify desktop pairing configuration policy
+        run: node --test tools/windows-desktop-shell/pairing-policy.test.cjs
+      - name: Assemble pinned, standalone desktop window
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $electron = 'electron-v45.6.0-win32-x64.zip'
+          $pin = 'db3d574a51ccedc5b113002b364a9f5d89def2764dc42f9c3bbcf4fb49759ce9'
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/electron/electron/releases/download/v45.6.0/$electron" -OutFile $electron
+          $appDigest = (Get-Content verified-package/SHA256SUMS.txt).Split(' ')[0]
+          python tools/windows-desktop-shell/pack.py $electron $pin verified-package/Printshop-POS-v0.9.7-Windows-x64.zip $appDigest 'desktop-preview'
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop assembly failed' }
+      - name: Launch desktop twice and verify persistent isolated data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'pos-window-test'
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA | Out-Null
+          $smokeHome = Join-Path $env:LOCALAPPDATA 'Printshop POS Desktop Smoke'
+          $proof = Join-Path $smokeHome 'desktop-smoke.json'
+          $app = (Resolve-Path 'desktop-preview/Printshop POS.exe').Path
+          $browserPids = @(Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue | ForEach-Object Id)
+          foreach ($run in 1..2) {
+            if (Test-Path $proof) { Remove-Item $proof }
+            $p = Start-Process -FilePath $app -ArgumentList '--pos-m2-smoke' -PassThru
+            if (-not $p.WaitForExit(45000)) { Stop-Process -Id $p.Id -Force; throw 'Desktop app did not finish its real window test' }
+            if ($p.ExitCode -ne 0 -or -not (Test-Path $proof)) { throw 'Desktop proof missing' }
+            $result = Get-Content $proof -Raw | ConvertFrom-Json
+            if (-not ($result.mounted -and $result.nodeHidden -and $result.database -and $result.menuHidden -and $result.nativeControls)) { throw 'Invalid window proof' }
+          }
+          if (-not (Get-ChildItem (Join-Path $smokeHome 'data/backups') -Filter 'before-start-*.db')) { throw 'Second launch did not reopen the prior preview database' }
+          $newBrowsers = @(Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $browserPids })
+          if ($newBrowsers.Count -gt 0) { throw 'Unexpected external browser process started' }
+          Write-Host 'POS_DESKTOP_WINDOW_PASS: real app window mounted twice, no external browser, existing test database preserved'
+      - name: Verify packaged Windows HTTPS pairing boundary
+        shell: pwsh
+        run: ./tools/windows-desktop-shell/pairing-smoke.ps1 -AppRoot desktop-preview
+      - name: Package verified portable Windows preview
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = "Printshop-POS-v0.9.7-Windows-Desktop-Preview-x64-r${env:GITHUB_RUN_NUMBER}.${env:GITHUB_RUN_ATTEMPT}.zip"
+          Compress-Archive -Path desktop-preview\* -DestinationPath $name
+          $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Encoding ascii DESKTOP-SHA256SUMS.txt "$hash  $name"
+          # Record portable bundle and source identities for matching Android and Windows previews.
+          $payloadDigest = (Get-Content verified-package/SHA256SUMS.txt).Split(' ')[0].ToLowerInvariant()
+          $appTree = (git rev-parse 'HEAD:src').Trim()
+          $androidTree = (git rev-parse 'HEAD:android-native').Trim()
+          $entry = (git rev-parse 'HEAD:server.ts').Trim()
+          if ($LASTEXITCODE -ne 0 -or $appTree -notmatch '^[0-9a-f]{40}$' -or $androidTree -notmatch '^[0-9a-f]{40}$' -or $entry -notmatch '^[0-9a-f]{40}$' -or $payloadDigest -notmatch '^[0-9a-f]{64}$') { throw 'Missing verified preview source or payload identity' }
+          [ordered]@{
+            sourceSha = $env:GITHUB_SHA
+            appSourceTree = $appTree
+            serverEntryBlob = $entry
+            androidSourceTree = $androidTree
+            packagedAppSha256 = $payloadDigest
+            desktopZip = $name
+            desktopZipSha256 = $hash
+            scope = 'sample-data-preview-only'
+          } | ConvertTo-Json -Compress | Set-Content -Encoding ascii DESKTOP-PREVIEW.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v0.9.7-windows-desktop-preview-r${{ github.run_number }}.${{ github.run_attempt }}
+          path: |
+            Printshop-POS-v0.9.7-Windows-Desktop-Preview-x64-r*.zip
+            DESKTOP-SHA256SUMS.txt
+            DESKTOP-PREVIEW.json
+          if-no-files-found: error
+          retention-days: 14
