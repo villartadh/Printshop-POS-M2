@@ -1368,6 +1368,11 @@ try {
     assert.ok(hours>23.9 && hours<=24);
     await dialog.getByLabel('Job Title').fill('Lost confirmation ticket');
     await dialog.getByLabel('Customer Name').fill('Synthetic recovery');
+    const total = dialog.getByLabel(/Total Amount/);
+    assert.equal(await total.inputValue(),'');
+    assert.equal(await total.evaluate(input=>input.validity.valueMissing),true);
+    await total.fill('37.25');
+    assert.equal(await total.evaluate(input=>input.checkValidity()),true);
     await page.route('**/api/print-jobs',async route=>{
       const upstream = await route.fetch();
       assert.equal(upstream.status(),201);
@@ -1380,7 +1385,10 @@ try {
     await click('Retry saved job');
     assert.equal((await replay).status(),200);
     await dialog.waitFor({state:'hidden'});
-    assert.equal((await api('/bootstrap')).printJobs.filter(j=>j.title==='Lost confirmation ticket').length,1);
+    const jobs = (await api('/bootstrap')).printJobs.filter(j=>j.title==='Lost confirmation ticket');
+    assert.equal(jobs.length,1);
+    assert.equal(jobs[0].totalAmount,37.25);
+    assert.equal(jobs[0].remainingBalance,37.25);
     await timezone.detach();
   });
   await check('loyalty checkout previews points and preserves the receipt',async()=>{
