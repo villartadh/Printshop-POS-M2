@@ -3,6 +3,7 @@ const {app, BrowserWindow, dialog, session} = require('electron');
 const {fork} = require('node:child_process');
 const {join} = require('node:path');
 const {writeFileSync,existsSync} = require('node:fs');
+const {verifyPortablePayload} = require('./integrity.cjs');
 const smoke = process.argv.includes('--pos-m2-smoke');
 const {sidecarEnvironment, pairingStartupProblem, origin, webPreferences, protectWindow, configureDesktopChrome} = require('./policy.cjs');
 let child, mainWindow, closing = false, forceQuit = false;
@@ -29,6 +30,14 @@ else {
     if (process.platform !== 'win32' || !base) throw Error('Windows local app data is unavailable.');
     const home = join(base, smoke ? 'Printshop POS Desktop Smoke' : 'Printshop POS Desktop Preview');
     const source = join(process.resourcesPath, 'pos');
+    let packageIntact = false;
+    try { packageIntact = verifyPortablePayload(source, require('./payload-integrity.json')); }
+    catch { /* Missing or unreadable package data prevents starting the sidecar. */ }
+    if (!packageIntact) {
+      if (!smoke) dialog.showErrorBox('Printshop POS', 'The program files are missing, changed, or unreadable. Extract a fresh verified copy. Your POS data has not been changed.');
+      app.exit(1);
+      return;
+    }
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
     let env;

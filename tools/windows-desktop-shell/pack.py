@@ -71,8 +71,14 @@ def pack(electron, electron_sha, pos, pos_sha, output):
                 raise ValueError("POS manifest member failed SHA-256 verification")
         app = root / "resources" / "app"
         app.mkdir()
-        for name in ("main.cjs", "policy.cjs", "package.json"):
+        for name in ("main.cjs", "policy.cjs", "integrity.cjs", "package.json"):
             shutil.copyfile(HERE / name, app / name)
+        payload = [{"path": f.relative_to(pos_root).as_posix(),
+                    "size": f.stat().st_size, "sha256": digest(f)}
+                   for f in sorted(pos_root.rglob("*")) if f.is_file()]
+        (app / "payload-integrity.json").write_text(
+            json.dumps({"version": 1, "files": payload}, ensure_ascii=True, separators=(",", ":")),
+            encoding="utf-8")
         (root / "electron.exe").rename(root / "Printshop POS.exe")
         root.rename(output)
 
