@@ -1,10 +1,13 @@
 'use strict';
 const {app, BrowserWindow, dialog, session} = require('electron');
-const {fork} = require('node:child_process');
+const {fork, execFile} = require('node:child_process');
+const {promisify} = require('node:util');
+const exec = promisify(execFile);
 const {join} = require('node:path');
 const {writeFileSync,existsSync} = require('node:fs');
 const {verifyPortablePayload} = require('./integrity.cjs');
 const smoke = process.argv.includes('--pos-m2-smoke');
+const maintenance = process.argv.includes('--pos-m2-maintenance');
 const {sidecarEnvironment, pairingStartupProblem, origin, webPreferences, protectWindow, configureDesktopChrome} = require('./policy.cjs');
 let child, mainWindow, closing = false, forceQuit = false;
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -25,7 +28,7 @@ else {
     const timer = setTimeout(() => child?.kill(), 8000);
     timer.unref();
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     const base = process.env.LOCALAPPDATA;
     if (process.platform !== 'win32' || !base) throw Error('Windows local app data is unavailable.');
     const home = join(base, smoke ? 'Printshop POS Desktop Smoke' : 'Printshop POS Desktop Preview');
@@ -36,6 +39,12 @@ else {
     if (!packageIntact) {
       if (!smoke) dialog.showErrorBox('Printshop POS', 'The program files are missing, changed, or unreadable. Extract a fresh verified copy. Your POS data has not been changed.');
       app.exit(1);
+      return;
+    }
+    if (maintenance) {
+      if (smoke) { app.exit(1); return; }
+      await maintain(home, source);
+      app.exit(0);
       return;
     }
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -102,4 +111,50 @@ else {
       }).catch(fail);
     });
   }).catch(() => { if(!smoke)dialog.showErrorBox('Printshop POS', 'Could not open the desktop preview.'); app.exit(1); });
+}
+
+async function maintain(home, source) {
+  const {response} = await dialog.showMessageBox({
+    type:'info', title:'POS Preview Backup and Restore',
+    message:'Manage the Windows desktop preview database',
+    detail:'Close POS and finish any active shift before restoring. Backups contain private records and are not encrypted. Keep them in a restricted folder. This does not back up Android.',
+    buttons:['Cancel','Create backup','Restore backup'], defaultId:0, cancelId:0,
+  });
+  if (!response) return;
+  const restore = response===2;
+  const filters=[{name:'Printshop POS database',extensions:['db']}];
+  const picker = restore
+    ? await dialog.showOpenDialog({title:'Choose a verified preview backup',properties:['openFile'],filters})
+    : await dialog.showSaveDialog({title:'Save a verified preview backup',
+      defaultPath:join(app.getPath('documents'), 'Printshop-POS-Preview-'+new Date().toISOString().replace(/[:.]/g,'-')+'.db'),filters});
+  const selected=restore ? picker.filePaths[0] : picker.filePath;
+  if (picker.canceled || !selected) return;
+  if (restore) {
+    const approval=await dialog.showMessageBox({
+      type:'warning', title:'Replace Windows preview records?',
+      message:'Restore the selected backup into the Windows POS preview?',
+      detail:'This replaces the current sales, stock and customer records. Records added after the backup will not be in the restored database. The current database is saved in the preview recovery folder first.',
+      buttons:['Cancel','Replace preview records'], defaultId:0, cancelId:0,
+    });
+    if (approval.response!==1) return;
+  }
+  try {
+    await exec(join(source,'runtime','node.exe'),
+      [join(source,'scripts','windows','preview-maintenance.mjs'),home,restore?'restore':'backup',selected],
+      {cwd:source,windowsHide:true,env:sidecarEnvironment(process.env,{smoke:true})});
+  } catch(error) {
+    const reason=String(error.stderr||'');
+    const detail=/already active|already in use|EADDRINUSE|still running/.test(reason)
+      ? 'Close every POS window and try again.'
+      : /Close all cashier shifts/.test(reason) ? 'Finish all open cashier shifts, close POS, and try again.'
+      : /overwrite/.test(reason) ? 'Choose a new name. An existing backup will not be overwritten.'
+      : /No saved preview database/.test(reason) ? 'Open and close the Windows POS preview once, then try again.'
+      : restore ? 'Choose a complete POS backup with no adjacent journal files. Keep your original files for recovery.'
+      : 'Choose a writable local folder with space for the backup.';
+    await dialog.showMessageBox({type:'error',title:'POS Preview Backup and Restore',message:'The operation did not complete.',detail});
+    return;
+  }
+  await dialog.showMessageBox({type:'info',title:'POS Preview Backup and Restore',
+    message:restore?'Backup restored. Open Printshop POS to review your records.':'Verified backup saved.',
+    detail:restore?'If a previous database existed, its verified recovery copy is in the preview data recovery folder.':selected});
 }

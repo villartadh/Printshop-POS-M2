@@ -83,3 +83,20 @@ On a disposable English Windows 11 x64 desktop with one monitor, prepare the loc
 
 ## Guided physical printer and actual-device evidence (source workspace)
 Use a separate disposable test installation with synthetic transactions and credentials only. Stop the LDC-managed POS before opening the recorder. In START-LDC.cmd select 11 for the physical printer or 12 for actual-device PWA acceptance. Alternatively run `node scripts/physical-acceptance.mjs printer` or `node scripts/physical-acceptance.mjs device` from the source workspace. Confirm SYNTHETIC ONLY and record PASS, FAIL or BLOCKED for each observed check. Use BLOCKED when hardware or a prerequisite is unavailable; do not mark unobserved checks PASS. Repeat separately for each intended device and printer configuration. Reports are uniquely named `physical-*.json` under `.ldc`, contain only fixed checklist IDs, statuses, version and timestamp, and are operator attestations, not automatic hardware verification. Keep evidence privately with the corresponding release identity and device/configuration record; no credentials or customer records. The recorder does not launch a test server, change printer settings, or execute physical tests. Native Windows DPI, native Android APK and BIR acceptance remain separate.
+
+### Portable Windows preview: owner backup and restore
+
+Close the POS preview (and finish any open shift), then double-click
+**POS Backup and Restore.cmd** beside **Printshop POS.exe**. Choose **Create backup**
+and save a new `.db` file to a restricted local folder. This verified SQLite
+copy contains private records and is not encrypted; don't share it or keep
+your only copy on the same drive.
+
+To restore, close POS, choose **Restore backup**, select the verified `.db`,
+and read the replacement warning before confirming. This changes only the
+Windows desktop preview database. If there is a current database, the app
+saves a verified pre-restore copy to
+`%LOCALAPPDATA%\Printshop POS Desktop Preview\data\recovery` first. Reopen POS
+and verify records before taking new sales. Do not restore while paired
+devices are active or have unsent records. This is separate from Android's
+encrypted backup and the installed distribution's `BACKUP.cmd`.

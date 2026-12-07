@@ -39,7 +39,7 @@ for (const entry of selected) {
   }});
 }
 for (const file of ['dist','package.json','server.ts','src/server','src/shared','scripts/start.ts',
-  'scripts/install.mjs','scripts/database-maintenance.mjs','scripts/desktop.mjs','scripts/support-archive.mjs','scripts/windows/control.mjs','scripts/windows/lifecycle.mjs','scripts/windows/desktop-sidecar.mjs','OPERATOR-GUIDE.md']) copy(file);
+  'scripts/install.mjs','scripts/database-maintenance.mjs','scripts/desktop.mjs','scripts/support-archive.mjs','scripts/windows/control.mjs','scripts/windows/lifecycle.mjs','scripts/windows/desktop-sidecar.mjs','scripts/windows/preview-maintenance.mjs','OPERATOR-GUIDE.md']) copy(file);
 for (const [source, destination] of Object.entries({
   'install.cmd':'INSTALL.cmd', 'uninstall.cmd':'UNINSTALL.cmd', 'run.cmd':'RUN-POS.cmd', 'stop.cmd':'STOP-POS.cmd', 'support.cmd':'SUPPORT.cmd',
   'backup.cmd':'BACKUP.cmd', 'recover-copy.cmd':'RECOVERY-COPY.cmd', 'restore.cmd':'RESTORE-POS.cmd'

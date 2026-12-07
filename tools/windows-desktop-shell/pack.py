@@ -63,7 +63,7 @@ def pack(electron, electron_sha, pos, pos_sha, output):
         extract(pos, pos_sha, pos_root)
         manifest = json.loads((pos_root / "RELEASE-MANIFEST.json").read_text(encoding="utf-8"))
         files = manifest["files"]
-        required = {"runtime/node.exe", "scripts/windows/desktop-sidecar.mjs", "scripts/windows/lifecycle.mjs", "dist/index.html"}
+        required = {"runtime/node.exe", "scripts/windows/desktop-sidecar.mjs", "scripts/windows/lifecycle.mjs", "scripts/windows/preview-maintenance.mjs", "dist/index.html"}
         if not required.issubset(files):
             raise ValueError("POS package lacks the manifest-listed desktop entry points")
         for name, expected in files.items():
@@ -80,6 +80,8 @@ def pack(electron, electron_sha, pos, pos_sha, output):
             json.dumps({"version": 1, "files": payload}, ensure_ascii=True, separators=(",", ":")),
             encoding="utf-8")
         (root / "electron.exe").rename(root / "Printshop POS.exe")
+        (root / "POS Backup and Restore.cmd").write_bytes(
+            b'@echo off\r\nstart "" "%~dp0Printshop POS.exe" --pos-m2-maintenance\r\n')
         root.rename(output)
 
 
