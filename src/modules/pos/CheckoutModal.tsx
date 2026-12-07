@@ -23,7 +23,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   isMobileLayout,
   onCompletePayment,
 }) => {
-  const { settings, notify } = useApp();
+  const { settings } = useApp();
   const enabledMethods = settings.paymentMethods.filter((m) => m.enabled && m.type !== 'credit_balance');
   const taxCurr = settings.taxAndCurrency;
 
@@ -57,16 +57,22 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const paidSoFar = splitPayments.reduce((s, p) => s + p.amount, 0);
   const remainingBeforeCurrent = Math.max(0, Number((totalAmount - paidSoFar).toFixed(2)));
   const currentInputVal = Math.max(0, Number(tenderAmount) || 0);
-  const totalEntered = Number((paidSoFar + currentInputVal).toFixed(2));
+  const paymentInputError = currentInputVal <= 0 ? '' :
+    !activeMethod ? 'Select an enabled payment method.' :
+    activeMethod.requiresReference && !referenceNumber.trim()
+      ? `Please enter a reference number for ${activeMethod.name}.` :
+    activeMethod.requiresVerification && !operatorVerified
+      ? `Confirm that you received the ${activeMethod.name} payment before recording it.` : '';
+  const totalEntered = Number((paidSoFar + (paymentInputError ? 0 : currentInputVal)).toFixed(2));
   const changeAmount = Math.max(0, Number((totalEntered - totalAmount).toFixed(2)));
   const balanceRemaining = Math.max(0, Number((totalAmount - totalEntered).toFixed(2)));
 
   const buildPaymentEntry = (): PaymentEntry | null => {
-    if (!activeMethod || currentInputVal <= 0) return null;
-    if (activeMethod.requiresReference && !referenceNumber.trim()) {
-      notify(`Please enter a reference number for ${activeMethod.name}.`, 'error');
+    if (paymentInputError) {
+      setSubmitError(paymentInputError);
       return null;
     }
+    if (!activeMethod || currentInputVal <= 0) return null;
     return {
       id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       methodId: activeMethod.id,
@@ -74,16 +80,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       methodType: activeMethod.type,
       amount: currentInputVal,
       referenceNumber: referenceNumber.trim(),
-      verificationStatus: activeMethod.requiresVerification
-        ? operatorVerified
-          ? 'verified'
-          : 'pending_verification'
-        : 'verified',
+      verificationStatus: 'verified',
       paidAt: new Date().toISOString(),
     };
   };
 
   const handleAddSplit = () => {
+    setSubmitError('');
     const entry = buildPaymentEntry();
     if (!entry) return;
     const nextList = [...splitPayments, entry];
@@ -161,8 +164,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               key={m.id}
               type="button"
               onClick={() => {
+                if (selectedMethodId === m.id) return;
                 setSelectedMethodId(m.id);
+                setReferenceNumber('');
                 setOperatorVerified(false);
+                setSubmitError('');
               }}
               style={{ borderRadius: 'var(--pos-radius)' }}
               className={`px-3 py-2.5 text-xs font-medium border text-left transition-colors cursor-pointer ${
@@ -184,14 +190,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           step="0.01"
           min="0"
           value={tenderAmount}
-          onChange={(e) => {setTenderAmount(e.target.value);setSubmitError('');}}
+          onChange={(e) => {setTenderAmount(e.target.value);setOperatorVerified(false);setSubmitError('');}}
         />
         {activeMethod?.requiresReference && (
           <Input
             label="Reference / Approval #"
             placeholder="e.g. GCash Ref / Auth Code"
             value={referenceNumber}
-            onChange={(e) => setReferenceNumber(e.target.value)}
+            onChange={(e) => {setReferenceNumber(e.target.value);setOperatorVerified(false);setSubmitError('');}}
           />
         )}
       </div>
@@ -216,7 +222,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           <input
             type="checkbox"
             checked={operatorVerified}
-            onChange={(e) => setOperatorVerified(e.target.checked)}
+            onChange={(e) => {setOperatorVerified(e.target.checked);setSubmitError('');}}
             className="mt-0.5 h-4 w-4 accent-[var(--pos-primary)]"
           />
           <div className="text-xs">
@@ -224,7 +230,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               Confirm electronic payment received
             </div>
             <div className="text-[var(--pos-text-muted)]">
-              Leave unchecked to record as pending verification until confirmed.
+              Only confirm after you see the funds received. For a registered customer, use partial payment to leave the unpaid amount on their account.
             </div>
           </div>
         </label>

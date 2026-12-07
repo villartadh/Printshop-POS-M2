@@ -274,6 +274,7 @@ export function calculateOrderTotals(
   orderDiscountType: 'none' | 'percent' | 'fixed',
   orderDiscountValue: number,
   taxCurrency: TaxAndCurrencyConfig,
+  loyaltyPoints = 0,
 ) {
   const subtotal = roundAmount(
     items.reduce((sum, item) => sum + item.lineSubtotal, 0),
@@ -294,6 +295,8 @@ export function calculateOrderTotals(
   }
   orderDiscountAmount = roundAmount(orderDiscountAmount, taxCurrency);
 
+  // One whole point discounts one peso before tax, using the existing tax/rounding rules.
+  orderDiscountAmount = roundAmount(orderDiscountAmount + loyaltyPoints, taxCurrency);
   const taxableBase = Math.max(0, afterItemDiscounts - orderDiscountAmount);
   let taxAmount = 0;
   let totalAmount = taxableBase;

@@ -10,6 +10,7 @@ import path from 'path';
 
 import { initDatabase } from './src/server/db.ts';
 import { allowedOrigin, allowedHttpsOrigin } from './src/shared/securityPolicy.ts';
+import { startOffHoursStockMonitor } from './src/server/offHoursStock.ts';
 import { apiRouter } from './src/server/routes.ts';
 
 export async function startServer() {
@@ -133,7 +134,9 @@ export async function startServer() {
   }
   console.log(`Printshop POS server running on loopback port ${port}`);
   if (network) console.log(`Printshop POS HTTPS enabled at ${network.origin.origin}`);
+  const stopOffHours = startOffHoursStockMonitor();
   return async () => {
+    stopOffHours();
     const servers = httpsServer ? [httpServer,httpsServer] : [httpServer];
     const deadline = setTimeout(() => servers.forEach(server => server.closeAllConnections()),10000);
     try { await Promise.all(servers.map(close)); }

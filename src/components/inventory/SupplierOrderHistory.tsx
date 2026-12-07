@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiRequest } from '../../services/apiClient.ts';
+import { deliveryStatus } from '../../shared/supplierDelivery.ts';
 import { escapeHtml } from '../../shared/printDocument.ts';
 import { downloadPrintDocument, openPrintPreview } from '../../services/printService.ts';
 import { Button } from '../ui/Primitives.tsx';
@@ -11,7 +12,48 @@ interface Order {
   supplier: string;
   reference: string;
   recordedAt: string;
+  expectedDelivery: string | null;
+  actualDelivery: string | null;
+  deliveryRevision: number;
   lines: { name: string; quantity: number; unit: string }[];
+}
+
+interface SupplierPerformance { supplier: string; tracked: number; onTime: number }
+
+function DeliveryForm({ order, onSaved }: { order: Order; onSaved: () => void }) {
+  const [expected, setExpected] = useState(order.expectedDelivery ?? '');
+  const [actual, setActual] = useState(order.actualDelivery ?? '');
+  const [saving, setSaving] = useState(false);
+  const pending = React.useRef(false);
+  const [error, setError] = useState('');
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
+    setSaving(true); setError('');
+    try {
+      await apiRequest('/api/supplier-orders/' + order.sequence + '/delivery', {
+        method: 'PUT', body: JSON.stringify({ expected, actual: actual || null, revision: order.deliveryRevision }),
+      });
+      onSaved();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to save delivery dates.');
+    } finally { pending.current = false; setSaving(false); }
+  }
+  return <form aria-label={'Delivery dates for ' + order.reference} className="space-y-2 py-2" onSubmit={save}>
+    <p>Delivery status: {deliveryStatus(order.expectedDelivery,order.actualDelivery)}</p>
+    <p className="text-sm">Record dates only. This does not receive or deduct stock.</p>
+    <div className="flex flex-wrap gap-3">
+      <label className="flex flex-col">Promised delivery date
+        <input type="date" required value={expected} disabled={saving} onChange={e=>setExpected(e.target.value)} />
+      </label>
+      <label className="flex flex-col">Actual delivery date
+        <input type="date" value={actual} required={Boolean(order.actualDelivery)} disabled={saving} onChange={e=>setActual(e.target.value)} />
+      </label>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <Button size="sm" type="submit" disabled={saving}>Save delivery dates</Button>
+  </form>;
 }
 
 export function SupplierOrderHistory({ onClose }: { onClose: () => void }) {
@@ -20,13 +62,16 @@ export function SupplierOrderHistory({ onClose }: { onClose: () => void }) {
   const [page, setPage] = useState<{ orders: Order[]; next: number | null } | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [performance, setPerformance] = useState<SupplierPerformance[]>([]);
   useEffect(() => {
     let current = true;
-    setPage(null);
+    setPage(null); setPerformance([]);
     setError('');
     const cursor = pages.at(-1);
-    apiRequest<{ orders: Order[]; next: number | null }>('/api/supplier-orders' + (cursor ? '?before=' + cursor : ''))
-      .then(value => { if (current) setPage(value); })
+    Promise.all([
+      apiRequest<{ orders: Order[]; next: number | null }>('/api/supplier-orders' + (cursor ? '?before=' + cursor : '')),
+      apiRequest<{ suppliers: SupplierPerformance[] }>('/api/supplier-orders/delivery-performance'),
+    ]).then(([value, metrics]) => { if (current) { setPage(value); setPerformance(metrics.suppliers); } })
       .catch(reason => { if (current) setError(reason instanceof Error ? reason.message : 'Unable to load orders.'); });
     return () => { current = false; };
   }, [pages, attempt]);
@@ -48,10 +93,19 @@ export function SupplierOrderHistory({ onClose }: { onClose: () => void }) {
   return <Modal open onClose={onClose} title="Supplier order history" maxWidth="lg">
     {error && <p role="alert">{error} <Button onClick={() => setAttempt(n => n + 1)}>Retry</Button></p>}
     {!page && !error && <p>Loading orders…</p>}
+    {page && <section aria-label="Supplier delivery performance" className="pb-2">
+      <h3 className="font-semibold">Supplier delivery performance</h3>
+      <p className="text-sm">Completed deliveries with both dates, across order history. Up to 25 suppliers by tracked volume.</p>
+      {performance.length === 0 ? <p>No completed deliveries tracked.</p> :
+        <ul>{performance.map(row => <li key={row.supplier}>
+          {row.supplier}: {row.onTime} of {row.tracked} on time ({Math.round(100 * row.onTime / row.tracked)}%)
+        </li>)}</ul>}
+    </section>}
     {page?.orders.length === 0 && <p>No placed orders recorded.</p>}
     {page?.orders.map(order => <details key={order.sequence} className="py-2 border-b">
       <summary>{order.supplier} · {order.reference} · {new Date(order.recordedAt).toLocaleDateString()}</summary>
       <ul>{order.lines.map((line, index) => <li key={index}>{line.name} · {line.quantity} {line.unit}</li>)}</ul>
+      <DeliveryForm key={order.deliveryRevision} order={order} onSaved={() => setAttempt(n=>n+1)} />
       <div className="flex flex-wrap gap-2 py-2">
         <Button size="sm" variant="outline" onClick={() => openDocument(order, false)}>Print order</Button>
         <Button size="sm" variant="outline" onClick={() => openDocument(order, true)}>Download order</Button>

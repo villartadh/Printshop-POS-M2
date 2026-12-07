@@ -28,6 +28,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const { settings, notify, session, voidTransaction, refundTransaction } = useApp();
   const documentRef = useRef<HTMLDivElement>(null);
   const [reversing, setReversing] = useState(false);
+  const reversalPending = useRef(false);
+  const [reviewSaleId, setReviewSaleId] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [refundConfirmed, setRefundConfirmed] = useState(false);
+  const [reversalError, setReversalError] = useState('');
   const [paperSize, setPaperSize] = useState<ReceiptTemplateConfig['defaultPaperSize']>(
     settings.receiptTemplate.defaultPaperSize,
   );
@@ -47,8 +52,12 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
       setZoomPercent(100);
       setCopyMode('customer');
       setPreviewOpened(false);
+      setReviewSaleId(null);
+      setReason('');
+      setRefundConfirmed(false);
+      setReversalError('');
     }
-  }, [open, docReference, transaction?.type, Boolean(printJob), settings.receiptTemplate.defaultPaperSize, settings.receiptTemplate.defaultDocumentType]);
+  }, [open, docReference, transaction?.id, transaction?.type, Boolean(printJob), settings.receiptTemplate.defaultPaperSize, settings.receiptTemplate.defaultDocumentType]);
   const allowedTypes = transaction?.type === 'sale' ? ['sales_receipt','invoice','payment_acknowledgment'] : [documentKind(transaction?.type, Boolean(printJob))];
   const effectiveType = allowedTypes.includes(docType) ? docType : documentKind(transaction?.type, Boolean(printJob));
 
@@ -67,6 +76,33 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const branding = transaction?.receiptSnapshot?.branding ?? settings.branding;
   const taxCurr = transaction?.receiptSnapshot?.taxAndCurrency ?? settings.taxAndCurrency;
   const legacyIdentity = Boolean(transaction && !transaction.receiptSnapshot && transaction.syncStatus === 'synced');
+
+  const canReverse = !readOnly && transaction?.type === 'sale' &&
+    !['voided','refunded'].includes(transaction.paymentStatus) &&
+    ['admin','manager'].includes(session?.user.role || '');
+  const refund = Number(transaction?.amountPaid) > 0;
+  const reviewing = canReverse && reviewSaleId === transaction?.id;
+  const closePreview = () => { if (!reversalPending.current) onClose(); };
+
+  const submitReversal = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmedReason = reason.trim();
+    if (!reviewing || !transaction || !trimmedReason || trimmedReason.length > 500 ||
+        (refund && !refundConfirmed) || reversalPending.current) return;
+    reversalPending.current = true;
+    setReversing(true);
+    setReversalError('');
+    try {
+      await (refund ? refundTransaction : voidTransaction)(transaction.id, trimmedReason);
+      setReviewSaleId(null);
+      onClose();
+    } catch (err) {
+      setReversalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      reversalPending.current = false;
+      setReversing(false);
+    }
+  };
 
   const handlePrint = () => {
     const el = documentRef.current;
@@ -98,7 +134,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={closePreview}
       title="Document & Receipt Preview"
       subtitle={`${docReference} · ${paperSize} layout`}
       maxWidth="xl"
@@ -115,18 +151,15 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             </Button>
           </div>
           <div className="flex items-center gap-2">
-            {!readOnly && transaction?.type === 'sale' && !['voided','refunded'].includes(transaction.paymentStatus) && ['admin','manager'].includes(session?.user.role || '') && (
-              <Button variant="outline" size="sm" disabled={reversing} onClick={async () => {
-                const refund = transaction.amountPaid > 0;
-                const reason = window.prompt(refund ? 'Confirm original-method refund externally, then enter reason. Stock is not returned automatically.' : 'Enter void reason. Stock is not returned automatically.');
-                if (!reason?.trim()) return;
-                setReversing(true);
-                try { await (refund ? refundTransaction : voidTransaction)(transaction.id,reason); onClose(); }
-                catch (err) { notify(err instanceof Error ? err.message : String(err),'error'); }
-                finally { setReversing(false); }
-              }}>{transaction.amountPaid > 0 ? 'Record Refund' : 'Void Unpaid Sale'}</Button>
+            {canReverse && !reviewing && transaction && (
+              <Button variant="outline" size="sm" disabled={reversing} onClick={() => {
+                setReason('');
+                setRefundConfirmed(false);
+                setReversalError('');
+                setReviewSaleId(transaction.id);
+              }}>{refund ? 'Record Refund' : 'Void Unpaid Sale'}</Button>
             )}
-            <Button variant="secondary" size="sm" onClick={onClose}>
+            <Button variant="secondary" size="sm" disabled={reversing} onClick={closePreview}>
               Close
             </Button>
             <Button size="sm" onClick={handlePrint}>
@@ -138,6 +171,38 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
       }
     >
       <div className="space-y-4">
+        {reviewing && transaction && (
+          <form aria-label="Review sale reversal" onSubmit={submitReversal}
+            className="space-y-3 rounded-lg border border-[var(--pos-border)] p-3">
+            <h3 className="font-semibold">{refund ? 'Review refund record' : 'Review unpaid sale void'}</h3>
+            <p className="text-sm">
+              {docReference}{refund && ` · Amount paid: ${formatCurrency(transaction.amountPaid, taxCurr)}`}.
+              Stock is not returned automatically.
+            </p>
+            {refund && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={refundConfirmed} disabled={reversing}
+                  onChange={(event) => setRefundConfirmed(event.target.checked)} />
+                I already refunded the customer using the original payment method.
+                This records the refund only; the app does not send money.
+              </label>
+            )}
+            <label className="block text-sm">
+              Reason
+              <textarea autoFocus required maxLength={500} value={reason} disabled={reversing}
+                onChange={(event) => setReason(event.target.value)}
+                className="mt-1 block w-full rounded border border-[var(--pos-border)] bg-[var(--pos-bg)] p-2" />
+            </label>
+            {reversalError && <p role="alert" className="text-sm">{reversalError}</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={reversing}
+                onClick={() => setReviewSaleId(null)}>Cancel review</Button>
+              <Button type="submit" size="sm" disabled={reversing || !reason.trim() || (refund && !refundConfirmed)}>
+                {reversing ? 'Saving…' : refund ? 'Confirm refund record' : 'Confirm void'}
+              </Button>
+            </div>
+          </form>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Select
             label="Document Type"
@@ -295,6 +360,12 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     <span>Subtotal</span>
                     <span>{formatCurrency(transaction.subtotal, taxCurr)}</span>
                   </div>
+                  {transaction.receiptSnapshot?.loyalty && (
+                    <div className="flex justify-between">
+                      <span>Loyalty points used (included in discounts)</span>
+                      <span>{transaction.receiptSnapshot.loyalty.redeemed}</span>
+                    </div>
+                  )}
                   {transaction.itemDiscountsTotal + transaction.orderDiscountAmount > 0 && (
                     <div className="flex justify-between">
                       <span>Discounts</span>

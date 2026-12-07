@@ -301,7 +301,12 @@ async function main(){
   });
   await check('cash refund preserves physical stock history and reconciles shift once', async () => {
     const url = '/transactions/'+paid.id+'/refund';
-    assert.equal((await write(url,{reason:'Synthetic refund'},200)).paymentStatus,'refunded');
+    await write(url,{reason:'   '},400);
+    assert.equal((await state()).transactions.find(t=>t.id===paid.id).paymentStatus,'paid');
+    const recorded=await write(url,{reason:'Synthetic refund'},200);
+    assert.equal(recorded.paymentStatus,'refunded');
+    assert.equal(recorded.refundReason,'Synthetic refund');
+    assert.deepEqual(recorded.receiptSnapshot,paid.receiptSnapshot);
     await write(url,{reason:'Duplicate refund'},409);
     const data = await state();
     assert.equal(data.inventory.find(i=>i.id===stock.id).quantityOnHand,18);
@@ -439,6 +444,8 @@ async function main(){
     }),200);
     const headers = {Authorization:'Bearer '+cashier.token};
     verifyResponse(await request('/api/equipment-checklist',{headers}),403);
+    verifyResponse(await request('/api/supplier-documents?supplier=Synthetic',{headers}),403);
+    verifyResponse(await request('/api/supplier-documents/example/download',{headers}),403);
     verifyResponse(await request('/api/equipment-checklist',{method:'PUT',headers,body:{action:'save',revision:'',name:'Forbidden',kind:'equipment',ready:false}}),403);
     verifyResponse(await request('/api/supplier-csv',{method:'POST',body:{action:'preview',csv:'sku,supplier\nSKU,Forbidden'},headers}),403);
     const bootstrap = await request('/api/bootstrap',{headers});
@@ -734,7 +741,55 @@ async function main(){
     const history=verifyResponse(await request('/api/supplier-orders',{auth:true}),200);
     assert.equal(history.orders.filter(o=>o.reference===order.reference).length,1);
     assert.deepEqual(history.orders.find(o=>o.reference===order.reference).lines,[{name:item.name,unit:'sheet',quantity:5}]);
+    const saved=history.orders.find(o=>o.reference===order.reference);
+    const delivery='/supplier-orders/'+saved.sequence+'/delivery';
+    assert.equal(saved.expectedDelivery,null);
+    assert.equal(saved.actualDelivery,null);
+    assert.equal(saved.deliveryRevision,0);
+    await write(delivery,{expected:'2025-02-29',actual:null,revision:0},400,'PUT');
+    await write(delivery,{expected:'2025-01-10',actual:'2099-01-01',revision:0},400,'PUT');
+    await write(delivery,{expected:'2025-01-10',actual:null,revision:0},200,'PUT');
+    assert.equal(verifyResponse(await request('/api/supplier-orders/delivery-performance',{auth:true}),200).suppliers.some(s=>s.supplier===order.supplier),false);
+    await write(delivery,{expected:'2025-01-10',actual:'2025-01-12',revision:0},409,'PUT');
+    await write(delivery,{expected:'2025-01-10',actual:'2025-01-12',revision:1},200,'PUT');
+    await write(delivery,{expected:'2025-01-10',actual:'2025-01-12',revision:1},200,'PUT');
+    const persisted=verifyResponse(await request('/api/supplier-orders',{auth:true}),200).orders.find(o=>o.sequence===saved.sequence);
+    assert.equal(persisted.actualDelivery,'2025-01-12');
+    assert.equal(persisted.deliveryRevision,2);
+    await write(delivery,{expected:'2025-01-10',actual:null,revision:2},400,'PUT');
+    const performance=verifyResponse(await request('/api/supplier-orders/delivery-performance',{auth:true}),200);
+    assert.deepEqual(performance.suppliers.find(s=>s.supplier===order.supplier),{supplier:order.supplier,tracked:1,onTime:0});
+    assert.equal((await state()).auditLogs.filter(a=>a.action==='SUPPLIER_DELIVERY_UPDATED'&&a.entityId===String(saved.sequence)).length,2);
+
     assert.equal((await state()).inventory.find(i=>i.id===item.id).quantityOnHand,0);
+  });
+  await check('supplier documents are private, bounded and survive restart',async()=>{
+    const supplier='Synthetic document supplier';
+    await write('/inventory',{name:'Document test item',supplier,unit:'sheet',quantityOnHand:0});
+    const payload={supplier,name:'Synthetic quote.pdf',kind:'quotation',base64:Buffer.from('%PDF-1.4\n%%EOF\n').toString('base64')};
+    const listings='/api/supplier-documents?supplier='+encodeURIComponent(supplier);
+    verifyResponse(await request(listings),401);
+    await write('/supplier-documents',{...payload,supplier:'Unassigned sample supplier'},404);
+    await write('/supplier-documents',{...payload,name:'../test.pdf'},400);
+    await write('/supplier-documents',{...payload,name:'different.png'},400);
+    await write('/supplier-documents',{...payload,base64:Buffer.alloc(1048577).toString('base64')},400);
+    const document=await write('/supplier-documents',payload,201);
+    assert.equal((await write('/supplier-documents',payload,200)).id,document.id);
+    await stop();await start();
+    const response=verifyResponse(await request(listings,{auth:true}),200);
+    assert.deepEqual(response.files,[document]);
+    const url='/api/supplier-documents/'+document.id+'/download';
+    verifyResponse(await request(url),401);
+    const file=await request(url,{auth:true});
+    assert.equal(file.status,200);
+    assert.equal(file.body,Buffer.from(payload.base64,'base64').toString());
+    assert.match(file.headers.get('content-disposition'),/^attachment/);
+    assert.equal(file.headers.get('x-content-type-options'),'nosniff');
+    assert.equal(file.headers.get('cache-control'),'no-store');
+    const duplicate=await write('/supplier-documents',{...payload,kind:'invoice'},201);
+    await write('/supplier-documents/'+duplicate.id,undefined,200,'DELETE');
+    verifyResponse(await request('/api/supplier-documents/'+duplicate.id+'/download',{auth:true}),404);
+    assert.equal((await state()).inventory.find(i=>i.name==='Document test item').quantityOnHand,0);
   });
   await check('complete item history pagination beyond bootstrap limits',async()=>{
     const item=await write('/inventory',{name:'Synthetic Long History',unit:'sheet',quantityOnHand:0});
@@ -851,12 +906,12 @@ async function main(){
     snapshot(live,target);
     const a=new DatabaseSync(live,{readOnly:true}),b=new DatabaseSync(target,{readOnly:true});
     try{
-      assert.equal(b.prepare('PRAGMA user_version').get().user_version,4);
-      for(const table of ["transaction_request_identities","inventory_mutation_results","applied_mutations","users","sessions","app_settings","categories","services","supply_categories","inventory_items","stock_movements","customers","transactions","order_conversions","print_jobs","expenses","cashier_shifts","transaction_reversals","drawer_movement_requests","balance_collection_requests","balance_collections","audit_logs","inventory_alert_epochs","inventory_alert_reads","monetary_request_cancellations","supplier_orders"]){
+      assert.equal(b.prepare('PRAGMA user_version').get().user_version,5);
+      for(const table of ["transaction_request_identities","inventory_mutation_results","applied_mutations","users","sessions","app_settings","categories","services","supply_categories","inventory_items","stock_movements","customers","transactions","order_conversions","print_jobs","expenses","cashier_shifts","transaction_reversals","drawer_movement_requests","balance_collection_requests","balance_collections","audit_logs","inventory_alert_epochs","inventory_alert_reads","monetary_request_cancellations","supplier_orders","supplier_documents"]){
         const query='SELECT * FROM '+table+' ORDER BY rowid';
         assert.deepEqual(b.prepare(query).all(),a.prepare(query).all(),table);
       }
-      for(const table of ['transaction_request_identities','balance_collection_requests','drawer_movement_requests','inventory_mutation_results','stock_movements','audit_logs','monetary_request_cancellations','supplier_orders'])assert.ok(b.prepare('SELECT COUNT(*) AS n FROM '+table).get().n>0,table);
+      for(const table of ['transaction_request_identities','balance_collection_requests','drawer_movement_requests','inventory_mutation_results','stock_movements','audit_logs','monetary_request_cancellations','supplier_orders','supplier_documents'])assert.ok(b.prepare('SELECT COUNT(*) AS n FROM '+table).get().n>0,table);
     }finally{a.close();b.close();}
     const missingOrders = path.join(sandbox, 'missing-orders.db');
     fs.copyFileSync(target, missingOrders);
@@ -873,6 +928,9 @@ async function main(){
     assert.equal(exported.schemaVersion,'1.2.0');assert.equal(exported.restorable,false);assert.equal(exported.exportKind,'business-data-only');
     assert.ok(exported.supplier_orders.some(order=>JSON.parse(order.lines_json).length>0));
     assert.ok(exported.supplier_orders.every(order=>!('request_json' in order)));
+    assert.ok(exported.supplier_documents.some(doc=>doc.name==='Synthetic quote.pdf'));
+    assert.ok(exported.supplier_documents.every(doc=>!('file_bytes' in doc)&&!('digest' in doc)));
+
     for(const table of ['stock_movements','cashier_shifts','transaction_reversals','balance_collections','audit_logs','transactions','customers'])assert.ok(Array.isArray(exported[table]),table);
     for(const table of ['transaction_request_identities','balance_collection_requests','drawer_movement_requests','inventory_mutation_results','applied_mutations','inventory_alert_reads','inventory_alert_epochs','monetary_request_cancellations'])assert.ok(!(table in exported),table);
     verifyResponse(await request('/api/backup/export'),401);
@@ -959,6 +1017,70 @@ async function main(){
     }
     await write('/shifts/'+docShift.id+'/close',{actualCash:24},200);
   });
+  await check('loyalty redemption is authoritative, atomic, replay-safe and refundable', async()=>{
+    const loyaltyShift=await write('/shifts/start',{openingCash:0});
+    const buyer=await write('/customers',{name:'Synthetic Loyalty Buyer'});
+    const other=await write('/customers',{name:'Synthetic Loyalty Other'});
+    const category=await write('/categories',{name:'Loyalty test'});
+    const material=await write('/inventory',{name:'Synthetic Loyalty Stock',unit:'pc',quantityOnHand:8});
+    const svc=await write('/services',{name:'Synthetic Loyalty Print',sku:'LOY-TST',categoryId:category.id,
+      pricingMethod:'fixed',basePrice:20,consumables:[{inventoryItemId:material.id,quantityPerUnit:1}]});
+    const sale=(qty,points=0,customerId=buyer.id)=>{
+      const tax=DEFAULT_SETTINGS.taxAndCurrency;
+      const config={quantity:qty,pages:1,copies:1,width:1,height:1,dimensionUnit:'ft',
+        designFee:0,laborFee:0,isRush:false,notes:'',selectedAttributes:{}};
+      const item={id:randomUUID(),serviceId:svc.id,config,...calculateServicePrice(svc,config,tax),discountType:'none',discountValue:0};
+      Object.assign(item,calculateCartItemTotals(item,tax));
+      const totals=calculateOrderTotals([item],'none',0,tax,points);
+      return {id:randomUUID(),clientMutationId:randomUUID(),type:'sale',items:[item],...totals,
+        ...(points ? {loyaltyPointsToRedeem:points} : {}),shiftId:loyaltyShift.id,customerId,cashierId:loyaltyShift.cashierId,
+        orderDiscountType:'none',orderDiscountValue:0,amountPaid:totals.totalAmount,balanceDue:0,changeAmount:0,
+        paymentStatus:'paid',payments:[{methodId:'cash',methodType:'cash',amount:totals.totalAmount,verificationStatus:'verified'}]};
+    };
+    const ledger=async()=>{
+      const x=await state();
+      return [x.customers.find(c=>c.id===buyer.id).loyaltyPoints,x.inventory.find(i=>i.id===material.id).quantityOnHand,
+        x.shifts.find(q=>q.id===loyaltyShift.id).expectedCash];
+    };
+    const earned=(await write('/transactions',sale(2))).transaction;
+    assert.deepEqual(await ledger(),[4,6,40]);
+    await write('/transactions',sale(1,1,other.id),409);
+    const p=sale(1,4);
+    await write('/transactions',{...p,loyaltyPointsToRedeem:3},409);
+    await write('/transactions',{...p,loyaltyPointsToRedeem:1.25},400);
+    await write('/transactions',{...p,customerId:null},400);
+    await write('/transactions',{...p,balanceDue:1,amountPaid:15,paymentStatus:'partial',payments:[{...p.payments[0],amount:15}]},400);
+    await write('/transactions',sale(9,1),409);
+    assert.deepEqual(await ledger(),[4,6,40]);
+    const contenders=[p,sale(1,4)];
+    const outcomes=await Promise.all(contenders.map(body=>request('/api/transactions',{method:'POST',auth:true,body})));
+    assert.deepEqual(outcomes.map(o=>o.status).sort(),[201,409]);
+    const winner=outcomes.findIndex(o=>o.status===201), accepted=outcomes[winner].body.transaction;
+    assert.deepEqual(accepted.receiptSnapshot.loyalty,{redeemed:4,earned:1});
+    assert.equal(accepted.totalAmount,16);
+    assert.deepEqual(await ledger(),[1,5,56]);
+    await stop();await start();
+    const duplicate=await write('/transactions',contenders[winner],200);
+    assert.equal(duplicate.duplicate,true);
+    assert.deepEqual(duplicate.transaction.receiptSnapshot.loyalty,accepted.receiptSnapshot.loyalty);
+    const queued={type:'CREATE_TRANSACTION',ownerId:accepted.cashierId,clientMutationId:accepted.clientMutationId,
+      payload:{...contenders[winner],syncStatus:'pending_sync'}};
+    const replay=(await write('/sync/batch',{mutations:[queued]},200)).results[0];
+    assert.equal(replay.status,'duplicate',replay.error);
+    await write('/transactions',{...contenders[winner],notes:'Different request'},409);
+    assert.deepEqual(await ledger(),[1,5,56]);
+    const refund='/transactions/'+accepted.id+'/refund';
+    assert.equal((await write(refund,{reason:'Synthetic loyalty refund'},200)).paymentStatus,'refunded');
+    await write(refund,{reason:'Duplicate loyalty refund'},409);
+    assert.deepEqual(await ledger(),[4,5,40]); // Refund does not return material.
+    const second=(await write('/transactions',sale(1,4))).transaction;
+    await write('/transactions/'+earned.id+'/refund',{reason:'Refund earning sale after points spent'},200);
+    assert.deepEqual(await ledger(),[-3,4,16]);
+    await write('/transactions',sale(1,1),409);
+    await write('/transactions/'+second.id+'/refund',{reason:'Refund redeemed sale'},200);
+    assert.deepEqual(await ledger(),[0,4,0]); // No points manufactured by reverse ordering.
+    await write('/shifts/'+loyaltyShift.id+'/close',{actualCash:0},200);
+  });
   await check('manual job retries and operational history limits',async()=>{
     const jobPayload = {title:'Retry job',customerName:'Synthetic',totalAmount:15,clientMutationId:randomUUID()};
     const attempts = await Promise.all([1,2].map(()=>request('/api/print-jobs',{method:'POST',auth:true,body:jobPayload})));
@@ -981,6 +1103,150 @@ async function main(){
     assert.equal(snap.shifts.filter(x=>x.id===active.id).length,1);
     assert.equal(snap.printJobs.filter(x=>x.id.startsWith('limit-job-')).length,200);
     assert.equal(snap.shifts.filter(x=>x.id.startsWith('limit-shift-')).length,50);
+  });
+  await check('off-hours inventory events survive restart without mutating stock or duplicating acknowledgments',async()=>{
+    const endpoint='/inventory/off-hours';
+    verifyResponse(await request('/api'+endpoint),401);
+    const fixturePassword=randomUUID();
+    await write('/auth/users',{username:'acceptance-offhours-cashier',fullName:'Synthetic Off-hours Cashier',
+      role:'cashier',password:fixturePassword});
+    const cashier=verifyResponse(await request('/api/auth/login',{method:'POST',body:{
+      username:'acceptance-offhours-cashier',password:fixturePassword,
+    }}),200);
+    const headers={Authorization:'Bearer '+cashier.token};
+    verifyResponse(await request('/api'+endpoint,{headers}),403);
+    verifyResponse(await request('/api'+endpoint+'/check',{headers,method:'POST',body:{}}),403);
+    const read=async()=>verifyResponse(await request('/api'+endpoint,{auth:true}),200);
+    const initial=await read();
+    assert.equal(initial.settings.enabled,false);
+    const item=await write('/inventory',{name:'Synthetic Off-hours Stock',unit:'pc',
+      quantityOnHand:2,reorderLevel:9,minimumThreshold:4});
+    assert.deepEqual((await write(endpoint+'/check',{},200)).events,[]);
+    const now=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Manila',hour:'2-digit',
+      minute:'2-digit',hourCycle:'h23'}).format(new Date());
+    const [opens,closes]=now.startsWith('23:')?['09:00','09:01']:['23:00','23:01'];
+    await write(endpoint,{...initial.settings,enabled:true,closes:'08:00'},400,'PUT');
+    const enabled=await write(endpoint,{...initial.settings,enabled:true,opens,closes},200,'PUT');
+    await write(endpoint,{...initial.settings,enabled:false},409,'PUT');
+    const events=x=>x.events.filter(e=>e.itemId===item.id);
+    assert.equal(events(enabled).length,1);
+    assert.equal(events(enabled)[0].available,2);
+    assert.equal(events(enabled)[0].threshold,4);
+    const first=events(enabled)[0], ack=endpoint+'/'+first.id+'/acknowledge';
+    assert.deepEqual(events(await write(endpoint+'/check',{},200)),[first]);
+    const acknowledged=events(await write(ack,{},200))[0];
+    assert.ok(acknowledged.acknowledgedAt);
+    assert.deepEqual(events(await write(ack,{},200)),[acknowledged]);
+    await stop();await start();
+    assert.deepEqual(events(await read()),[acknowledged]);
+    const adjust=(movementType,quantityDelta)=>write('/inventory/'+item.id+'/adjust',{
+      clientMutationId:randomUUID(),movementType,quantityDelta},200);
+    await adjust('wastage',1);
+    const lower=events(await write(endpoint+'/check',{},200));
+    assert.equal(lower.length,2);
+    assert.equal(lower[0].available,1);
+    assert.equal(lower[0].acknowledgedAt,null);
+    assert.deepEqual(events(await write(endpoint+'/check',{},200)),lower);
+    await adjust('purchase',10);
+    await adjust('wastage',9);
+    const before=await state();
+    // Startup scan runs without a browser or a manual check request.
+    await stop();await start();
+    const reopened=events(await read());
+    assert.equal(reopened.length,3);
+    assert.notEqual(reopened[0].epoch,first.epoch);
+    assert.equal(reopened[0].available,2);
+    const after=await state();
+    for(const k of ['inventory','stockMovements','transactions','customers','shifts'])assert.deepEqual(after[k],before[k]);
+    await write(endpoint,{...enabled.settings,enabled:false},200,'PUT');
+    assert.deepEqual(events(await write(endpoint+'/check',{},200)),reopened);
+  });
+  await check('off-hours threshold equality and opt-in reminder survive a restart',async()=>{
+    const endpoint='/inventory/off-hours';
+    const read=async()=>verifyResponse(await request('/api'+endpoint,{auth:true}),200);
+    const initial=(await read()).settings;
+    const now=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Manila',hour:'2-digit',
+      minute:'2-digit',hourCycle:'h23'}).format(new Date());
+    const [opens,closes]=now.startsWith('23:')?['09:00','09:01']:['23:00','23:01'];
+    const item=await write('/inventory',{name:'Synthetic exact threshold',unit:'pc',
+      quantityOnHand:6,reservedQuantity:2,reorderLevel:8,minimumThreshold:4});
+    const events=x=>x.events.filter(e=>e.itemId===item.id);
+    const strict=await write(endpoint,{...initial,enabled:true,opens,closes},200,'PUT');
+    assert.equal(events(strict).length,0);
+    for(const invalid of [{triggerMode:'bad'},{cooldownMinutes:4},{cooldownMinutes:'5'}]){
+      await write(endpoint,{...strict.settings,...invalid},400,'PUT');
+    }
+    const repeat=await write(endpoint,{...strict.settings,triggerMode:'at_or_below_minimum',cooldownMinutes:5},200,'PUT');
+    assert.equal(events(repeat).length,1);
+    const first=events(repeat)[0];
+    assert.equal(first.available,4);
+    assert.deepEqual(events(await write(endpoint+'/check',{},200)),[first]);
+    await write(endpoint+'/'+first.id+'/acknowledge',{},200);
+    const before=await state();
+    await stop();
+    const fixture = new DatabaseSync(path.join(sandbox,'data','printshop-pos.db'));
+    try {
+      const row=fixture.prepare("SELECT value_json FROM app_settings WHERE key='off_hours_stock'").get();
+      const snapshot=JSON.parse(row.value_json);
+      snapshot.events.find(e=>e.id===first.id).recordedAt=new Date(Date.now()-6*60_000).toISOString();
+      fixture.prepare("UPDATE app_settings SET value_json=? WHERE key='off_hours_stock'").run(JSON.stringify(snapshot));
+    } finally {fixture.close();}
+    await start();
+    const restarted=await read();
+    assert.equal(restarted.settings.cooldownMinutes,5);
+    assert.equal(events(restarted).length,2);
+    assert.equal(events(restarted)[0].epoch,first.epoch);
+    assert.notEqual(events(restarted)[0].id,first.id);
+    assert.equal(events(restarted)[0].acknowledgedAt,null);
+    assert.ok(events(restarted)[1].acknowledgedAt);
+    assert.deepEqual(events(await write(endpoint+'/check',{},200)),events(restarted));
+    const after=await state();
+    for(const key of ['inventory','stockMovements','transactions','customers','shifts'])
+      assert.deepEqual(after[key],before[key],key);
+    await write(endpoint,{...restarted.settings,enabled:false},200,'PUT');
+  });
+  await check('electronic split tender is booked only after confirmation',async()=>{
+    const active=(await state()).shifts.find(s=>s.status==='open'&&s.openingCash===1);
+    assert.ok(active);
+    const group=await write('/categories',{name:'Synthetic tender category'});
+    const material=await write('/inventory',{name:'Synthetic tender stock',unit:'pc',quantityOnHand:5});
+    const item=await write('/services',{categoryId:group.id,sku:'TENDER-PROOF',
+      name:'Synthetic tender print',basePrice:20,pricingMethod:'fixed',unitLabel:'pc',
+      consumables:[{inventoryItemId:material.id,quantityPerUnit:1}]});
+    const config={quantity:1,pages:1,copies:1,width:1,height:1,dimensionUnit:'in',
+      designFee:0,laborFee:0,isRush:false,selectedAttributes:{}};
+    const tax=DEFAULT_SETTINGS.taxAndCurrency;
+    const line={id:randomUUID(),serviceId:item.id,serviceName:item.name,config,
+      ...calculateServicePrice(item,config,tax),discountType:'none',discountValue:0};
+    Object.assign(line,calculateCartItemTotals(line,tax));
+    const totals=calculateOrderTotals([line],'none',0,tax);
+    const electronic={methodId:'gcash',methodType:'ewallet',amount:15,
+      referenceNumber:'SYNTHETIC-ONLY',verificationStatus:'pending_verification'};
+    const guest=await write('/customers',{name:'Synthetic tender customer'});
+    const sale={id:randomUUID(),clientMutationId:randomUUID(),type:'sale',items:[line],...totals,
+      shiftId:active.id,cashierId:active.cashierId,customerId:guest.id,customerName:guest.name,
+      orderDiscountType:'none',orderDiscountValue:0,amountPaid:20,balanceDue:0,
+      changeAmount:0,paymentStatus:'paid',payments:[
+        {methodId:'cash',methodType:'cash',amount:5,verificationStatus:'verified'},electronic]};
+    const before=await state();
+    assert.match((await write('/transactions',sale,409)).error,/Confirm payment received/);
+    const sync=await write('/sync/batch',{mutations:[{type:'CREATE_TRANSACTION',ownerId:active.cashierId,
+      clientMutationId:sale.clientMutationId,payload:sale}]},200);
+    assert.match(sync.results[0].error,/Confirm payment received/);
+    const rejected=await state();
+    for(const key of ['transactions','shifts','customers','stockMovements','inventory'])
+      assert.deepEqual(rejected[key],before[key],`No unconfirmed tender effects in ${key}`);
+    const confirmed={...sale,payments:[sale.payments[0],{...electronic,verificationStatus:'verified'}]};
+    const recorded=(await write('/transactions',confirmed)).transaction;
+    assert.equal(recorded.amountPaid,20);
+    assert.equal(recorded.payments[1].verificationStatus,'verified');
+    assert.equal((await write('/transactions',confirmed,200)).duplicate,true);
+    const after=await state();
+    const ledger=after.shifts.find(s=>s.id===active.id);
+    assert.equal(ledger.electronicSales,active.electronicSales+15);
+    assert.equal(ledger.expectedCash,active.expectedCash+5);
+    assert.equal(after.inventory.find(i=>i.id===material.id).quantityOnHand,4);
+    assert.equal(after.customers.find(c=>c.id===guest.id).loyaltyPoints,2);
   });
   await check('logout revokes session',async()=>{verifyResponse(await request('/api/auth/logout',{method:'POST',auth:true}),200);verifyResponse(await request('/api/bootstrap',{auth:true}),401);});
   await stop();report.status='PASS';

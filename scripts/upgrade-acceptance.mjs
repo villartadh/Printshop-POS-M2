@@ -95,7 +95,7 @@ try{
   assert.equal(state.transactions.find(t=>t.id===sale.id).amountPaid,25);
   assert.equal(state.customers.find(c=>c.id===customer.id).outstandingBalance,15);
   inspect(live,db=>{
-   assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
+   assert.equal(db.prepare('PRAGMA user_version').get().user_version,5);
    for(const [table,prior] of Object.entries(oldRows))assert.deepEqual(rows(db,table,prior.columns.map(c=>'"'+c+'"').join(',')),prior.rows,table);
   });
   await request('/transactions',original,409); // legacy digest unavailable; never recreate paid sale
@@ -134,13 +134,13 @@ try{
   // This is a schema migration fixture, not an actual v0.9.6 backend execution.
   const v1=path.join(sandbox,'version-one.db');snapshot(live,v1);
   const fixture=new DatabaseSync(v1);
-  try{fixture.exec('DROP TABLE customer_creation_requests; DROP TABLE supplier_orders; DROP TABLE monetary_request_cancellations; PRAGMA user_version=1');}finally{fixture.close();}
+  try{fixture.exec('DROP TABLE supplier_documents; DROP TABLE customer_creation_requests; DROP TABLE supplier_orders; DROP TABLE monetary_request_cancellations; PRAGMA user_version=1');}finally{fixture.close();}
   verify(v1);
   const preserved=inspect(v1,db=>rows(db,'transactions'));
   restoreStoppedDatabase(data,v1);
   await start(root);
   inspect(live,db=>{
-   assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
+   assert.equal(db.prepare('PRAGMA user_version').get().user_version,5);
    assert.deepEqual(rows(db,'transactions'),preserved);
    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM monetary_request_cancellations').get().n,0);
   });
@@ -149,13 +149,13 @@ try{
  await check('version 2 database without supplier orders migrates and preserves sales',async()=>{
   const v2=path.join(sandbox,'version-two.db');snapshot(live,v2);
   const fixture=new DatabaseSync(v2);
-  try{fixture.exec('DROP TABLE customer_creation_requests; DROP TABLE supplier_orders; PRAGMA user_version=2');}finally{fixture.close();}
+  try{fixture.exec('DROP TABLE supplier_documents; DROP TABLE customer_creation_requests; DROP TABLE supplier_orders; PRAGMA user_version=2');}finally{fixture.close();}
   verify(v2);
   const sales=inspect(v2,db=>rows(db,'transactions'));
   restoreStoppedDatabase(data,v2);
   await start(root);
   inspect(live,db=>{
-   assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
+   assert.equal(db.prepare('PRAGMA user_version').get().user_version,5);
    assert.deepEqual(rows(db,'transactions'),sales);
    assert.equal(db.prepare('SELECT count(*) AS n FROM supplier_orders').get().n,0);
   });
@@ -164,17 +164,32 @@ try{
  await check('version 3 database migrates customer request journal and preserves sales',async()=>{
   const v3=path.join(sandbox,'version-three.db');snapshot(live,v3);
   const fixture=new DatabaseSync(v3);
-  try{fixture.exec('DROP TABLE customer_creation_requests; PRAGMA user_version=3');}finally{fixture.close();}
+  try{fixture.exec('DROP TABLE supplier_documents; DROP TABLE customer_creation_requests; PRAGMA user_version=3');}finally{fixture.close();}
   assert.equal(verify(v3),3);
   const sales=inspect(v3,db=>rows(db,'transactions'));
   restoreStoppedDatabase(data,v3);
   await start(root);
   inspect(live,db=>{
-   assert.equal(db.prepare('PRAGMA user_version').get().user_version,4);
+   assert.equal(db.prepare('PRAGMA user_version').get().user_version,5);
    assert.deepEqual(rows(db,'transactions'),sales);
    assert.equal(db.prepare('SELECT count(*) AS n FROM customer_creation_requests').get().n,0);
   });
-  await stop();assert.equal(verify(live),4);
+  await stop();assert.equal(verify(live),5);
+ });
+ await check('version 4 database adds supplier documents without altering existing sales',async()=>{
+  const v4=path.join(sandbox,'version-four.db');snapshot(live,v4);
+  const fixture=new DatabaseSync(v4);
+  try{fixture.exec('DROP TABLE supplier_documents; PRAGMA user_version=4');}finally{fixture.close();}
+  assert.equal(verify(v4),4);
+  const sales=inspect(v4,db=>rows(db,'transactions'));
+  restoreStoppedDatabase(data,v4);
+  await start(root);
+  inspect(live,db=>{
+   assert.equal(db.prepare('PRAGMA user_version').get().user_version,5);
+   assert.deepEqual(rows(db,'transactions'),sales);
+   assert.equal(db.prepare('SELECT count(*) AS n FROM supplier_documents').get().n,0);
+  });
+  await stop();assert.equal(verify(live),5);
  });
  report.status='PASS';
 }catch(e){report.error=e.message;console.error(e.message);process.exitCode=1;}

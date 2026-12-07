@@ -42,12 +42,18 @@ export function verifyCatalogPricing(t: Transaction, lookup: (id: string) => Pri
     return canonical;
   });
   discount(t.orderDiscountType,t.orderDiscountValue);
-  const totals = calculateOrderTotals(items,t.orderDiscountType,t.orderDiscountValue,tax);
+  const points = t.loyaltyPointsToRedeem ?? 0;
+  if (points && tax.currencyCode !== 'PHP') fail('Loyalty redemption is available for Philippine peso sales only.');
+  const totals = calculateOrderTotals(items,t.orderDiscountType,t.orderDiscountValue,tax,points);
+  if (points && (totals.totalAmount <= 0 || totals.orderDiscountAmount >= totals.subtotal - totals.itemDiscountsTotal)) {
+    fail('Loyalty points cannot pay for the full order.');
+  }
   for (const key of ['subtotal','itemDiscountsTotal','orderDiscountAmount','taxAmount','totalAmount'] as const) if (!same(t[key],totals[key])) fail('Order pricing or tax changed. Rebuild the cart and retry.');
   const payments = t.payments.map(p=>{
     const method = settings.paymentMethods.find(m=>m.id===p.methodId && m.enabled);
     if (!method || method.type==='credit_balance' || method.type!==p.methodType || (method.requiresReference && !p.referenceNumber?.trim())) return fail('Invalid or disabled payment method.');
-    if (!['verified','pending_verification'].includes(p.verificationStatus)) fail('Invalid verification status.');
+    // This runs only for new transactions; exact retries of recorded sales are returned first.
+    if (p.verificationStatus !== 'verified') fail('Confirm payment received before recording it.');
     return {...p,methodName:method.name,methodType:method.type};
   });
   return {...t,...totals,items,payments};

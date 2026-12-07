@@ -1,3 +1,5 @@
+import { offHoursStockRouter } from './offHoursStock.ts';
+import { supplierDocumentsRouter } from './supplierDocuments.ts';
 import { equipmentChecklistRouter, readEquipmentChecklist } from './equipmentChecklist.ts';
 import { supplierCsvRouter } from './supplierCsvImport.ts';
 import { createSyncedCustomer, CustomerCreationError } from './syncCustomerCreation.ts';
@@ -62,7 +64,9 @@ import { supplierOrders } from './supplierOrders.ts';
 
 export const apiRouter = express.Router();
 apiRouter.use('/equipment-checklist', equipmentChecklistRouter);
+apiRouter.use('/inventory/off-hours', offHoursStockRouter);
 apiRouter.use('/supplier-csv', supplierCsvRouter);
+apiRouter.use('/supplier-documents', supplierDocumentsRouter);
 apiRouter.use('/supplier-orders', requireAuth, requireRole(['admin', 'manager']), supplierOrders);
 
 function genId(prefix: string) {
@@ -980,6 +984,8 @@ function applyTransactionCreation(
       .replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
   const now = payload.createdAt || new Date().toISOString();
 
+  const redeemed = payload.loyaltyPointsToRedeem ?? 0;
+  const pointsEarned = Math.floor(Number(payload.amountPaid) / 10);
   const runAtomic = db.transaction(() => {
     if (payload.type === 'sale') assertMonetaryNotCancelled('sale',actorId,payload.clientMutationId);
     if (payload.sourceOrderId) {
@@ -1024,7 +1030,10 @@ function applyTransactionCreation(
     );
 
     db.prepare('INSERT INTO transaction_request_identities(mutation_id,actor_id,transaction_id,request_digest) VALUES (?,?,?,?)').run(payload.clientMutationId,actorId,txId,digest);
-    db.prepare('UPDATE transactions SET receipt_snapshot_json = ? WHERE id = ?').run(JSON.stringify({branding:pricingSettings.branding,taxAndCurrency:pricingSettings.taxAndCurrency}),txId);
+    db.prepare('UPDATE transactions SET receipt_snapshot_json = ? WHERE id = ?').run(JSON.stringify({
+      branding:pricingSettings.branding,taxAndCurrency:pricingSettings.taxAndCurrency,
+      ...(redeemed ? {loyalty:{redeemed,earned:pointsEarned}} : {}),
+    }),txId);
 
     // If this is a real completed or partial sale (not held or quotation), deduct inventory consumables, update customer, and update shift
     if (payload.type === 'sale') {
@@ -1124,19 +1133,21 @@ function applyTransactionCreation(
 
       // Update customer spend, points, and outstanding balance
       if (payload.customerId) {
-        const pointsEarned = Math.floor(Number(payload.amountPaid) / 10);
-        db.prepare(`
+        const updated = db.prepare(`
           UPDATE customers
           SET total_spent = ROUND(total_spent + ?,2),
               loyalty_points = loyalty_points + ?,
               outstanding_balance = ROUND(outstanding_balance + ?,2)
-          WHERE id = ?
+          WHERE id = ? AND (? = 0 OR loyalty_points >= ?)
         `).run(
           Number(payload.amountPaid) || 0,
-          pointsEarned,
+          pointsEarned - redeemed,
           Number(payload.balanceDue) || 0,
           payload.customerId,
+          redeemed,
+          redeemed,
         );
+        if (!updated.changes) throw Object.assign(new Error('Not enough loyalty points. Refresh the customer balance before retrying.'), {statusCode:409});
       }
 
       // Update active cashier shift if linked
@@ -1164,7 +1175,7 @@ function applyTransactionCreation(
     );
   });
 
-  runAtomic();
+  runAtomic.immediate();
   const saved = db.prepare('SELECT * FROM transactions WHERE id = ?').get(txId) as Record<string, unknown>;
   return { transaction: mapTransactionRow(saved), duplicate: false };
 }
@@ -2566,7 +2577,8 @@ apiRouter.get(
         return job;
       }),
       equipment_checklist: readEquipmentChecklist().entries,
-      supplier_orders: db.prepare('SELECT sequence,supplier,reference,recorded_at,lines_json FROM supplier_orders ORDER BY sequence').all(),
+      supplier_documents: db.prepare('SELECT id,supplier_key,name,kind,byte_count,created_at FROM supplier_documents ORDER BY created_at,id').all(),
+      supplier_orders: db.prepare('SELECT sequence,supplier,reference,recorded_at,lines_json,expected_delivery_date,actual_delivery_date FROM supplier_orders ORDER BY sequence').all(),
       order_conversions: db.prepare('SELECT * FROM order_conversions').all(),
       expenses: db.prepare('SELECT id,category,description,amount,vendor,recorded_by,expense_date,is_demo,created_at,voided_at,voided_by,void_reason FROM expenses').all(),
       supply_categories:db.prepare('SELECT * FROM supply_categories').all(),

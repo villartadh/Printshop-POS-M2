@@ -426,8 +426,44 @@ try {
     assert.match(html, /BROWSER-PO-1 &lt;proof&gt;/);
     assert.match(html, /Synthetic Alert Paper/);
     assert.deepEqual(await api('/supplier-orders'), ordersBefore);
+    const delivery=history.getByRole('form',{name:/Delivery dates for BROWSER-PO-1/});
+    await delivery.getByLabel('Promised delivery date').fill('2025-01-10');
+    await delivery.getByLabel('Actual delivery date').fill('2025-01-09');
+    await delivery.getByRole('button',{name:'Save delivery dates'}).click();
+    await history.getByRole('region',{name:'Supplier delivery performance'}).getByText('Synthetic Paper Supplier: 1 of 1 on time (100%)',{exact:true}).waitFor();
+    await history.locator('summary').filter({hasText:'BROWSER-PO-1'}).click();
+    await delivery.getByText('Delivery status: On time',{exact:true}).waitFor();
+    assert.equal(await delivery.getByLabel('Actual delivery date').inputValue(),'2025-01-09');
+
     await history.getByRole('button', {name:'Close dialog', exact:true}).click();
     assert.equal((await api('/bootstrap')).inventory.find(item => item.name === 'Synthetic Alert Paper').quantityOnHand, 100);
+    await click('POS Terminal');
+  });
+  await check('add, filter, download and remove a private supplier document',async()=>{
+    await click('Inventory Management');
+    await click('Supplier directory');
+    await page.getByRole('button',{name:'Documents for Synthetic Paper Supplier',exact:true}).click();
+    const docs=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Supplier documents',exact:true})});
+    const contents='%PDF-1.4\n%%EOF\n';
+    await docs.getByLabel('Supplier document file').setInputFiles({name:'Synthetic quote.pdf',mimeType:'application/pdf',buffer:Buffer.from(contents)});
+    await docs.getByRole('button',{name:'Upload document'}).click();
+    const downloadButton=docs.getByRole('button',{name:'Download Synthetic quote.pdf'});
+    await downloadButton.waitFor();
+    await docs.getByLabel('Filter documents').selectOption('invoice');
+    await downloadButton.waitFor({state:'hidden'});
+    await docs.getByLabel('Filter documents').selectOption('quotation');
+    const event=page.waitForEvent('download');
+    await downloadButton.click();
+    const downloaded=await event;
+    assert.equal(await fs.readFile(await downloaded.path(),'utf8'),contents);
+    await docs.getByRole('button',{name:'Remove Synthetic quote.pdf'}).click();
+    await docs.getByRole('button',{name:'Keep document'}).click();
+    await downloadButton.waitFor();
+    await docs.getByRole('button',{name:'Remove Synthetic quote.pdf'}).click();
+    await docs.getByRole('button',{name:'Confirm removal'}).click();
+    await downloadButton.waitFor({state:'hidden'});
+    await docs.getByRole('button',{name:'Close dialog',exact:true}).click();
+    await page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Supplier directory',exact:true})}).getByRole('button',{name:'Close dialog',exact:true}).click();
     await click('POS Terminal');
   });
   await check('cart editing, CSS viewports and cash checkout',async()=>{
@@ -674,7 +710,7 @@ try {
   });
   await check('historical receipt survives business identity change and reprint',async()=>{
     const original=await api('/bootstrap');
-    const sale=original.transactions.find(t=>t.type==='sale'&&t.totalAmount===40);
+    const sale=original.transactions.find(t=>t.type==='sale'&&t.totalAmount===40&&t.amountPaid>0);
     assert.ok(sale?.receiptSnapshot);
     assert.equal(sale.receiptSnapshot.branding.businessName,'Synthetic Browser Shop');
     const next={...original.settings,branding:{...original.settings.branding,businessName:'Renamed Synthetic Shop',address:'Changed synthetic address'}};
@@ -685,6 +721,18 @@ try {
     await click('Dashboard');
     await page.getByText(sale.receiptNumber,{exact:true}).filter({visible:true}).first().click();
     await waitText('Document & Receipt Preview');
+    const reversal = page.getByRole('form',{name:'Review sale reversal'});
+    await page.getByRole('button',{name:'Record Refund',exact:true}).click();
+    const confirmRefund=reversal.getByRole('button',{name:'Confirm refund record'});
+    assert.equal(await confirmRefund.isDisabled(),true);
+    await reversal.getByLabel('Reason',{exact:true}).fill('Synthetic cancellation review');
+    assert.equal(await confirmRefund.isDisabled(),true);
+    await reversal.getByRole('checkbox',{name:/already refunded/}).check();
+    assert.equal(await confirmRefund.isEnabled(),true);
+    await reversal.getByRole('button',{name:'Cancel review'}).click();
+    await reversal.waitFor({state:'hidden'});
+    assert.equal((await api('/bootstrap')).transactions.find(t=>t.id===sale.id).paymentStatus,sale.paymentStatus);
+
     const receipt=page.getByRole('dialog').locator('#printable-document');
     assert.match(await receipt.innerText(),/Synthetic Browser Shop/);
     assert.match(await receipt.innerText(),/Synthetic test address/);
@@ -1313,6 +1361,120 @@ try {
     await dialog.waitFor({state:'hidden'});
     assert.equal((await api('/bootstrap')).printJobs.filter(j=>j.title==='Lost confirmation ticket').length,1);
     await timezone.detach();
+  });
+  await check('loyalty checkout previews points and preserves the receipt',async()=>{
+    const buyer=await api('/customers',{name:'Synthetic Loyalty Operator Customer'});
+    const category=await api('/categories',{name:'Loyalty operator fixture'});
+    const service=await api('/services',{name:'Synthetic Loyalty Operator Item',sku:'LOY-OP',categoryId:category.id,
+      pricingMethod:'fixed',basePrice:20});
+    await page.reload();await signIn();await click('POS Terminal');
+    const choose=()=>page.getByLabel('Order customer',{exact:true}).selectOption(buyer.id);
+    const add=()=>page.getByText(service.name,{exact:true}).first().click();
+    const pay=async(amount)=>{
+      await click(/Receive payment/);
+      assert.equal(await page.getByLabel(/Amount Tendered/).inputValue(),amount);
+      await click('Complete Payment');
+      await waitText('Document & Receipt Preview');
+    };
+    await choose();await add();
+    await pay('20.00');
+    await click('Close');
+    const balance=async()=> (await api('/bootstrap')).customers.find(c=>c.id===buyer.id).loyaltyPoints;
+    assert.equal(await balance(),2);
+    await add();
+    const points=page.getByLabel('Redeem loyalty points',{exact:true});
+    await points.fill('3');
+    await waitText('Clear or correct the points before checkout.');
+    await points.fill('2');
+    await pay('18.00');
+    await page.locator('#printable-document').getByText('Loyalty points used (included in discounts)',{exact:true}).waitFor();
+    await click('Close');
+    assert.equal(await balance(),1);
+  });
+  await check('off-hours stock schedule and acknowledgment are usable in the notification center',async()=>{
+    await api('/inventory',{name:'UI Off-hours Stock',unit:'pc',quantityOnHand:2,reorderLevel:3,minimumThreshold:2});
+    await click('Inventory notifications');
+    await page.getByText('Off-hours stock alerts',{exact:true}).click();
+    const panel=page.getByRole('region',{name:'Off-hours stock alerts',exact:true});
+    const now=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Manila',hour:'2-digit',
+      minute:'2-digit',hourCycle:'h23'}).format(new Date());
+    const [opens,closes]=now.startsWith('23:')?['09:00','09:01']:['23:00','23:01'];
+    await panel.getByLabel('Monitor off-hours stock',{exact:true}).check();
+    await panel.getByLabel('Opens (Philippine time)',{exact:true}).fill(opens);
+    await panel.getByLabel('Closes (Philippine time)',{exact:true}).fill(closes);
+    await panel.getByLabel('Alert threshold',{exact:true}).selectOption('at_or_below_minimum');
+    await panel.getByLabel('Repeat unresolved reminders',{exact:true}).check();
+    await panel.getByLabel('Repeat interval (minutes)',{exact:true}).fill('45');
+    await panel.getByRole('button',{name:'Save alert schedule',exact:true}).click();
+    const event=panel.getByRole('listitem').filter({hasText:'UI Off-hours Stock'});
+    await event.getByRole('button',{name:'Acknowledge off-hours alert for UI Off-hours Stock',exact:true}).click();
+    await event.getByText('Acknowledged',{exact:true}).waitFor();
+    await panel.getByRole('button',{name:'Check now',exact:true}).click();
+    assert.equal(await event.count(),1);
+    await panel.getByLabel('Repeat interval (minutes)',{exact:true}).fill('25');
+    await panel.getByRole('button',{name:'Reload alerts and settings',exact:true}).click();
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('section[aria-label="Off-hours stock alerts"] input[type="number"]')).some(i=>i.value==='45'));
+
+    await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
+  });
+  await check('customer discount follows selection and electronic tender requires confirmation',async()=>{
+    const vip=await api('/customers',{name:'Synthetic Checkout VIP',group:'vip',discountPercent:15});
+    const student=await api('/customers',{name:'Synthetic Checkout Student',group:'student',discountPercent:10});
+    const category=await api('/categories',{name:'Checkout audit fixture'});
+    const item=await api('/services',{name:'Synthetic Checkout Audit Print',sku:'AUDIT-CHECKOUT',
+      categoryId:category.id,pricingMethod:'fixed',basePrice:20});
+    const {settings}=await api('/bootstrap');
+    const saved=await context.request.put(origin+'/api/settings',{data:{...settings,
+      paymentMethods:settings.paymentMethods.map(m=>m.id==='gcash'?{...m,enabled:true}:m)},
+      headers:{Authorization:'Bearer '+session.token}});
+    assert.equal(saved.status(),200);
+    await page.reload();
+    await signIn();
+    await click('POS Terminal');
+    const selector=page.getByLabel('Order customer',{exact:true}).filter({visible:true});
+    const amount=page.getByLabel(/Amount Tendered/);
+    const selectAndCheck=async(id,expected)=>{
+      await selector.selectOption(id);
+      await click(/Receive payment/);
+      assert.equal(await amount.inputValue(),expected);
+      await click('Cancel');
+    };
+    const add=()=>page.getByText(item.name,{exact:true}).first().click();
+    await add();
+    await selectAndCheck(vip.id,'17.00');
+    await selectAndCheck(student.id,'18.00');
+    await selectAndCheck('','20.00');
+    await selector.selectOption(vip.id);
+    await click(/Receive payment/);
+    assert.equal(await amount.inputValue(),'17.00');
+    await click('Complete Payment');
+    await waitText('Document & Receipt Preview');
+    await click('Close');
+    await add(); // Same customer, new sale: the automatic discount must return.
+    await click(/Receive payment/);
+    assert.equal(await amount.inputValue(),'17.00');
+    await click('GCash');
+    const reference=page.getByLabel('Reference / Approval #');
+    const received=page.getByRole('checkbox',{name:/Confirm electronic payment received/});
+    await reference.fill('SYNTH-OLD');
+    const before=await api('/bootstrap');
+    await click('Add Split Payment');
+    await page.getByRole('alert').filter({hasText:'Confirm that you received the GCash payment'}).waitFor();
+    await received.check();
+    await reference.fill('SYNTH-NEW');
+    assert.equal(await received.isChecked(),false);
+    await click('Complete Payment');
+    await page.getByRole('alert').filter({hasText:'Confirm that you received the GCash payment'}).waitFor();
+    const rejected=await api('/bootstrap');
+    assert.deepEqual(rejected.transactions,before.transactions);
+    assert.deepEqual(rejected.shifts,before.shifts);
+    await received.check();
+    await click('Complete Payment');
+    await waitText('Document & Receipt Preview');
+    await click('Close');
+    const confirmed=(await api('/bootstrap')).transactions.find(t=>t.payments.some(p=>p.referenceNumber==='SYNTH-NEW'));
+    assert.equal(confirmed.amountPaid,17);
+    assert.equal(confirmed.payments[0].verificationStatus,'verified');
   });
   await check('logout and password login',async()=>{
     await page.getByRole('button',{name:'Lock Terminal / Switch User',exact:true}).filter({visible:true}).first().click();

@@ -32,7 +32,11 @@ export function reverseSale(db: Database.Database, id: string, kind: 'voided'|'r
   if (sale.customer_id) {
     const customer = db.prepare('SELECT * FROM customers WHERE id=?').get(sale.customer_id) as any;
     if (!customer || customer.outstanding_balance+0.001 < due || customer.total_spent+0.001 < paid) fail('Customer ledger needs reconciliation before reversal.');
-    db.prepare('UPDATE customers SET outstanding_balance=ROUND(outstanding_balance-?,2), total_spent=ROUND(total_spent-?,2), loyalty_points=MAX(0,loyalty_points-?) WHERE id=?').run(due,paid,Math.floor(paid/10),sale.customer_id);
+    const loyalty = JSON.parse(sale.receipt_snapshot_json || 'null')?.loyalty;
+    // A reversal may leave a points deficit if its earned points were already spent.
+    // Keep that deficit, rather than manufacturing points if the later sale is also refunded.
+    db.prepare('UPDATE customers SET outstanding_balance=ROUND(outstanding_balance-?,2), total_spent=ROUND(total_spent-?,2), loyalty_points=loyalty_points+? WHERE id=?')
+      .run(due,paid,(loyalty?.redeemed ?? 0)-(loyalty?.earned ?? Math.floor(paid/10)),sale.customer_id);
   }
   const now = new Date().toISOString();
   if (shift) db.prepare('UPDATE cashier_shifts SET refunds_total=ROUND(refunds_total+?,2), expected_cash=ROUND(expected_cash-?,2) WHERE id=?').run(paid,cash,shift.id);

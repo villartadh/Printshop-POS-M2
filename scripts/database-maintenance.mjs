@@ -15,7 +15,7 @@ export function verify(file) {
     if(rows.length!==1 || rows[0].integrity_check!=='ok') throw new Error('SQLite integrity check failed');
     const tables=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x=>x.name));
     const version=db.prepare('PRAGMA user_version').get().user_version;
-    if(![0,1,2,3,4].includes(version))throw new Error('Unsupported Printshop POS database schema version: '+version);
+    if(![0,1,2,3,4,5].includes(version))throw new Error('Unsupported Printshop POS database schema version: '+version);
     if(required.some(t=>!tables.has(t)))throw new Error('Not a complete Printshop POS database');
     if(version>=1){
       // Derive requirements per verification; mixed-version restore calls share this module.
@@ -28,6 +28,10 @@ export function verify(file) {
       if(version>=4 || tables.has('customer_creation_requests')) {
         expectedTables.push('customer_creation_requests');
         expectedColumns.customer_creation_requests=['mutation_id','actor_id','request_digest','customer_id','customer_name','created_at'];
+      }
+      if(version>=5 || tables.has('supplier_documents')) {
+        expectedTables.push('supplier_documents');
+        expectedColumns.supplier_documents=['id','supplier_key','name','kind','digest','byte_count','file_bytes','created_at'];
       }
       const missing=expectedTables.filter(t=>!tables.has(t));
       if(missing.length)throw new Error('Current schema missing required tables: '+missing.join(', '));
