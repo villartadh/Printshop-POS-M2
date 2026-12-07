@@ -3,7 +3,7 @@ import { CheckCircle2, CreditCard, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import type { PaymentEntry, PaymentMethodConfig } from '../../shared/types.ts';
-import { Button, Input, Select } from '../../components/ui/Primitives.tsx';
+import { Button, Input } from '../../components/ui/Primitives.tsx';
 import { BottomSheet, Modal } from '../../components/ui/Overlays.tsx';
 
 interface CheckoutModalProps {
@@ -155,14 +155,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-[var(--pos-text-muted)] mb-1.5">
-          Payment Method
-        </label>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <p className="text-sm font-medium text-[var(--pos-text-muted)] mb-1.5">Payment Method</p>
+        <div role="group" aria-label="Payment method" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {enabledMethods.map((m) => (
             <button
               key={m.id}
               type="button"
+              aria-pressed={activeMethod?.id === m.id}
               onClick={() => {
                 if (selectedMethodId === m.id) return;
                 setSelectedMethodId(m.id);
@@ -171,8 +170,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 setSubmitError('');
               }}
               style={{ borderRadius: 'var(--pos-radius)' }}
-              className={`px-3 py-2.5 text-xs font-medium border text-left transition-colors cursor-pointer ${
-                selectedMethodId === m.id
+              className={`min-h-11 min-w-0 break-words px-3 py-2.5 text-sm font-medium border text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--pos-primary)] ${
+                activeMethod?.id === m.id
                   ? 'border-[var(--pos-primary)] bg-[var(--pos-primary)]/10 text-[var(--pos-text)] font-semibold'
                   : 'border-[var(--pos-border)] bg-[var(--pos-surface)] text-[var(--pos-text-muted)]'
               }`}
@@ -187,6 +186,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         <Input
           label={`Amount Tendered (${taxCurr.currencySymbol})`}
           type="number"
+          inputMode="decimal"
+          className="min-h-11! text-base!"
           step="0.01"
           min="0"
           value={tenderAmount}
@@ -195,6 +196,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         {activeMethod?.requiresReference && (
           <Input
             label="Reference / Approval #"
+            className="min-h-11! text-base!"
             placeholder="e.g. GCash Ref / Auth Code"
             value={referenceNumber}
             onChange={(e) => {setReferenceNumber(e.target.value);setOperatorVerified(false);setSubmitError('');}}
@@ -209,7 +211,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               key={`${amt}-${idx}`}
               type="button"
               onClick={() => setTenderAmount(amt.toFixed(taxCurr.decimalPlaces))}
-              className="px-3 py-1.5 rounded-lg border border-[var(--pos-border)] text-xs font-mono-num font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="min-h-11 min-w-11 px-3 py-2 rounded-lg border border-[var(--pos-border)] text-sm font-mono-num font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--pos-primary)]"
             >
               {idx === 0 ? 'Exact' : formatCurrency(amt, taxCurr)}
             </button>
@@ -239,9 +241,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       {splitPayments.length > 0 && (
         <div className="space-y-1.5 border border-[var(--pos-border)] rounded-lg p-3">
           <div className="text-xs font-semibold text-[var(--pos-text-muted)]">Split Payments</div>
-          {splitPayments.map((p) => (
+          {splitPayments.map((p, index) => (
             <div key={p.id} className="flex items-center justify-between text-xs">
-              <span>
+              <span className="min-w-0 break-words">
                 {p.methodName}
                 {p.referenceNumber ? ` · ${p.referenceNumber}` : ''}
               </span>
@@ -251,8 +253,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </span>
                 <button
                   type="button"
+                  aria-label={`Remove split payment ${index + 1}: ${p.methodName}`}
                   onClick={() => setSplitPayments((prev) => prev.filter((x) => x.id !== p.id))}
-                  className="text-[#DC2626] hover:opacity-80 cursor-pointer"
+                  className="min-h-11 min-w-11 inline-flex items-center justify-center text-[#DC2626] hover:opacity-80 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -263,12 +266,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <Button type="button" variant="outline" size="sm" onClick={handleAddSplit}>
+        <Button type="button" variant="outline" className="min-h-11" onClick={handleAddSplit}>
           <Plus className="w-3.5 h-3.5" />
           Add Split Payment
         </Button>
 
-        <label className="flex items-center gap-2 text-xs text-[var(--pos-text)] cursor-pointer">
+        <label className="min-h-11 flex items-center gap-2 px-2 text-sm text-[var(--pos-text)] cursor-pointer">
           <input
             type="checkbox"
             checked={allowPartial}
@@ -278,46 +281,46 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           Allow partial / down payment
         </label>
       </div>
+    </div>
+  );
 
-      <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-[var(--pos-border)] flex items-center justify-between text-sm">
+  const footer = (
+    <div className="w-full space-y-2">
+      <div role="status" aria-atomic="true" aria-label="Payment summary"
+        className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-[var(--pos-border)] flex flex-wrap items-center justify-between gap-x-2 text-sm">
         {changeAmount > 0 ? (
           <>
             <span className="font-medium text-[var(--pos-text-muted)]">Change Due</span>
-            <span className="font-mono-num font-bold text-[#16A34A]">
+            <span className="font-mono-num font-bold text-green-700 dark:text-green-300">
               {formatCurrency(changeAmount, taxCurr)}
             </span>
           </>
         ) : balanceRemaining > 0 ? (
           <>
             <span className="font-medium text-[var(--pos-text-muted)]">Remaining Balance</span>
-            <span className="font-mono-num font-bold text-[#D97706]">
+            <span className="font-mono-num font-bold text-amber-800 dark:text-amber-300">
               {formatCurrency(balanceRemaining, taxCurr)}
             </span>
           </>
         ) : (
           <>
-            <span className="font-medium text-[var(--pos-text-muted)]">Settlement Status</span>
-            <span className="inline-flex items-center gap-1 font-semibold text-[#16A34A] text-xs">
+            <span className="font-medium text-[var(--pos-text-muted)]">Payment Preview</span>
+            <span className="inline-flex items-center gap-1 font-semibold text-green-700 dark:text-green-300 text-xs">
               <CheckCircle2 className="w-4 h-4" />
-              Settled in Full
+              Amount covered
             </span>
           </>
         )}
       </div>
-    </div>
-  );
-
-  const footer = (
-    <div className="w-full space-y-2">
       {submitError&&<p role="alert" className="text-sm text-[var(--pos-error)] break-words">{submitError}</p>}
-      <div className="flex items-center justify-end gap-2.5">
-      <Button variant="secondary" onClick={onClose}>
-        Cancel
-      </Button>
-      <Button loading={submitting} onClick={() => void handleSubmit()}>
-        <CreditCard className="w-4 h-4" />
-        Complete Payment
-      </Button>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button variant="secondary" className="min-h-11" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button className="min-h-11 flex-1 sm:flex-none" loading={submitting} onClick={() => void handleSubmit()}>
+          <CreditCard className="w-4 h-4" />
+          Complete Payment
+        </Button>
       </div>
     </div>
   );
