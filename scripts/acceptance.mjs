@@ -1248,6 +1248,26 @@ async function main(){
     assert.equal(after.inventory.find(i=>i.id===material.id).quantityOnHand,4);
     assert.equal(after.customers.find(c=>c.id===guest.id).loyaltyPoints,2);
   });
+  await check('automatic receipt assignment persists across concurrent creates and restart', async()=>{
+    const before=await state();
+    const orders=Array.from({length:4},()=>makeOrder('quotation',0));
+    const created=await Promise.all(orders.map(order=>write('/transactions',order)));
+    const numbers=created.map(result=>result.transaction.receiptNumber);
+    assert.equal(new Set(numbers).size,orders.length);
+    for (const number of numbers) assert.match(number,/^QT-\d{6}-[0-9A-F]{12}$/);
+    const collision=await write('/transactions',makeOrder('quotation',0,{receiptNumber:numbers[0]}),409);
+    assert.equal(collision.error,'Receipt number already exists.');
+    await stop();await start();
+    for (const [index,order] of orders.entries()) {
+      const replay=await write('/transactions',order,200);
+      assert.equal(replay.duplicate,true);
+      assert.equal(replay.transaction.id,created[index].transaction.id);
+      assert.equal(replay.transaction.receiptNumber,numbers[index]);
+    }
+    const after=await state();
+    assert.equal(after.transactions.filter(tx=>numbers.includes(tx.receiptNumber)).length,orders.length);
+    for (const key of ['inventory','stockMovements','customers','shifts']) assert.deepEqual(after[key],before[key]);
+  });
   await check('logout revokes session',async()=>{verifyResponse(await request('/api/auth/logout',{method:'POST',auth:true}),200);verifyResponse(await request('/api/bootstrap',{auth:true}),401);});
   await stop();report.status='PASS';
  }catch(e){report.error=String(e.message);console.error(report.status,report.error);process.exitCode=1;}

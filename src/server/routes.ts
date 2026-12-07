@@ -6,6 +6,7 @@ import { createSyncedCustomer, CustomerCreationError } from './syncCustomerCreat
 import {hostedPilot} from './hostedPilot.ts';
 import {MAX_SYNC_INVENTORY,projectSyncInventory,MAX_SYNC_CUSTOMERS,projectSyncCustomers} from '../shared/syncInventoryProjection.ts';
 import {transactionRequestDigest} from './transactionIdentity.ts';
+import {allocateReceiptNumber} from './receiptAllocation.ts';
 import {isLedgerMoney,cents,sumCents,fromCents} from '../shared/money.ts';
 import { attemptGate, validPassword, validPin, removesLastAdmin } from '../shared/securityPolicy.ts';
 import { validateSyncEnvelope, isRetryableSyncError } from '../shared/offlinePolicy.ts';
@@ -976,12 +977,6 @@ function applyTransactionCreation(
     return service;
   }, pricingSettings, actorRole);
   const txId = payload.id || genId('txn');
-  const receiptNumber =
-    payload.receiptNumber ||
-    `${payload.type === 'quotation' ? 'QT' : payload.type === 'held' ? 'HLD' : 'OR'}-${new Date()
-      .toISOString()
-      .slice(2, 10)
-      .replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
   const now = payload.createdAt || new Date().toISOString();
 
   const redeemed = payload.loyaltyPointsToRedeem ?? 0;
@@ -994,7 +989,10 @@ function applyTransactionCreation(
     if (payload.type === 'sale' && (!payload.shiftId || !db.prepare("SELECT id FROM cashier_shifts WHERE id = ? AND cashier_id = ? AND status = 'open'").get(payload.shiftId, actorId))) throw Object.assign(new Error('Sale requires an open shift belonging to the cashier.'), { statusCode: 409 });
     if (payload.type === 'sale' && payload.balanceDue > 0 && !payload.customerId) throw Object.assign(new Error('Credit sales require a registered customer.'), {statusCode:400});
     if (payload.customerId && !db.prepare('SELECT id FROM customers WHERE id = ?').get(payload.customerId)) throw Object.assign(new Error('Customer not found.'), { statusCode: 400 });
-    if (db.prepare('SELECT id FROM transactions WHERE receipt_number = ?').get(receiptNumber)) throw Object.assign(new Error('Receipt number already exists.'), { statusCode: 409 });
+    const receiptLookup = db.prepare('SELECT 1 FROM transactions WHERE receipt_number = ? LIMIT 1');
+    const receiptNumber = allocateReceiptNumber(
+      payload.type, payload.receiptNumber, (number) => Boolean(receiptLookup.get(number)),
+    );
     db.prepare(`
       INSERT INTO transactions (
         id, receipt_number, client_mutation_id, type, customer_id, customer_name, cashier_id,
