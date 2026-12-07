@@ -1,3 +1,4 @@
+import { offHoursStockRouter } from './offHoursStock.ts';
 import { supplierDocumentsRouter } from './supplierDocuments.ts';
 import { equipmentChecklistRouter, readEquipmentChecklist } from './equipmentChecklist.ts';
 import { supplierCsvRouter } from './supplierCsvImport.ts';
@@ -63,6 +64,7 @@ import { supplierOrders } from './supplierOrders.ts';
 
 export const apiRouter = express.Router();
 apiRouter.use('/equipment-checklist', equipmentChecklistRouter);
+apiRouter.use('/inventory/off-hours', offHoursStockRouter);
 apiRouter.use('/supplier-csv', supplierCsvRouter);
 apiRouter.use('/supplier-documents', supplierDocumentsRouter);
 apiRouter.use('/supplier-orders', requireAuth, requireRole(['admin', 'manager']), supplierOrders);

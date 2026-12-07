@@ -1104,6 +1104,63 @@ async function main(){
     assert.equal(snap.printJobs.filter(x=>x.id.startsWith('limit-job-')).length,200);
     assert.equal(snap.shifts.filter(x=>x.id.startsWith('limit-shift-')).length,50);
   });
+  await check('off-hours inventory events survive restart without mutating stock or duplicating acknowledgments',async()=>{
+    const endpoint='/inventory/off-hours';
+    verifyResponse(await request('/api'+endpoint),401);
+    const fixturePassword=randomUUID();
+    await write('/auth/users',{username:'acceptance-offhours-cashier',fullName:'Synthetic Off-hours Cashier',
+      role:'cashier',password:fixturePassword});
+    const cashier=verifyResponse(await request('/api/auth/login',{method:'POST',body:{
+      username:'acceptance-offhours-cashier',password:fixturePassword,
+    }}),200);
+    const headers={Authorization:'Bearer '+cashier.token};
+    verifyResponse(await request('/api'+endpoint,{headers}),403);
+    verifyResponse(await request('/api'+endpoint+'/check',{headers,method:'POST',body:{}}),403);
+    const read=async()=>verifyResponse(await request('/api'+endpoint,{auth:true}),200);
+    const initial=await read();
+    assert.equal(initial.settings.enabled,false);
+    const item=await write('/inventory',{name:'Synthetic Off-hours Stock',unit:'pc',
+      quantityOnHand:2,reorderLevel:9,minimumThreshold:4});
+    assert.deepEqual((await write(endpoint+'/check',{},200)).events,[]);
+    const now=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Manila',hour:'2-digit',
+      minute:'2-digit',hourCycle:'h23'}).format(new Date());
+    const [opens,closes]=now.startsWith('23:')?['09:00','09:01']:['23:00','23:01'];
+    await write(endpoint,{...initial.settings,enabled:true,closes:'08:00'},400,'PUT');
+    const enabled=await write(endpoint,{...initial.settings,enabled:true,opens,closes},200,'PUT');
+    await write(endpoint,{...initial.settings,enabled:false},409,'PUT');
+    const events=x=>x.events.filter(e=>e.itemId===item.id);
+    assert.equal(events(enabled).length,1);
+    assert.equal(events(enabled)[0].available,2);
+    assert.equal(events(enabled)[0].threshold,4);
+    const first=events(enabled)[0], ack=endpoint+'/'+first.id+'/acknowledge';
+    assert.deepEqual(events(await write(endpoint+'/check',{},200)),[first]);
+    const acknowledged=events(await write(ack,{},200))[0];
+    assert.ok(acknowledged.acknowledgedAt);
+    assert.deepEqual(events(await write(ack,{},200)),[acknowledged]);
+    await stop();await start();
+    assert.deepEqual(events(await read()),[acknowledged]);
+    const adjust=(movementType,quantityDelta)=>write('/inventory/'+item.id+'/adjust',{
+      clientMutationId:randomUUID(),movementType,quantityDelta},200);
+    await adjust('wastage',1);
+    const lower=events(await write(endpoint+'/check',{},200));
+    assert.equal(lower.length,2);
+    assert.equal(lower[0].available,1);
+    assert.equal(lower[0].acknowledgedAt,null);
+    assert.deepEqual(events(await write(endpoint+'/check',{},200)),lower);
+    await adjust('purchase',10);
+    await adjust('wastage',9);
+    const before=await state();
+    // Startup scan runs without a browser or a manual check request.
+    await stop();await start();
+    const reopened=events(await read());
+    assert.equal(reopened.length,3);
+    assert.notEqual(reopened[0].epoch,first.epoch);
+    assert.equal(reopened[0].available,2);
+    const after=await state();
+    for(const k of ['inventory','stockMovements','transactions','customers','shifts'])assert.deepEqual(after[k],before[k]);
+    await write(endpoint,{...enabled.settings,enabled:false},200,'PUT');
+    assert.deepEqual(events(await write(endpoint+'/check',{},200)),reopened);
+  });
   await check('logout revokes session',async()=>{verifyResponse(await request('/api/auth/logout',{method:'POST',auth:true}),200);verifyResponse(await request('/api/bootstrap',{auth:true}),401);});
   await stop();report.status='PASS';
  }catch(e){report.error=String(e.message);console.error(report.status,report.error);process.exitCode=1;}
