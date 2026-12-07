@@ -363,6 +363,25 @@ public final class NativeQuoteSmoke extends Instrumentation {
         });
         trainingSelect(shown,action);
     }
+    private void assertOrdinaryPaymentReview(Activity screen,String result,String prompt,String action){
+        runOnMainChecked(()->{
+            View panel=screen.findViewById(R.id.ordinary_checkout_payment_review);
+            require(panel instanceof android.widget.LinearLayout,"Payment summary panel missing");
+            View outcome=findText(panel,result),consent=findText(panel,prompt),save=findText(panel,action);
+            require(outcome!=null&&consent instanceof android.widget.CheckBox&&save instanceof android.widget.Button,
+                    "Review amount and save controls are not grouped");
+            require(findText(panel,"Not recorded yet. Saving keeps this checkout pending.")!=null,"Pending status not clear");
+            android.widget.LinearLayout group=(android.widget.LinearLayout)panel;
+            require(group.indexOfChild(outcome)<group.indexOfChild(consent)&&group.indexOfChild(consent)<group.indexOfChild(save),
+                    "Payment result must precede consent and save");
+            int minimum=Math.round(48*screen.getResources().getDisplayMetrics().density);
+            require(consent.getHeight()>=minimum&&save.getHeight()>=minimum,"Checkout touch targets smaller than 48 dp");
+            require(!save.isEnabled(),"Pending save enabled without consent");
+            consent.performClick();
+            require(save.isEnabled(),"Consent did not enable pending save");
+        });
+    }
+
     private void verifyOrdinaryCashierEntry(Activity main){
         Activity screen=null;ActivityMonitor monitor=addMonitor(OrdinaryCashierActivity.class.getName(),null,false);
         try{
@@ -397,11 +416,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Service selection missing");
             ownerInput(shown,"Cash received (PHP)","5.00");
             trainingSelect(shown,"Review cash checkout");awaitText(shown,"Change: PHP 2.50","Checkout change incorrect");
-            runOnMainChecked(()->{
-                View root=shown.getWindow().getDecorView();
-                require(!findText(root,"Save pending checkout").isEnabled(),"Pending save enabled without consent");
-                ((android.widget.CheckBox)findText(root,"I confirm the reviewed checkout.")).performClick();
-            });
+            assertOrdinaryPaymentReview(shown,"Change: PHP 2.50","I confirm the reviewed checkout.","Save pending checkout");
             trainingSelect(shown,"Save pending checkout");awaitText(shown,"Checkout: PENDING","Pending checkout not saved");
             trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 12.34","Pending checkout changed cash");
             trainingSelect(shown,"Recover pending checkout");awaitText(shown,"Resolve saved pending checkout","Pending recovery absent");
@@ -442,7 +457,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             trainingSelect(shown,"00 Synthetic cash service");awaitText(shown,"Review service: 00 Synthetic cash service","Credit service missing");
             ownerInput(shown,"Cash received (PHP)","1.00");trainingSelect(shown,"Review credit checkout");
             awaitText(shown,"Balance: PHP 1.50","Partial credit balance incorrect");
-            runOnMainChecked(()->((android.widget.CheckBox)findText(shown.getWindow().getDecorView(),"I confirm the reviewed credit sale.")).performClick());
+            assertOrdinaryPaymentReview(shown,"Balance: PHP 1.50","I confirm the reviewed credit sale.","Save pending credit");
             trainingSelect(shown,"Save pending credit");awaitText(shown,"Credit checkout: PENDING","Credit stage failed");
             trainingSelect(shown,"Back to shift");awaitText(shown,"Expected cash: PHP 14.84","Pending credit changed cash");
             trainingSelect(shown,"Recover credit or collection");awaitText(shown,"Credit checkout: PENDING","Credit recovery failed");

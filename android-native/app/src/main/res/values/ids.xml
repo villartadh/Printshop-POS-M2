@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="ordinary_checkout_payment_review" type="id"/>
     <item name="quote_price" type="id"/>
     <item name="quote_quantity" type="id"/>
     <item name="quote_received" type="id"/>
