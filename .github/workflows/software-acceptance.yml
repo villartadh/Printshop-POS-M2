@@ -175,7 +175,7 @@ jobs:
   desktop-window-preview:
     if: >-
       (github.event_name == 'pull_request' && (github.head_ref == 'feature/windows-desktop-window' || github.head_ref == 'feature/windows-android-pairing' ||
-        ((github.head_ref == 'feature/windows-clean-header' || github.head_ref == 'feature/windows-pairing-preflight') && github.event.pull_request.head.repo.full_name == github.repository))) ||
+        ((github.head_ref == 'feature/windows-clean-header' || github.head_ref == 'feature/windows-pairing-preflight' || github.head_ref == 'security/portable-startup-integrity') && github.event.pull_request.head.repo.full_name == github.repository))) ||
       (github.repository == 'villartadh/Printshop-POS-M2' && github.ref == 'refs/heads/develop' &&
         (github.event_name == 'workflow_dispatch' ||
           (github.event_name == 'push' && contains(github.event.head_commit.message, '[windows-preview]'))))
@@ -227,6 +227,26 @@ jobs:
           $newBrowsers = @(Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $browserPids })
           if ($newBrowsers.Count -gt 0) { throw 'Unexpected external browser process started' }
           Write-Host 'POS_DESKTOP_WINDOW_PASS: real app window mounted twice, no external browser, existing test database preserved'
+      - name: Verify portable startup refuses corrupted program files without touching data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'pos-integrity-test'
+          $smokeHome = Join-Path $env:LOCALAPPDATA 'Printshop POS Desktop Smoke'
+          $app = (Resolve-Path 'desktop-preview/Printshop POS.exe').Path
+          $asset = (Resolve-Path 'desktop-preview/resources/pos/dist/index.html').Path
+          $original = [IO.File]::ReadAllBytes($asset)
+          try {
+            $changed = [byte[]]$original.Clone()
+            $changed[0] = $changed[0] -bxor 1
+            [IO.File]::WriteAllBytes($asset,$changed)
+            $p = Start-Process -FilePath $app -ArgumentList '--pos-m2-smoke' -PassThru
+            if (-not $p.WaitForExit(45000)) { Stop-Process -Id $p.Id -Force; throw 'Corrupted package did not stop in time' }
+            if ($p.ExitCode -ne 1 -or (Test-Path (Join-Path $smokeHome 'data/printshop-pos.db'))) {
+              throw 'Corrupted package was not refused before opening POS data'
+            }
+          } finally { [IO.File]::WriteAllBytes($asset,$original) }
+          Write-Host 'POS_PORTABLE_INTEGRITY_PASS: corrupted asset refused before database startup'
       - name: Verify packaged Windows HTTPS pairing boundary
         shell: pwsh
         run: ./tools/windows-desktop-shell/pairing-smoke.ps1 -AppRoot desktop-preview
