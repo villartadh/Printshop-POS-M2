@@ -131,7 +131,7 @@ function checkLegacyLock(data) {
   throw Error('The previous Printshop POS launcher is still running. Stop it before continuing.');
 }
 
-export async function restoreDistribution(home,file) {
+export async function restoreDistribution(home,file,{beforeRestore}={}) {
   const data=path.join(home,'data');
   fs.mkdirSync(data,{recursive:true});
   const release=await acquireControl(data,()=>{});
@@ -139,6 +139,7 @@ export async function restoreDistribution(home,file) {
     const releaseLegacy=claimLegacyLock(data);
     try {
       await assertPortFree();
+      beforeRestore?.(path.join(data,'printshop-pos.db'));
       return restoreStoppedDatabase(data,file);
     } finally {releaseLegacy();}
   } finally {await release();}

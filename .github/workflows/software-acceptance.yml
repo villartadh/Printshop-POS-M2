@@ -175,7 +175,7 @@ jobs:
   desktop-window-preview:
     if: >-
       (github.event_name == 'pull_request' && (github.head_ref == 'feature/windows-desktop-window' || github.head_ref == 'feature/windows-android-pairing' ||
-        ((github.head_ref == 'feature/windows-clean-header' || github.head_ref == 'feature/windows-pairing-preflight' || github.head_ref == 'security/portable-startup-integrity') && github.event.pull_request.head.repo.full_name == github.repository))) ||
+        ((github.head_ref == 'feature/windows-clean-header' || github.head_ref == 'feature/windows-pairing-preflight' || github.head_ref == 'security/portable-startup-integrity' || github.head_ref == 'feature/windows-preview-backup-restore') && github.event.pull_request.head.repo.full_name == github.repository))) ||
       (github.repository == 'villartadh/Printshop-POS-M2' && github.ref == 'refs/heads/develop' &&
         (github.event_name == 'workflow_dispatch' ||
           (github.event_name == 'push' && contains(github.event.head_commit.message, '[windows-preview]'))))
@@ -227,6 +227,18 @@ jobs:
           $newBrowsers = @(Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $browserPids })
           if ($newBrowsers.Count -gt 0) { throw 'Unexpected external browser process started' }
           Write-Host 'POS_DESKTOP_WINDOW_PASS: real app window mounted twice, no external browser, existing test database preserved'
+      - name: Verify packaged preview backup and restore on an isolated profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = Join-Path $env:RUNNER_TEMP 'pos-window-test'
+          $previewHome = Join-Path $base 'Printshop POS Desktop Smoke'
+          $node = (Resolve-Path 'desktop-preview/resources/pos/runtime/node.exe').Path
+          $script = (Resolve-Path 'desktop-preview/resources/pos/scripts/windows/preview-maintenance.mjs').Path
+          $command = Get-Content 'desktop-preview/POS Backup and Restore.cmd' -Raw
+          if ($command -notmatch '--pos-m2-maintenance') { throw 'Missing preview maintenance entry point' }
+          & $node tools/windows-desktop-shell/maintenance-smoke.mjs $script $previewHome
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged preview backup/restore failed' }
       - name: Verify portable startup refuses corrupted program files without touching data
         shell: pwsh
         run: |
