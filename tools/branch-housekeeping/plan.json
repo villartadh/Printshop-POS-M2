@@ -3,43 +3,19 @@
   "repository": "villartadh/Printshop-POS-M2",
   "apply": true,
   "develop": {
-    "sha": "93863500a438f9ac64083effa906eabbab21b755",
+    "sha": "4a4610a6c157e8db7b4cc822cb3a720dc14b9754",
     "gates": {
-      "software": 47814970601,
-      "android": 47814970794
+      "software": 47826540396,
+      "android": 47826540436
     }
   },
   "branches": [
     {
-      "name": "feature/milestone-4-unified-ui-batch",
-      "sha": "d9326c0f720845e6568f5d42f0b68bab8875dd96",
+      "name": "feature/windows-preview-backup-restore",
+      "sha": "a1401bc6683bdeaf2e4080430958e541397c0b0a",
       "gates": {
-        "software": 47763254253,
-        "android": 47763254443
-      }
-    },
-    {
-      "name": "feature/milestone-5-consolidated-acceptance",
-      "sha": "26e1e42b8d8de38db29cc00ddbedd39eb7370f9e",
-      "gates": {
-        "software": 47782760026,
-        "android": 47782760024
-      }
-    },
-    {
-      "name": "fix/pilot-audit-job-financial-integrity",
-      "sha": "3db7ea05ea23eeaec083dc46f8d7b434c4e12e56",
-      "gates": {
-        "software": 47805354727,
-        "android": 47805354738
-      }
-    },
-    {
-      "name": "security/portable-startup-integrity",
-      "sha": "58b707a7a51819a846096cc4f4ecc41d3ce7182d",
-      "gates": {
-        "software": 47809719096,
-        "android": 47809719015
+        "software": 47821344300,
+        "android": 47821344321
       }
     }
   ]

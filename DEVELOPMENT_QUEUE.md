@@ -83,3 +83,7 @@ Integrated develop `93863500a438f9ac64083effa906eabbab21b755`; exact software 47
 - `feature/milestone-5-consolidated-acceptance` at `26e1e42b8d8de38db29cc00ddbedd39eb7370f9e` (software 47782760026; Android 47782760024).
 - `fix/pilot-audit-job-financial-integrity` at `3db7ea05ea23eeaec083dc46f8d7b434c4e12e56` (software 47805354727; Android 47805354738).
 - `security/portable-startup-integrity` at `58b707a7a51819a846096cc4f4ecc41d3ce7182d` (software 47809719096; Android 47809719015).
+
+## Dec 7: PR #66 branch recovery ref
+
+Verified integration `4a4610a6c157e8db7b4cc822cb3a720dc14b9754` (software 47826540396, Android 47826540436). Authorized exact branch `feature/windows-preview-backup-restore` at `a1401bc6683bdeaf2e4080430958e541397c0b0a` (software 47821344300, Android 47821344321). The housekeeping workflow must revalidate all checks and post the actual result to issue #14 before this can be reported as deleted.
