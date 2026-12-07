@@ -3,68 +3,275 @@
   "repository": "villartadh/Printshop-POS-M2",
   "apply": true,
   "develop": {
-    "sha": "9ac371e3d3bb9a065f94576f4dfb489032efddab",
+    "sha": "953fb6512504d6608ad83d670d1bf0283e723c93",
     "gates": {
-      "software": 46915060333,
-      "android": 46915060646
+      "software": 47757141228,
+      "android": 47757140962
     }
   },
   "branches": [
     {
-      "name": "feature/native-android-ordinary-auth",
-      "sha": "a4094d6a592fb9e310329a4ad9b65fd67ae13e14",
+      "name": "feature/android-paired-collections",
+      "sha": "93b0f3c5364149424a1f5388cc129efd2fafa2bd",
       "gates": {
-        "software": 46543172043,
-        "android": 46543172332
+        "software": 47098179155,
+        "android": 47098179126
       }
     },
     {
-      "name": "feature/native-android-ordinary-cashier",
-      "sha": "2cec076a51947378683a59993692cfa6053943ad",
+      "name": "feature/android-paired-document-pricing",
+      "sha": "e11ad27457a63fcdfe03449c05716bcfc640edf5",
       "gates": {
-        "software": 46605091146,
-        "android": 46605091164
+        "software": 47457205901,
+        "android": 47457205938
       }
     },
     {
-      "name": "feature/native-android-sync",
-      "sha": "1678d866d4989d8fa9593caef8a7e11f2f053d1f",
+      "name": "feature/android-pairing-diagnostics",
+      "sha": "2b720e232eaf322bf86e5d95200098919ae50f5f",
       "gates": {
-        "software": 46260203952,
-        "android": 46260203967,
-        "bridge": 46260204067
+        "software": 47269646167,
+        "android": 47269646206
       }
     },
     {
-      "name": "feature/native-database-lifecycle",
-      "sha": "d7fad0040f5afd2ad96440f3f52bde3577ed0a69",
+      "name": "feature/audit-repairs",
+      "sha": "e08a09aeffe94503e27e37449bed759190176a8c",
       "gates": {
-        "software": 46321033854,
-        "android": 46321033862
+        "software": 47649165427,
+        "android": 47649165480
       }
     },
     {
-      "name": "feature/native-owner-backup",
-      "sha": "29c30a57d72bb36879dc178cac7a106bcea38003",
+      "name": "feature/catalog-bulk-pricing",
+      "sha": "93cb1a733165e45cca1c6fd190933dbad72edb69",
       "gates": {
-        "software": 46323209223,
-        "android": 46323209144
+        "software": 47511132199,
+        "android": 47511132083
       }
     },
     {
-      "name": "feature/native-sync-restore",
-      "sha": "8b5ada349e1fc74ae0da86b46cf14df5b99fbeed",
+      "name": "feature/catalog-service-copy",
+      "sha": "418be87005919c6beb695ec7065135c68c9dbd5b",
       "gates": {
-        "software": 46315938556,
-        "android": 46315938567
+        "software": 47490603171,
+        "android": 47490603273
       }
     },
     {
-      "name": "feature/customer-sync",
-      "sha": "9ac371e3d3bb9a065f94576f4dfb489032efddab",
+      "name": "feature/date-scoped-sales-overview",
+      "sha": "49d7870efbd9ec1cfcf963bbca1baaf0e70778bf",
       "gates": {
-        "software": 46915072862,
-        "android": 46915072870
+        "software": 47603156624,
+        "android": 47603156683
+      }
+    },
+    {
+      "name": "feature/document-print-pricing",
+      "sha": "a1eecaad01780c9e925d59ddc16bd1eb4a24da7f",
+      "gates": {
+        "software": 47211730807,
+        "android": 47211730683
+      }
+    },
+    {
+      "name": "feature/document-sale-restart",
+      "sha": "9ff9bf4ef99ae72f6ba98197f27c07c5253944e2",
+      "gates": {
+        "software": 47614678481,
+        "android": 47614678497
+      }
+    },
+    {
+      "name": "feature/early-inventory-reorder-warnings",
+      "sha": "f9b05e189e67929d5fcb1f1932bd706b8337181a",
+      "gates": {
+        "software": 47607659286,
+        "android": 47607659259
+      }
+    },
+    {
+      "name": "feature/equipment-checklist",
+      "sha": "a2d5b383720eb103901e2a05d6e6f92b3b657e03",
+      "gates": {
+        "software": 47703485011,
+        "android": 47703484997
+      }
+    },
+    {
+      "name": "feature/financial-dashboard-revenue-trend",
+      "sha": "c910cc6d7e2d6ade759e7554783027d7aa3be44d",
+      "gates": {
+        "software": 47607464588,
+        "android": 47607464659
+      }
+    },
+    {
+      "name": "feature/group-identical-cart-services",
+      "sha": "594f7b430b0102f35dd59932f139d3f30cdb8780",
+      "gates": {
+        "software": 47120270859,
+        "android": 47120271111
+      }
+    },
+    {
+      "name": "feature/inventory-demand",
+      "sha": "6e839b6cf3d5b36d400fd0745d67100613908597",
+      "gates": {
+        "software": 47497579319,
+        "android": 47497579347
+      }
+    },
+    {
+      "name": "feature/milestone-4-native-android-checkout",
+      "sha": "787fe6889e1c0b3b089b327202020f643e5ab1eb",
+      "gates": {
+        "software": 47749670858,
+        "android": 47749670923
+      }
+    },
+    {
+      "name": "feature/milestone-4-native-service-pricing",
+      "sha": "95a8a2b066e16d913e7825179943d4e11d1f6836",
+      "gates": {
+        "software": 47753979001,
+        "android": 47753979026
+      }
+    },
+    {
+      "name": "feature/milestone-4-touch-checkout",
+      "sha": "7f3b4f827278d2716749244b0d18e1e7436abbd9",
+      "gates": {
+        "software": 47747045134,
+        "android": 47747045116
+      }
+    },
+    {
+      "name": "feature/multiple-service-consumables",
+      "sha": "2cf8cc7ccbec474959edf976c5b2dc3ba0c6d09f",
+      "gates": {
+        "software": 47119606759,
+        "android": 47119606819
+      }
+    },
+    {
+      "name": "feature/paired-cashier-sale",
+      "sha": "4cdcb37f76a72a8ae7dbd572dba74e5c929581b4",
+      "gates": {
+        "software": 46982928941,
+        "android": 46982928945
+      }
+    },
+    {
+      "name": "feature/paired-customer-balance",
+      "sha": "6c82dfbbf87cb4257f6e06db61a1bcc0a89e47c3",
+      "gates": {
+        "software": 47039061823,
+        "android": 47039061842
+      }
+    },
+    {
+      "name": "feature/paired-sale-reconciliation",
+      "sha": "1154089743de3aae5c9c34f242312ec153e964b6",
+      "gates": {
+        "software": 46999970603,
+        "android": 46999970732
+      }
+    },
+    {
+      "name": "feature/print-loyalty-card-and-lookup",
+      "sha": "178bd8288103fae6dda63fe312961014355fae76",
+      "gates": {
+        "software": 47638460153,
+        "android": 47638459980
+      }
+    },
+    {
+      "name": "feature/quick-print-estimate",
+      "sha": "22c9f2fe5f6c8d295b8361e4c7f137dcfff0cb13",
+      "gates": {
+        "software": 47579377771,
+        "android": 47579377779
+      }
+    },
+    {
+      "name": "feature/receipt-reversal-review",
+      "sha": "cd94c8dd866c470c6ee3f9ac7b1fbcd0c68b971a",
+      "gates": {
+        "software": 47733100900,
+        "android": 47733100920
+      }
+    },
+    {
+      "name": "feature/sales-ledger-parity",
+      "sha": "020f4127a40df22d2bdf310ccc756ece2ec4635d",
+      "gates": {
+        "software": 47501707086,
+        "android": 47501707078
+      }
+    },
+    {
+      "name": "feature/service-custom-options",
+      "sha": "ae6fb820e798d6455b54c2eb6fce1acadebe8141",
+      "gates": {
+        "software": 47518089784,
+        "android": 47518089747
+      }
+    },
+    {
+      "name": "feature/service-template-starters",
+      "sha": "fe0c8d2e6436f0a1fb6c7d5740a4806e74b1b2f5",
+      "gates": {
+        "software": 47503766472,
+        "android": 47503766460
+      }
+    },
+    {
+      "name": "feature/supplier-csv-import",
+      "sha": "d4629e969631db444ad0644ef28b77aafc536fa1",
+      "gates": {
+        "software": 47708538073,
+        "android": 47708538095
+      }
+    },
+    {
+      "name": "feature/weighted-inventory-reorder",
+      "sha": "fa0138cfb4be11ed783a8669a9561079ec607026",
+      "gates": {
+        "software": 47597318987,
+        "android": 47597319033
+      }
+    },
+    {
+      "name": "feature/windows-android-pairing",
+      "sha": "423c9f289dd2dd924d9113a8d680043d78dccd8e",
+      "gates": {
+        "software": 47075072393,
+        "android": 47075072310
+      }
+    },
+    {
+      "name": "feature/windows-clean-header",
+      "sha": "501bb3474f5ec344d55c78e859bc02124c008ae6",
+      "gates": {
+        "software": 47132452301,
+        "android": 47132452123
+      }
+    },
+    {
+      "name": "feature/windows-desktop-window",
+      "sha": "8f07c5d3c284a4efe0f8771a9d03082ddf20bd8d",
+      "gates": {
+        "software": 47012655597,
+        "android": 47012655486
+      }
+    },
+    {
+      "name": "feature/windows-pairing-preflight",
+      "sha": "1c16a7f2270e9b1b927e15691215d7c548388cad",
+      "gates": {
+        "software": 47256563043,
+        "android": 47256562929
       }
     }
   ]

@@ -14,7 +14,8 @@ PLAN = {"version": 1, "repository": c.REPO, "apply": True,
 class SafetyTest(unittest.TestCase):
     def test_allowlist(self):
         c.validate_plan(PLAN)
-        for name in ["main", "develop", "baseline/v0.9.5", "pilot/v0.9.6", "preview/windows-exe", "automation/bridge-cas-pilot", "feature/native-../main"]:
+        self.assertTrue(c.valid_branch("feature/milestone-4-native-service-pricing"))
+        for name in ["main", "develop", "baseline/v0.9.5", "pilot/v0.9.6", "preview/windows-exe", "automation/bridge-cas-pilot", "feature/native-../main", "feature/unreviewed", "feature/milestone-4-future"]:
             p = copy.deepcopy(PLAN)
             p["branches"][0]["name"] = name
             with self.assertRaises(RuntimeError):

@@ -14,6 +14,42 @@ LANE = "maintenance/branch-housekeeping"
 GATES = {"software": 429885109, "android": 431215336, "bridge": 433543295}
 REQUIRED = {"software", "android"}
 
+DEC07_FEATURE_ALLOWLIST = frozenset({
+    "feature/android-paired-collections",
+    "feature/android-paired-document-pricing",
+    "feature/android-pairing-diagnostics",
+    "feature/audit-repairs",
+    "feature/catalog-bulk-pricing",
+    "feature/catalog-service-copy",
+    "feature/date-scoped-sales-overview",
+    "feature/document-print-pricing",
+    "feature/document-sale-restart",
+    "feature/early-inventory-reorder-warnings",
+    "feature/equipment-checklist",
+    "feature/financial-dashboard-revenue-trend",
+    "feature/group-identical-cart-services",
+    "feature/inventory-demand",
+    "feature/milestone-4-native-android-checkout",
+    "feature/milestone-4-native-service-pricing",
+    "feature/milestone-4-touch-checkout",
+    "feature/multiple-service-consumables",
+    "feature/paired-cashier-sale",
+    "feature/paired-customer-balance",
+    "feature/paired-sale-reconciliation",
+    "feature/print-loyalty-card-and-lookup",
+    "feature/quick-print-estimate",
+    "feature/receipt-reversal-review",
+    "feature/sales-ledger-parity",
+    "feature/service-custom-options",
+    "feature/service-template-starters",
+    "feature/supplier-csv-import",
+    "feature/weighted-inventory-reorder",
+    "feature/windows-android-pairing",
+    "feature/windows-clean-header",
+    "feature/windows-desktop-window",
+    "feature/windows-pairing-preflight",
+})
+
 
 def guard(ok, message):
     if not ok:
@@ -26,14 +62,14 @@ def valid_sha(value):
 
 def valid_branch(name):
     # Customer sync joined the integrated native product branches.
-    return isinstance(name, str) and (name == "feature/customer-sync" or
+    return isinstance(name, str) and (name in DEC07_FEATURE_ALLOWLIST or name == "feature/customer-sync" or
                                       re.fullmatch(r"feature/native-[a-z0-9]+(?:-[a-z0-9]+)*", name) is not None)
 
 
 def validate_plan(plan):
     guard(plan.get("repository") == REPO and plan.get("version") == 1, "Invalid plan identity")
     guard(plan.get("apply") is True, "Explicit apply approval missing")
-    guard(isinstance(plan.get("branches"), list) and 0 < len(plan["branches"]) <= 20, "Invalid target count")
+    guard(isinstance(plan.get("branches"), list) and 0 < len(plan["branches"]) <= 40, "Invalid target count")
     names = set()
     for item in plan["branches"]:
         name = item.get("name")
@@ -117,8 +153,7 @@ def gate_is_green(run, sha, workflow, name, integration):
 def check_gates(item, name, integration=False):
     for kind, run_id in item["gates"].items():
         workflow = GATES[kind]
-        run = api(f"actions/runs/{run_id}")
-        guard(run.get("id") == run_id and gate_is_green(run, item["sha"], workflow, name, integration), f"{name}: {kind} gate not green for exact SHA")
+        # The exact workflow listing supplies the run identity, current attempt and conclusion.
         matches = list(pages(f"actions/workflows/{workflow}/runs", {"head_sha": item["sha"]}, "workflow_runs"))
         guard(bool(matches), f"{name}: no exact-head workflow runs")
         # A develop push can also trigger a separate PR against main on the same SHA.
@@ -128,7 +163,7 @@ def check_gates(item, name, integration=False):
                        and r.get("event") in ("push", "workflow_dispatch")]
             guard(bool(matches), "No develop integration run for the expected SHA")
         latest = max(matches, key=lambda x: (x["run_number"], x.get("run_attempt", 1)))
-        guard(latest.get("id") == run_id and latest.get("run_attempt", 1) == run.get("run_attempt", 1) and gate_is_green(latest, item["sha"], workflow, name, integration), f"{name}: newer or non-green {kind} attempt")
+        guard(latest.get("id") == run_id and gate_is_green(latest, item["sha"], workflow, name, integration), f"{name}: newer or non-green {kind} attempt")
 
 
 def check_develop(plan):
@@ -150,7 +185,7 @@ def eligible(plan, item):
         guard(name not in (pr["head"]["ref"], pr["base"]["ref"]), f"{name}: open PR dependency #{pr['number']}")
     for run in pages("actions/runs", {"branch": name}, "workflow_runs"):
         guard(run.get("status") == "completed", f"{name}: unfinished workflow {run.get('id')}")
-    comparison = api("compare/" + expected + "..." + plan["develop"]["sha"])
+    comparison = api("compare/" + expected + "..." + plan["develop"]["sha"], {"per_page": 1})
     guard(comparison.get("behind_by") == 0 and comparison.get("merge_base_commit", {}).get("sha") == expected and comparison.get("status") in ("ahead", "identical"), f"{name}: unique commits or ancestry unproven")
     check_gates(item, name)
     return True

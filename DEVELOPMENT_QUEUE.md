@@ -35,3 +35,42 @@ Integrated develop commit `9ac371e3d3bb9a065f94576f4dfb489032efddab`. Verified p
 - `feature/native-owner-backup` at `29c30a57d72bb36879dc178cac7a106bcea38003`
 - `feature/native-sync-restore` at `8b5ada349e1fc74ae0da86b46cf14df5b99fbeed`
 - `feature/customer-sync` at `9ac371e3d3bb9a065f94576f4dfb489032efddab`
+
+
+## December 7 verified feature-branch housekeeping plan
+
+Owner requested removal of redundant features only. Verified develop: `953fb6512504d6608ad83d670d1bf0283e723c93`. This maintenance-only recovery plan is recorded before any deletions; GitHub tracker #14 receives the deletion results. Preserve non-feature branches, open PR dependencies and any unverified or moved refs.
+
+- `feature/android-paired-collections` → `93b0f3c5364149424a1f5388cc129efd2fafa2bd`
+- `feature/android-paired-document-pricing` → `e11ad27457a63fcdfe03449c05716bcfc640edf5`
+- `feature/android-pairing-diagnostics` → `2b720e232eaf322bf86e5d95200098919ae50f5f`
+- `feature/audit-repairs` → `e08a09aeffe94503e27e37449bed759190176a8c`
+- `feature/catalog-bulk-pricing` → `93cb1a733165e45cca1c6fd190933dbad72edb69`
+- `feature/catalog-service-copy` → `418be87005919c6beb695ec7065135c68c9dbd5b`
+- `feature/date-scoped-sales-overview` → `49d7870efbd9ec1cfcf963bbca1baaf0e70778bf`
+- `feature/document-print-pricing` → `a1eecaad01780c9e925d59ddc16bd1eb4a24da7f`
+- `feature/document-sale-restart` → `9ff9bf4ef99ae72f6ba98197f27c07c5253944e2`
+- `feature/early-inventory-reorder-warnings` → `f9b05e189e67929d5fcb1f1932bd706b8337181a`
+- `feature/equipment-checklist` → `a2d5b383720eb103901e2a05d6e6f92b3b657e03`
+- `feature/financial-dashboard-revenue-trend` → `c910cc6d7e2d6ade759e7554783027d7aa3be44d`
+- `feature/group-identical-cart-services` → `594f7b430b0102f35dd59932f139d3f30cdb8780`
+- `feature/inventory-demand` → `6e839b6cf3d5b36d400fd0745d67100613908597`
+- `feature/milestone-4-native-android-checkout` → `787fe6889e1c0b3b089b327202020f643e5ab1eb`
+- `feature/milestone-4-native-service-pricing` → `95a8a2b066e16d913e7825179943d4e11d1f6836`
+- `feature/milestone-4-touch-checkout` → `7f3b4f827278d2716749244b0d18e1e7436abbd9`
+- `feature/multiple-service-consumables` → `2cf8cc7ccbec474959edf976c5b2dc3ba0c6d09f`
+- `feature/paired-cashier-sale` → `4cdcb37f76a72a8ae7dbd572dba74e5c929581b4`
+- `feature/paired-customer-balance` → `6c82dfbbf87cb4257f6e06db61a1bcc0a89e47c3`
+- `feature/paired-sale-reconciliation` → `1154089743de3aae5c9c34f242312ec153e964b6`
+- `feature/print-loyalty-card-and-lookup` → `178bd8288103fae6dda63fe312961014355fae76`
+- `feature/quick-print-estimate` → `22c9f2fe5f6c8d295b8361e4c7f137dcfff0cb13`
+- `feature/receipt-reversal-review` → `cd94c8dd866c470c6ee3f9ac7b1fbcd0c68b971a`
+- `feature/sales-ledger-parity` → `020f4127a40df22d2bdf310ccc756ece2ec4635d`
+- `feature/service-custom-options` → `ae6fb820e798d6455b54c2eb6fce1acadebe8141`
+- `feature/service-template-starters` → `fe0c8d2e6436f0a1fb6c7d5740a4806e74b1b2f5`
+- `feature/supplier-csv-import` → `d4629e969631db444ad0644ef28b77aafc536fa1`
+- `feature/weighted-inventory-reorder` → `fa0138cfb4be11ed783a8669a9561079ec607026`
+- `feature/windows-android-pairing` → `423c9f289dd2dd924d9113a8d680043d78dccd8e`
+- `feature/windows-clean-header` → `501bb3474f5ec344d55c78e859bc02124c008ae6`
+- `feature/windows-desktop-window` → `8f07c5d3c284a4efe0f8771a9d03082ddf20bd8d`
+- `feature/windows-pairing-preflight` → `1c16a7f2270e9b1b927e15691215d7c548388cad`
