@@ -1017,6 +1017,70 @@ async function main(){
     }
     await write('/shifts/'+docShift.id+'/close',{actualCash:24},200);
   });
+  await check('loyalty redemption is authoritative, atomic, replay-safe and refundable', async()=>{
+    const loyaltyShift=await write('/shifts/start',{openingCash:0});
+    const buyer=await write('/customers',{name:'Synthetic Loyalty Buyer'});
+    const other=await write('/customers',{name:'Synthetic Loyalty Other'});
+    const category=await write('/categories',{name:'Loyalty test'});
+    const material=await write('/inventory',{name:'Synthetic Loyalty Stock',unit:'pc',quantityOnHand:8});
+    const svc=await write('/services',{name:'Synthetic Loyalty Print',sku:'LOY-TST',categoryId:category.id,
+      pricingMethod:'fixed',basePrice:20,consumables:[{inventoryItemId:material.id,quantityPerUnit:1}]});
+    const sale=(qty,points=0,customerId=buyer.id)=>{
+      const tax=DEFAULT_SETTINGS.taxAndCurrency;
+      const config={quantity:qty,pages:1,copies:1,width:1,height:1,dimensionUnit:'ft',
+        designFee:0,laborFee:0,isRush:false,notes:'',selectedAttributes:{}};
+      const item={id:randomUUID(),serviceId:svc.id,config,...calculateServicePrice(svc,config,tax),discountType:'none',discountValue:0};
+      Object.assign(item,calculateCartItemTotals(item,tax));
+      const totals=calculateOrderTotals([item],'none',0,tax,points);
+      return {id:randomUUID(),clientMutationId:randomUUID(),type:'sale',items:[item],...totals,
+        ...(points ? {loyaltyPointsToRedeem:points} : {}),shiftId:loyaltyShift.id,customerId,cashierId:loyaltyShift.cashierId,
+        orderDiscountType:'none',orderDiscountValue:0,amountPaid:totals.totalAmount,balanceDue:0,changeAmount:0,
+        paymentStatus:'paid',payments:[{methodId:'cash',methodType:'cash',amount:totals.totalAmount,verificationStatus:'verified'}]};
+    };
+    const ledger=async()=>{
+      const x=await state();
+      return [x.customers.find(c=>c.id===buyer.id).loyaltyPoints,x.inventory.find(i=>i.id===material.id).quantityOnHand,
+        x.shifts.find(q=>q.id===loyaltyShift.id).expectedCash];
+    };
+    const earned=(await write('/transactions',sale(2))).transaction;
+    assert.deepEqual(await ledger(),[4,6,40]);
+    await write('/transactions',sale(1,1,other.id),409);
+    const p=sale(1,4);
+    await write('/transactions',{...p,loyaltyPointsToRedeem:3},409);
+    await write('/transactions',{...p,loyaltyPointsToRedeem:1.25},400);
+    await write('/transactions',{...p,customerId:null},400);
+    await write('/transactions',{...p,balanceDue:1,amountPaid:15,paymentStatus:'partial',payments:[{...p.payments[0],amount:15}]},400);
+    await write('/transactions',sale(9,1),409);
+    assert.deepEqual(await ledger(),[4,6,40]);
+    const contenders=[p,sale(1,4)];
+    const outcomes=await Promise.all(contenders.map(body=>request('/api/transactions',{method:'POST',auth:true,body})));
+    assert.deepEqual(outcomes.map(o=>o.status).sort(),[201,409]);
+    const winner=outcomes.findIndex(o=>o.status===201), accepted=outcomes[winner].body.transaction;
+    assert.deepEqual(accepted.receiptSnapshot.loyalty,{redeemed:4,earned:1});
+    assert.equal(accepted.totalAmount,16);
+    assert.deepEqual(await ledger(),[1,5,56]);
+    await stop();await start();
+    const duplicate=await write('/transactions',contenders[winner],200);
+    assert.equal(duplicate.duplicate,true);
+    assert.deepEqual(duplicate.transaction.receiptSnapshot.loyalty,accepted.receiptSnapshot.loyalty);
+    const queued={type:'CREATE_TRANSACTION',ownerId:accepted.cashierId,clientMutationId:accepted.clientMutationId,
+      payload:{...contenders[winner],syncStatus:'pending_sync'}};
+    const replay=(await write('/sync/batch',{mutations:[queued]},200)).results[0];
+    assert.equal(replay.status,'duplicate',replay.error);
+    await write('/transactions',{...contenders[winner],notes:'Different request'},409);
+    assert.deepEqual(await ledger(),[1,5,56]);
+    const refund='/transactions/'+accepted.id+'/refund';
+    assert.equal((await write(refund,{reason:'Synthetic loyalty refund'},200)).paymentStatus,'refunded');
+    await write(refund,{reason:'Duplicate loyalty refund'},409);
+    assert.deepEqual(await ledger(),[4,5,40]); // Refund does not return material.
+    const second=(await write('/transactions',sale(1,4))).transaction;
+    await write('/transactions/'+earned.id+'/refund',{reason:'Refund earning sale after points spent'},200);
+    assert.deepEqual(await ledger(),[-3,4,16]);
+    await write('/transactions',sale(1,1),409);
+    await write('/transactions/'+second.id+'/refund',{reason:'Refund redeemed sale'},200);
+    assert.deepEqual(await ledger(),[0,4,0]); // No points manufactured by reverse ordering.
+    await write('/shifts/'+loyaltyShift.id+'/close',{actualCash:0},200);
+  });
   await check('manual job retries and operational history limits',async()=>{
     const jobPayload = {title:'Retry job',customerName:'Synthetic',totalAmount:15,clientMutationId:randomUUID()};
     const attempts = await Promise.all([1,2].map(()=>request('/api/print-jobs',{method:'POST',auth:true,body:jobPayload})));

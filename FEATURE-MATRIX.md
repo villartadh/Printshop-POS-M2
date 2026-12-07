@@ -57,3 +57,9 @@ Integrated develop `db195fe65cb009ac3049704b8f2811376c10509c`: Windows/Linux 462
 | Native backup | Encrypted archive and additive migration through schema 25, including sync history validation; restore with any sync history remains intentionally blocked |
 | General shared business data | Sales/financial/customer replication and broader parity not established by the inventory gate |
 | Release and physical | Touch-first accessibility, kiosk, physical Windows/device/printer acceptance and BIR review remain open |
+
+## Milestone 3 draft: loyalty and supplier-alert boundaries
+
+- Windows/web loyalty checkout lets a registered customer redeem whole points for a pre-tax PHP discount on a new, fully paid sale. It does not apply to credit, held/quote conversion, or native Android. New redemptions require a connection; an interrupted submission can only be confirmed against the server's actual price and points balance. The saved receipt records both redeemed and earned points. Refunds restore redeemed points, remove earned points and leave materials unchanged; if earned points were already spent, the deficit must be earned back before redemption.
+- The original POS had both in-app notification records and a schedule-driven critical-stock worker with optional SMTP. M2's existing shortage and early-reorder warnings cover the in-app threshold case. Off-hours rules, server-side event history, and external delivery are not established by those warnings. No SMTP, external deliveries, or support for monitoring while the POS server is stopped are enabled by this draft.
+- Draft evidence belongs to PR #56. Local API/browser or hosted emulator evidence does not certify physical Windows–Android sync, the receipt printer, or production use.

@@ -360,6 +360,12 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     <span>Subtotal</span>
                     <span>{formatCurrency(transaction.subtotal, taxCurr)}</span>
                   </div>
+                  {transaction.receiptSnapshot?.loyalty && (
+                    <div className="flex justify-between">
+                      <span>Loyalty points used (included in discounts)</span>
+                      <span>{transaction.receiptSnapshot.loyalty.redeemed}</span>
+                    </div>
+                  )}
                   {transaction.itemDiscountsTotal + transaction.orderDiscountAmount > 0 && (
                     <div className="flex justify-between">
                       <span>Discounts</span>

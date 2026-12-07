@@ -502,6 +502,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const submitTransaction = async (txn: Transaction) => {
     if (!session || txn.cashierId !== session.user.id) throw new Error("Cashier session required.");
+    if (!isOnline && txn.loyaltyPointsToRedeem) throw new Error("Connect to the server to redeem loyalty points.");
     if (!isOnline) {
       const offlineTxn: Transaction = { ...txn, syncStatus: 'pending_sync' };
       const mut: OfflineMutation = {

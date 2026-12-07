@@ -76,6 +76,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
   const [orderDiscountType, setOrderDiscountType] = useState<'none' | 'percent' | 'fixed'>('none');
   const [orderDiscountValue, setOrderDiscountValue] = useState<number>(0);
   const [orderNotes, setOrderNotes] = useState('');
+  const [loyaltyInput, setLoyaltyInput] = useState('');
 
   // Dialogs & sheets
   const [configService, setConfigService] = useState<PrintService | null>(null);
@@ -117,6 +118,19 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     () => calculateOrderTotals(cart, orderDiscountType, orderDiscountValue, taxCurr),
     [cart, orderDiscountType, orderDiscountValue, taxCurr],
   );
+
+  // A different customer must explicitly choose their own points.
+  useEffect(() => setLoyaltyInput(''), [selectedCustomerId, sourceOrderId]);
+  const canRedeem = isOnline && !sourceOrderId && taxCurr.currencyCode === 'PHP';
+  const availablePoints = Math.min(Math.max(0, selectedCustomer?.loyaltyPoints ?? 0),
+    Math.max(0, Math.ceil(Number((orderTotals.subtotal - orderTotals.itemDiscountsTotal - orderTotals.orderDiscountAmount).toFixed(2))) - 1));
+  const requestedPoints = Number(loyaltyInput);
+  const validPoints = canRedeem && Number.isSafeInteger(requestedPoints) && requestedPoints > 0 && requestedPoints <= availablePoints;
+  const checkoutTotals = validPoints
+    ? calculateOrderTotals(cart, orderDiscountType, orderDiscountValue, taxCurr, requestedPoints)
+    : orderTotals;
+  const redeem = validPoints && checkoutTotals.totalAmount > 0 ? requestedPoints : 0;
+  const invalidRedemption = Boolean(loyaltyInput) && requestedPoints !== 0 && !redeem;
 
   const recentServiceIds = useMemo(() => {
     const ids = new Set<string>();
@@ -298,6 +312,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     setCart([]);
     setSourceOrderId(undefined);
     setOrderNotes('');
+    setLoyaltyInput('');
     setOrderDiscountType('none');
     setOrderDiscountValue(0);
     setMobileCartOpen(false);
@@ -312,12 +327,16 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
   const handleCompletePayment = async (payments: PaymentEntry[], allowPartial: boolean) => {
     if (!session || cart.length === 0) return;
     if (sourceOrderId && !isOnline) throw new Error('Connect to the server before completing a recalled order.');
+    if (invalidRedemption) throw new Error('Clear or correct the loyalty points before recording payment.');
     const totalPaidRaw = payments.reduce((s, p) => s + p.amount, 0);
-    const changeAmount = Math.max(0, Number((totalPaidRaw - orderTotals.totalAmount).toFixed(2)));
-    const appliedPaid = Math.min(orderTotals.totalAmount, totalPaidRaw);
-    const balanceDue = Math.max(0, Number((orderTotals.totalAmount - appliedPaid).toFixed(2)));
+    const changeAmount = Math.max(0, Number((totalPaidRaw - checkoutTotals.totalAmount).toFixed(2)));
+    const appliedPaid = Math.min(checkoutTotals.totalAmount, totalPaidRaw);
+    const balanceDue = Math.max(0, Number((checkoutTotals.totalAmount - appliedPaid).toFixed(2)));
     if (balanceDue > 0 && !selectedCustomer) {
       throw new Error('Select a registered customer before recording a balance due.');
+    }
+    if (redeem && (balanceDue > 0 || payments.some(p => p.verificationStatus !== 'verified'))) {
+      throw new Error('Loyalty redemption requires full payment with verified payments.');
     }
     const paymentStatus: Transaction['paymentStatus'] =
       balanceDue <= 0 ? 'paid' : appliedPaid > 0 ? 'partial' : allowPartial ? 'unpaid' : 'paid';
@@ -328,19 +347,20 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
       clientMutationId: `mut_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       type: 'sale',
       sourceOrderId,
+      ...(redeem ? {loyaltyPointsToRedeem:redeem} : {}),
       customerId: selectedCustomer?.id || null,
       customerName: selectedCustomer?.name || 'Walk-in Customer',
       cashierId: session.user.id,
       cashierName: session.user.fullName,
       shiftId: activeShift?.id || null,
       items: cart,
-      subtotal: orderTotals.subtotal,
-      itemDiscountsTotal: orderTotals.itemDiscountsTotal,
+      subtotal: checkoutTotals.subtotal,
+      itemDiscountsTotal: checkoutTotals.itemDiscountsTotal,
       orderDiscountType,
       orderDiscountValue,
-      orderDiscountAmount: orderTotals.orderDiscountAmount,
-      taxAmount: orderTotals.taxAmount,
-      totalAmount: orderTotals.totalAmount,
+      orderDiscountAmount: checkoutTotals.orderDiscountAmount,
+      taxAmount: checkoutTotals.taxAmount,
+      totalAmount: checkoutTotals.totalAmount,
       amountPaid: appliedPaid,
       changeAmount,
       balanceDue,
@@ -355,10 +375,11 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     setCart([]);
     setSourceOrderId(undefined);
     setOrderNotes('');
+    setLoyaltyInput('');
     setOrderDiscountType('none');
     setOrderDiscountValue(0);
     setMobileCartOpen(false);
-    setReceiptTxn(res.transaction);
+    if (!redeem || !res.queuedOffline) setReceiptTxn(res.transaction);
     notify(res.queuedOffline ? `Sale ${res.transaction.receiptNumber} queued; server confirmation pending.` : `Sale ${res.transaction.receiptNumber} completed.`, res.queuedOffline ? 'info' : 'success');
   };
 
@@ -530,6 +551,19 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
         )}
       </div>
 
+      {cart.length > 0 && selectedCustomer && !sourceOrderId && taxCurr.currencyCode === 'PHP' && (availablePoints > 0 || loyaltyInput) && (
+        <div className="px-3 py-2 space-y-1">
+          <Input label="Redeem loyalty points" type="number" min={0} max={availablePoints} step={1}
+            disabled={!canRedeem && !loyaltyInput}
+            value={loyaltyInput} onChange={e => setLoyaltyInput(e.target.value)} />
+          <p className="text-xs text-[var(--pos-text-muted)]">
+            {canRedeem ? `${availablePoints} usable · 1 point = ₱1 before tax · full payment only`
+              : 'Connect to the server to redeem loyalty points.'}
+          </p>
+          {invalidRedemption && <p role="alert" className="text-xs">Clear or correct the points before checkout.</p>}
+        </div>
+      )}
+
       {/* Totals & Actions */}
       <div className="pt-3 border-t border-[var(--pos-border)] space-y-2.5">
         <Input
@@ -541,7 +575,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
         <div className="space-y-1 text-xs">
           <div className="flex justify-between text-[var(--pos-text-muted)]">
             <span>Subtotal</span>
-            <span className="font-mono-num">{formatCurrency(orderTotals.subtotal, taxCurr)}</span>
+            <span className="font-mono-num">{formatCurrency(checkoutTotals.subtotal, taxCurr)}</span>
           </div>
           <div className="flex justify-between items-center text-[var(--pos-text-muted)]">
             <button
@@ -553,7 +587,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
               <Percent className="w-3 h-3" />
             </button>
             <span className="font-mono-num text-[#16A34A]">
-              -{formatCurrency(orderTotals.orderDiscountAmount + orderTotals.itemDiscountsTotal, taxCurr)}
+              -{formatCurrency(checkoutTotals.orderDiscountAmount + checkoutTotals.itemDiscountsTotal, taxCurr)}
             </span>
           </div>
           {taxCurr.taxEnabled && (
@@ -561,13 +595,13 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
               <span>
                 {taxCurr.taxName} ({taxCurr.taxRatePercent}%)
               </span>
-              <span className="font-mono-num">{formatCurrency(orderTotals.taxAmount, taxCurr)}</span>
+              <span className="font-mono-num">{formatCurrency(checkoutTotals.taxAmount, taxCurr)}</span>
             </div>
           )}
           <div className="flex justify-between items-center pt-1.5 border-t border-[var(--pos-border)]">
             <span className="text-sm font-semibold text-[var(--pos-text)]">Total amount</span>
             <span className="text-lg font-bold font-mono-num text-[var(--pos-text)]">
-              {formatCurrency(orderTotals.totalAmount, taxCurr)}
+              {formatCurrency(checkoutTotals.totalAmount, taxCurr)}
             </span>
           </div>
         </div>
@@ -870,7 +904,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
               <span>View cart · {cart.length} item(s)</span>
             </span>
             <span className="font-mono-num">
-              {formatCurrency(orderTotals.totalAmount, taxCurr)}
+              {formatCurrency(checkoutTotals.totalAmount, taxCurr)}
             </span>
           </button>
         </div>
@@ -899,7 +933,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
       <CheckoutModal
         open={checkoutOpen}
         onClose={() => setCheckoutOpen(false)}
-        totalAmount={orderTotals.totalAmount}
+        totalAmount={redeem ? checkoutTotals.totalAmount : orderTotals.totalAmount}
         customerName={selectedCustomer?.name || 'Walk-in Customer'}
         isMobileLayout={layoutTier === 'mobile'}
         onCompletePayment={handleCompletePayment}

@@ -1362,6 +1362,35 @@ try {
     assert.equal((await api('/bootstrap')).printJobs.filter(j=>j.title==='Lost confirmation ticket').length,1);
     await timezone.detach();
   });
+  await check('loyalty checkout previews points and preserves the receipt',async()=>{
+    const buyer=await api('/customers',{name:'Synthetic Loyalty Operator Customer'});
+    const category=await api('/categories',{name:'Loyalty operator fixture'});
+    const service=await api('/services',{name:'Synthetic Loyalty Operator Item',sku:'LOY-OP',categoryId:category.id,
+      pricingMethod:'fixed',basePrice:20});
+    await page.reload();await signIn();await click('POS Terminal');
+    const choose=()=>page.getByLabel('Order customer',{exact:true}).selectOption(buyer.id);
+    const add=()=>page.getByText(service.name,{exact:true}).first().click();
+    const pay=async(amount)=>{
+      await click(/Receive payment/);
+      assert.equal(await page.getByLabel(/Amount Tendered/).inputValue(),amount);
+      await click('Complete Payment');
+      await waitText('Document & Receipt Preview');
+    };
+    await choose();await add();
+    await pay('20.00');
+    await click('Close');
+    const balance=async()=> (await api('/bootstrap')).customers.find(c=>c.id===buyer.id).loyaltyPoints;
+    assert.equal(await balance(),2);
+    await add();
+    const points=page.getByLabel('Redeem loyalty points',{exact:true});
+    await points.fill('3');
+    await waitText('Clear or correct the points before checkout.');
+    await points.fill('2');
+    await pay('18.00');
+    await page.locator('#printable-document').getByText('Loyalty points used (included in discounts)',{exact:true}).waitFor();
+    await click('Close');
+    assert.equal(await balance(),1);
+  });
   await check('logout and password login',async()=>{
     await page.getByRole('button',{name:'Lock Terminal / Switch User',exact:true}).filter({visible:true}).first().click();
     await click('Sign Out Completely');

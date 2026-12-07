@@ -317,10 +317,12 @@ export type ProductionStatus =
 
 export type PaymentStatus = 'unpaid' | 'partial' | 'paid' | 'refunded' | 'voided';
 
-export type ReceiptSnapshot = Pick<AppSettings, 'branding' | 'taxAndCurrency'>;
+export type ReceiptSnapshot = Pick<AppSettings, 'branding' | 'taxAndCurrency'> & { loyalty?: { redeemed: number; earned: number } };
 
 export interface Transaction {
   receiptSnapshot?: ReceiptSnapshot;
+  /** Whole PHP loyalty points requested at checkout, not a client-authoritative balance. */
+  loyaltyPointsToRedeem?: number;
   id: string;
   receiptNumber: string;
   clientMutationId: string;

@@ -4,6 +4,12 @@ export function validateTransaction(t:Transaction){
  const fail=(message:string):never=>{throw Object.assign(new Error(message),{statusCode:400});};
  if(!t||typeof t.clientMutationId!=='string'||!t.clientMutationId||t.clientMutationId.length>200||!['sale','held','quotation'].includes(t.type)||!Array.isArray(t.items)||!t.items.length||!Array.isArray(t.payments))fail('Invalid transaction structure.');
  if(![t.subtotal,t.itemDiscountsTotal,t.orderDiscountAmount,t.taxAmount,t.totalAmount,t.amountPaid,t.changeAmount,t.balanceDue].every(isLedgerMoney))fail('Invalid transaction amounts: use centavo precision.');
+ const points=t.loyaltyPointsToRedeem;
+ if(points!==undefined && (!Number.isSafeInteger(points) || points<=0 || points>1e9 ||
+   t.type!=='sale' || !t.customerId || t.sourceOrderId || t.totalAmount<=0 || t.balanceDue!==0 ||
+   t.paymentStatus!=='paid' || t.payments.some(p=>p?.verificationStatus!=='verified'))) {
+  fail('Loyalty redemption requires a registered customer and a fully paid new sale with verified payments.');
+ }
  const nonnegative=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1e9;
  for(const i of t.items){
   if(!i||![i.lineSubtotal,i.lineDiscount,i.lineTotal].every(isLedgerMoney)||!nonnegative(i.effectiveQuantity)||i.effectiveQuantity<=0||!nonnegative(i.unitPrice)||!Array.isArray(i.consumables)||i.consumables.some(c=>!c||!nonnegative(c.quantityPerUnit)))fail('Invalid transaction item.');
