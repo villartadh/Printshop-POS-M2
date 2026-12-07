@@ -400,6 +400,7 @@ const requiredTriggers=['inventory_alert_insert','inventory_alert_transition'];
     CREATE UNIQUE INDEX IF NOT EXISTS idx_expense_mutation ON expenses(client_mutation_id) WHERE client_mutation_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_sessions_user_expiry ON sessions(user_id, expires_at);
     CREATE INDEX IF NOT EXISTS idx_transactions_created ON transactions(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_transactions_receipt ON transactions(receipt_number);
     CREATE INDEX IF NOT EXISTS idx_transactions_customer ON transactions(customer_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_jobs_transaction ON print_jobs(transaction_id);
     CREATE INDEX IF NOT EXISTS idx_jobs_created ON print_jobs(created_at DESC);

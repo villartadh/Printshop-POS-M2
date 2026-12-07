@@ -6,8 +6,8 @@ Owner-approved roadmap; order and scope updated in issue #14. This is the curren
 | --- | --- | --- |
 | 1. Functional native POS | In progress | Ordinary owner/cashier accounts, catalog, inventory, cash/credit checkout, collections, quotations, receipts/reprint, jobs, expenses, reports and recovery are usable with synthetic ordinary database on installed Android; authenticated boundaries, transaction replay, ledger and stock correctness verified. |
 | 2. Cross-platform integration | Partial; remaining physical device acceptance deferred | Authenticated inventory sync established; sales, customers, financial and other agreed shared data reconcile reliably across Windows/Android/web; offline, conflict, restart and backup recovery tested; no duplicate financial effect. |
-| 3. Original feature parity | Active; consolidated draft PR #56 | Compare original Printshop-POS and owner requirements; implement or explicitly disposition every missing feature including service configuration, demand tracking, equipment/supply, expenses and reports. |
-| 4. Professional unified UI/UX | Pending | Touch-first minimal native screens, accessibility, adaptive sizing and supported kiosk behavior; no unsupported always-on-top claims; verify target viewports and real-device limitations. |
+| 3. Original feature parity | Scoped engineering complete; PR #56 integrated | Compare original Printshop-POS and owner requirements; implement or explicitly disposition every missing feature including service configuration, demand tracking, equipment/supply, expenses and reports. |
+| 4. Professional unified UI/UX | In progress | Touch-first minimal native screens, accessibility, adaptive sizing and supported kiosk behavior; no unsupported always-on-top claims; verify target viewports and real-device limitations. |
 | 5. Consolidated acceptance | Pending | Exact integrated source and packaged Windows/APK/web acceptance, install/upgrade/restart/restore, security, privacy, financial concurrency, LDC evidence and regression matrix. |
 | 6. Sample-data test release | Pending acceptance | Versioned checksummed candidate, rollback and operator guide. Remains sample-data only; no production promotion. |
 | 7. BIR compliance and shop release decision | Separate, deferred | Formal fiscal review and separate authorization before real-shop use; does not block the sample-data test release. |
@@ -65,6 +65,10 @@ Integrated develop `db195fe65cb009ac3049704b8f2811376c10509c`: Windows/Linux 462
 - The original POS had foreground stock notifications and a schedule-driven critical-stock worker with optional SMTP. M2 now implements opt-in weekday off-hours and weekend monitoring on the running POS server, Manila clock, with acknowledgment and retained in-app history. This is separate from the forecast-only early-reorder warning. Managers can choose strictly below or at-or-below the critical minimum, using available stock after reservations. Zero available always triggers. Unresolved reminders may repeat after an opt-in 5–1440-minute interval; default is no repeat, and a worsening shortage can alert immediately. Optional SMTP delivery from the original is deferred, not implemented. The scan evaluates up to 100 lowest available quantities, retains up to 200 events, and excludes training data. There is no monitoring while the POS server is stopped or external delivery.
 - Draft evidence belongs to PR #56. Local API/browser or hosted emulator evidence does not certify physical Windows–Android sync, the receipt printer, or production use.
 
+
+### Milestone 4 starting slice: touch checkout
+
+Windows/web and PWA checkout share a pinned payment preview, tap targets of at least 44 CSS pixels for the main controls, a decimal input hint, and keyboard/screen-reader names for payment selection and split removal. Hosted Chromium touch geometry at 390 and 320 CSS pixels and offline reconciliation are the acceptance targets for this slice; they do not certify native Android checkout or actual hardware.
 
 ### Original POS comparison for the Milestone 3 closeout
 

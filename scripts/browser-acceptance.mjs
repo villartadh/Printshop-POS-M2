@@ -1117,6 +1117,27 @@ try {
       const checkout=p.getByRole('dialog').filter({has:p.getByText('Receive Payment',{exact:true})});
       await checkout.getByLabel(/Amount Tendered/).waitFor();
       assert.equal(await checkout.getByLabel(/Amount Tendered/).inputValue(),'20.00');
+      const primary=checkout.getByRole('button',{name:'Complete Payment',exact:true});
+      const cash=checkout.getByRole('button',{name:'Cash',exact:true});
+      const exact=checkout.getByRole('button',{name:'Exact',exact:true});
+      const summary=checkout.getByRole('status',{name:'Payment summary',exact:true});
+      const targetSize=async target=>{
+        const bb=await target.boundingBox();
+        assert.ok(bb&&bb.height>=44&&bb.width>=44,'checkout targets are at least 44 CSS pixels');
+        return bb;
+      };
+      for(const viewport of [{width:390,height:844},{width:320,height:568}]){
+        await p.setViewportSize(viewport);
+        for(const target of [cash,exact,primary,checkout.getByLabel(/Amount Tendered/)])await targetSize(target);
+        assert.equal(await cash.getAttribute('aria-pressed'),'true');
+        assert.equal(await checkout.getByLabel(/Amount Tendered/).getAttribute('inputmode'),'decimal');
+        await checkout.getByLabel(/Amount Tendered/).fill('100');
+        await summary.getByText('Change Due',{exact:true}).waitFor();
+        assert.match(await summary.innerText(),/80\.00/);
+        const row=await summary.boundingBox(), action=await primary.boundingBox();
+        assert.ok(row&&action&&row.y>=0&&action.y+action.height<=viewport.height+1);
+        assert.ok(await checkout.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'checkout must not overflow horizontally');
+      }
       await p.screenshot({path:path.join(evidence,'mobile-touch-checkout.png'),animations:'disabled'});
       await checkout.getByRole('button',{name:'Complete Payment',exact:true}).tap();
       const receipt=p.getByRole('dialog').filter({has:p.getByText('Document & Receipt Preview',{exact:true})});
@@ -1130,7 +1151,7 @@ try {
       do{after=await api('/bootstrap');if(after.transactions.length===before.transactions.length+1)break;await delay(500);}while(Date.now()<deadline);
       assert.equal(after.transactions.length,before.transactions.length+1);
       const added=after.transactions.find(t=>!before.transactions.some(old=>old.id===t.id));
-      assert.ok(added&&added.totalAmount===20&&added.paymentStatus==='paid');
+      assert.ok(added&&added.totalAmount===20&&added.changeAmount===80&&added.paymentStatus==='paid');
       assert.equal(after.shifts.find(s=>s.status==='open').expectedCash,before.shifts.find(s=>s.status==='open').expectedCash+20);
       assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       await p.screenshot({path:path.join(evidence,'mobile-touch-recovered.png'),animations:'disabled'});
