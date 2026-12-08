@@ -139,6 +139,8 @@ export interface ShellPreferences {
   sidebarCollapsed: boolean;
 }
 
+export type OriginalColorPalette = Pick<DesignTokens, 'primary'|'primaryHover'|'navBackground'|'appBackground'|'surface'|'primaryText'|'secondaryText'|'border'|'info'>;
+
 export interface AppSettings {
   themeMode: ThemeMode;
   density: InterfaceDensity;
@@ -147,6 +149,7 @@ export interface AppSettings {
   hiddenModules: ModuleId[];
   shellPreferences?: ShellPreferences;
   tokens: DesignTokens;
+  darkPalette?: OriginalColorPalette;
   branding: BrandingConfig;
   posLayout: PosLayoutConfig;
   dashboardWidgets: DashboardWidgetConfig[];
@@ -193,7 +196,9 @@ export interface ServiceAttributeGroup {
     | 'colorMode'
     | 'sides'
     | 'finishing'
-    | 'materialType';
+    | 'materialType'
+    | 'printPlacement'
+    | 'laminate';
   label: string;
   options: ServiceAttributeOption[];
   defaultOptionId: string;

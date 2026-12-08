@@ -1,0 +1,17 @@
+# Original Windows POS parity candidate
+
+Reference: [original POS at 0b51c2c](https://github.com/villartadh/Printshop-POS/tree/0b51c2c9183a70063251b637753cfd82d949b529). Base: [POS M2 at 4a4610a](https://github.com/villartadh/Printshop-POS-M2/tree/4a4610a6c157e8db7b4cc822cb3a720dc14b9754). The Windows/web UI is in scope; the standalone native Android app is a separate implementation. Do not replace the database or the native app to reproduce the original look.
+
+| Workflow | Implementation / reality check | Evidence gate |
+| --- | --- | --- |
+| Counter layout | Original sidebar grouping, counter grid/cart, responsive rail and searchable contextual help; keeps M2's layout settings and module visibility. | Browser desktop/viewport flows; physical Windows DPI separate. |
+| Services | Original six blueprint structures plus retained M2 starters. Pricing method, option structure and formula available as drafts; no example price, markup, tiers, or inventory links assumed to be real. | Browser draft and catalog acceptance. Configure actual valid rates before pilot sale. |
+| Theme | Original eight two-mode palettes applied to a Settings draft, not automatically to a shop. Typography, status colors and unrelated settings preserved. | Browser persistence and rendered navigation color. |
+| Big-print estimate | Transfer dimensions and quantity into an explicitly selected active custom-dimensions catalog service. Preset money, options and fees do not travel. Actual price and linked stock reviewed; payment still uses authoritative checkout. | Browser confirms low-stock block, catalog price, no transaction or stock write from review. |
+| Suppliers | Grouped sidebar entry opens a supplier workspace with linked supplier/material and reorder totals, comparison, documents, order history and delivery performance from M2 data. Not an exact replacement for every original procurement dashboard widget. | Existing comparison, delivery, CSV and document tests; browser verifies new shortcut. |
+| Offline | Sidebar exposes the existing current-operator recovery dialog; existing retry identity, confirmation and authorization rules remain intact. No second persistence or sync path. | Browser navigation plus existing queue/checkout/replay tests. Physical Windows/Android synchronization is separate. |
+| Scan | Bounded local PNG/JPEG/WebP QR input for inventory and loyalty, then the normal review; keyboard USB scanner/paste retained. File decoding does not import a sale, collect data, or select a customer automatically. | Browser synthetic QR fixture. Live camera, other image barcode formats and physical scanner need separate work/validation. |
+| Existing POS | Keep receipts, refunds, quotations, customer balance, stock accounting, encrypted Android backup and Windows preview recovery. | Required Windows/Linux/Android and packaged preview gates. Paper receipts, devices and actual migrations need separate acceptance. |
+| Not copied | Original developer API browser, SMTP delivery, exact original custom role matrix, complete loyalty-card customization, live camera matrix and unproven hardware/DB migrations are not represented as supported by this batch. No production/BIR compliance claim. | Use provisioned sample data and actual authorized service/hardware if promoted to scope. |
+
+A feature is not accepted merely because it appears in the UI: verify operator actions, persisted effects where applicable, and negative paths against the same test candidate. Never reuse live shop records or device settings to run this suite.

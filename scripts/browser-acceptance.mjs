@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import jsQR from 'jsqr';
+import QRCode from 'qrcode';
 import {PNG} from 'pngjs';
 import {chromium} from 'playwright';
 import {acceptanceEnv, assertInstance, freePort} from './acceptance.mjs';
@@ -943,7 +944,10 @@ try {
     await field.press('Enter');
     await lookup.getByRole('alert').waitFor();
     assert.equal(await lookup.getByRole('button',{name:'Use this customer'}).count(),0);
-    await field.fill(scanned);
+    await lookup.getByLabel('Read a QR image').setInputFiles({name:'loyalty.png',mimeType:'image/png',buffer:await QRCode.toBuffer(scanned,{width:520})});
+    await lookup.getByText('QR read. Review the code before continuing.',{exact:true}).waitFor();
+    assert.equal(await field.inputValue(),scanned);
+    assert.equal(await lookup.getByRole('button',{name:'Use this customer'}).count(),0);
     await field.press('Enter');
     await lookup.getByRole('status').getByText(customer.name,{exact:true}).waitFor();
     const selector=page.getByLabel('Order customer',{exact:true}).filter({visible:true});
@@ -1325,6 +1329,107 @@ try {
     await modal.waitFor({state:'hidden'});
     const after=await api('/bootstrap');
     for(const key of ['inventory','stockMovements','transactions','customers','shifts']) assert.deepEqual(after[key],before[key]);
+  });
+  await check('original sidebar reaches suppliers, recovery and contextual help without duplicating data', async()=>{
+    await click('POS Terminal');
+    const sidebar=page.getByRole('complementary',{name:'Primary navigation'});
+    for (const label of ['Daily Counter','Catalog & Stock','Business']) {
+      await sidebar.getByText(label,{exact:true}).waitFor();
+    }
+    await sidebar.getByRole('button',{name:'Supplier Management',exact:true}).click();
+    await page.getByLabel('Search supplier directory').waitFor();
+    await page.getByRole('region',{name:'Supplier workspace'}).getByText('Active suppliers',{exact:true}).waitFor();
+    await click('Orders and delivery performance');
+    await page.getByRole('dialog',{name:'Supplier order history'}).waitFor();
+    await click('Close dialog');
+    await click('Back to Inventory');
+    const more=sidebar.getByRole('button',{name:'More Tools',exact:true});
+    if ((await more.getAttribute('aria-expanded'))!=='true') await more.click();
+    await sidebar.getByRole('button',{name:'Offline recovery',exact:true}).click();
+    await page.getByRole('dialog',{name:'Offline Record Recovery'}).waitFor();
+    await click('Close dialog');
+    await sidebar.getByRole('button',{name:'Help',exact:true}).click();
+    const help=page.getByRole('dialog',{name:'Operator Help'});
+    await help.getByRole('heading',{name:'Inventory Management'}).waitFor();
+    await help.getByLabel('Search operator help').fill('opening unicorns');
+    await help.getByRole('status').getByText(/No matching guide/).waitFor();
+    await help.getByLabel('Search operator help').fill('collecting again');
+    await help.getByRole('heading',{name:'POS Terminal'}).waitFor();
+    await click('Close dialog');
+  });
+  await check('original service templates remain editable and never set shop prices', async()=>{
+    await click('Services & Pricing');
+    await click('Add Service');
+    const editor=page.getByRole('dialog');
+    const templateNames=['Document Print','Large-Format Signage','Merch & Sublimation','Photo & ID Package','Finishing & Binding','Custom Formula Job'];
+    for (const name of templateNames) {
+      await editor.getByRole('button',{name,exact:true}).click();
+      assert.equal(await editor.getByLabel('Service Name',{exact:true}).inputValue(),name);
+      assert.equal(await editor.getByLabel(/^Base Price/).inputValue(),'');
+      for (const value of await editor.getByLabel(/price adjustment:/).evaluateAll(items=>items.map(item=>item.value))) assert.equal(value,'0');
+    }
+    await click('Close dialog');
+  });
+  await check('calculator handoff keeps catalog prices, reviews stock and reads a local stock QR',async()=>{
+    const category=(await api('/bootstrap')).categories[0];
+    const item=await api('/inventory',{name:'Synthetic Parity Roll',sku:'PARITY-ROLL',unit:'sq ft',quantityOnHand:13,reservedQuantity:1});
+    await api('/services',{name:'Synthetic Parity Sign',sku:'PARITY-SIGN',categoryId:category.id,pricingMethod:'per_sqft',
+      basePrice:11,requiresConfiguration:true,allowCustomDimensions:true,consumables:[{inventoryItemId:item.id,quantityPerUnit:1}]});
+    await page.reload(); await signIn();
+    await click('Inventory Management');
+    await click('Receive by code');
+    const receiver=page.getByRole('dialog',{name:'Receive by barcode or SKU'});
+    await receiver.getByLabel('Read a QR image').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:await QRCode.toBuffer('PARITY-ROLL',{width:520})});
+    await receiver.getByText('QR read. Review the code before continuing.',{exact:true}).waitFor();
+    assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'PARITY-ROLL');
+    await click('Close dialog');
+    await click('POS Terminal');
+    const before=await api('/bootstrap');
+    const estimate = async quantity=>{
+      await click('Quick print calculator');
+      const calc=page.getByRole('dialog',{name:'Quick print calculator'});
+      await calc.getByRole('button',{name:'3×2 ft Banner',exact:true}).click();
+      await calc.getByLabel('Print quantity',{exact:true}).fill(String(quantity));
+      await calc.getByLabel('Design fee',{exact:true}).fill('50');
+      await calc.getByLabel('Match to a catalog service',{exact:true}).selectOption({label:'Synthetic Parity Sign (PARITY-SIGN)'});
+      await calc.getByRole('button',{name:'Review catalog pricing',exact:true}).click();
+      return page.getByRole('dialog',{name:'Synthetic Parity Sign'});
+    };
+    let review=await estimate(3);
+    await review.getByRole('alert').getByText(/Not enough available stock/).waitFor();
+    assert.equal(await review.getByRole('button',{name:/Add to Order/}).isDisabled(),true);
+    await review.getByRole('button',{name:'Cancel',exact:true}).click();
+    review=await estimate(2);
+    assert.equal(await review.getByLabel('Width',{exact:true}).inputValue(),'3');
+    assert.equal(await review.getByLabel('Height',{exact:true}).inputValue(),'2');
+    assert.equal(await review.getByLabel(/^Design Fee/).inputValue(),'0');
+    await review.getByRole('button',{name:'Add to Order · ₱132.00',exact:true}).click();
+    await waitText('₱132.00');
+    const after=await api('/bootstrap');
+    for (const key of ['inventory','stockMovements','transactions']) assert.deepEqual(after[key],before[key]);
+    const remove=page.getByRole('button',{name:'Remove item',exact:true});
+    await remove.click();
+  });
+  await check('original palette saves light and dark colors without changing business settings', async()=>{
+    const before=(await api('/bootstrap')).settings;
+    await click('Settings');
+    await click('Theme & Navigation');
+    const select=page.getByLabel('Original POS color template');
+    await select.selectOption('blueprint-indigo:light');
+    assert.notEqual((await api('/bootstrap')).settings.tokens.navBackground,'#101B3B');
+    await click('Save Changes');
+    await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--pos-nav-bg')==='#101B3B');
+    await select.selectOption('blueprint-indigo:dark');
+    await click('Save Changes');
+    await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--pos-bg')==='#080E1A');
+    const saved=(await api('/bootstrap')).settings;
+    assert.equal(saved.tokens.navBackground,'#101B3B');
+    assert.equal(saved.darkPalette.navBackground,'#0A1226');
+    assert.deepEqual(saved.branding,before.branding);
+    assert.deepEqual(saved.taxAndCurrency,before.taxAndCurrency);
+    await select.selectOption('blueprint-indigo:light');
+    await click('Save Changes');
+    await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--pos-nav-bg')==='#101B3B');
   });
   await check('compare supplier stock, unit costs and lead times from the directory', async () => {
     await api('/inventory', {sku:'CMP-SHEET',name:'Comparison paper',supplier:'Comparison Paper Co',unit:'sheet',quantityOnHand:20,reservedQuantity:18,reorderLevel:4,unitCost:1.25,leadTimeDays:3});

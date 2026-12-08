@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId } from 'react';
 import { AlertTriangle, Inbox, X } from 'lucide-react';
 import { Button } from './Primitives.tsx';
 
@@ -11,6 +11,7 @@ export const Modal: React.FC<{
   children: React.ReactNode;
   footer?: React.ReactNode;
 }> = ({ open, onClose, title, subtitle, maxWidth = 'md', children, footer }) => {
+  const titleId = useId();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -40,13 +41,13 @@ export const Modal: React.FC<{
     >
       <div
         role="dialog"
-        aria-modal="true"
+        aria-modal="true" aria-labelledby={titleId}
         style={{ borderRadius: 'calc(var(--pos-radius) + 4px)' }}
         className={`w-full ${widthCls} max-h-[90dvh] flex flex-col bg-[var(--pos-surface)] border border-[var(--pos-border)] shadow-xl overflow-hidden`}
       >
         <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-[var(--pos-border)]">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-[var(--pos-text)] truncate">{title}</h2>
+            <h2 id={titleId} className="text-base font-semibold text-[var(--pos-text)] truncate">{title}</h2>
             {subtitle && (
               <p className="text-xs text-[var(--pos-text-muted)] mt-0.5 truncate">{subtitle}</p>
             )}
@@ -79,6 +80,7 @@ export const BottomSheet: React.FC<{
   children: React.ReactNode;
   footer?: React.ReactNode;
 }> = ({ open, onClose, title, subtitle, children, footer }) => {
+  const titleId = useId();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -99,7 +101,7 @@ export const BottomSheet: React.FC<{
     >
       <div
         role="dialog"
-        aria-modal="true"
+        aria-modal="true" aria-labelledby={titleId}
         className="w-full sm:max-w-lg max-h-[88dvh] flex flex-col bg-[var(--pos-surface)] border-t sm:border border-[var(--pos-border)] rounded-t-2xl sm:rounded-2xl shadow-xl overflow-hidden"
       >
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
@@ -107,7 +109,7 @@ export const BottomSheet: React.FC<{
         </div>
         <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-[var(--pos-border)]">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-[var(--pos-text)] truncate">{title}</h2>
+            <h2 id={titleId} className="text-base font-semibold text-[var(--pos-text)] truncate">{title}</h2>
             {subtitle && (
               <p className="text-xs text-[var(--pos-text-muted)] mt-0.5 truncate">{subtitle}</p>
             )}

@@ -175,7 +175,7 @@ jobs:
   desktop-window-preview:
     if: >-
       (github.event_name == 'pull_request' && (github.head_ref == 'feature/windows-desktop-window' || github.head_ref == 'feature/windows-android-pairing' ||
-        ((github.head_ref == 'feature/windows-clean-header' || github.head_ref == 'feature/windows-pairing-preflight' || github.head_ref == 'security/portable-startup-integrity' || github.head_ref == 'feature/windows-preview-backup-restore') && github.event.pull_request.head.repo.full_name == github.repository))) ||
+        ((github.head_ref == 'feature/windows-clean-header' || github.head_ref == 'feature/windows-pairing-preflight' || github.head_ref == 'security/portable-startup-integrity' || github.head_ref == 'feature/windows-preview-backup-restore' || github.head_ref == 'feature/windows-original-pos-parity') && github.event.pull_request.head.repo.full_name == github.repository))) ||
       (github.repository == 'villartadh/Printshop-POS-M2' && github.ref == 'refs/heads/develop' &&
         (github.event_name == 'workflow_dispatch' ||
           (github.event_name == 'push' && contains(github.event.head_commit.message, '[windows-preview]'))))

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Lock, PanelLeftClose, PanelLeftOpen, Printer } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, Lock, PanelLeftClose, PanelLeftOpen, Printer, Truck, RefreshCw, HelpCircle } from 'lucide-react';
 import { useAppState } from '../../context/AppStateContext.tsx';
 import { useApp } from '../../context/AppContext.tsx';
 import type { ModuleId } from '../../shared/types.ts';
@@ -11,17 +11,26 @@ interface DesktopSidebarProps {
   activeModule: ModuleId;
   onSelectModule: (mod: ModuleId) => void;
   onLockTerminal: () => void;
+  onOpenSuppliers?: () => void;
+  onOpenRecovery: () => void;
+  onOpenHelp: () => void;
 }
+
+const DAILY_GROUP = new Set<ModuleId>(['pos', 'jobs', 'customers', 'shifts']);
+const CATALOG_GROUP = new Set<ModuleId>(['services', 'inventory']);
+const BUSINESS_GROUP = new Set<ModuleId>(['dashboard', 'finance', 'settings']);
+const SYSTEM_GROUP = new Set<ModuleId>(['devices']);
 
 export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
   layoutTier,
   visibleModules,
   activeModule,
   onSelectModule,
-  onLockTerminal,
+  onLockTerminal, onOpenSuppliers, onOpenRecovery, onOpenHelp,
 }) => {
   const { settings, setSidebarCollapsed } = useAppState();
   const { session } = useApp();
+  const [toolsExpanded, setToolsExpanded] = useState<boolean | null>(null);
 
   const isCollapsedPref = Boolean(settings.shellPreferences?.sidebarCollapsed);
   const railOnly = layoutTier === 'tablet' || isCollapsedPref;
@@ -30,11 +39,77 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
 
   const expandedWidth = Math.max(200, Math.min(280, settings.tokens.sidebarWidthPx || 232));
 
+  const { primaryGroups, systemModules } = useMemo(() => {
+    const daily = visibleModules.filter((m) => DAILY_GROUP.has(m));
+    const catalog = visibleModules.filter((m) => CATALOG_GROUP.has(m));
+    const business = visibleModules.filter((m) => BUSINESS_GROUP.has(m));
+    const system = visibleModules.filter(
+      (m) => SYSTEM_GROUP.has(m) || (!DAILY_GROUP.has(m) && !CATALOG_GROUP.has(m) && !BUSINESS_GROUP.has(m)),
+    );
+
+    const groups = [
+      { id: 'daily', label: 'Daily Counter', items: daily },
+      { id: 'catalog', label: 'Catalog & Stock', items: catalog },
+      { id: 'business', label: 'Business', items: business },
+    ].filter((g) => g.items.length > 0);
+
+    return { primaryGroups: groups, systemModules: system };
+  }, [visibleModules]);
+
+  const showSystemTools = toolsExpanded ?? SYSTEM_GROUP.has(activeModule);
+
+  const itemHeight = isTouchDensity
+    ? 'min-h-[48px]'
+    : isCompactDensity
+      ? 'min-h-[36px]'
+      : 'min-h-[40px]';
+
+  const renderNavButton = (mod: ModuleId) => {
+    const meta = MODULE_META[mod];
+    const Icon = meta.icon;
+    const active = activeModule === mod;
+
+    return (
+      <button
+        key={mod}
+        type="button"
+        onClick={() => onSelectModule(mod)}
+        title={meta.label}
+        aria-label={meta.label}
+        aria-current={active ? 'page' : undefined}
+        style={{
+          borderRadius: 'var(--pos-radius)',
+          ...(active ? { backgroundColor: 'var(--pos-primary)' } : {}),
+        }}
+        className={`w-full ${itemHeight} px-3 flex items-center gap-3 text-sm transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white ${
+          railOnly ? 'justify-center px-0' : ''
+        } ${
+          active
+            ? 'text-white font-semibold shadow-xs ring-1 ring-white/25'
+            : 'text-white/80 font-medium hover:bg-white/10 hover:text-white'
+        }`}
+      >
+        <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-white/75'}`} />
+        {!railOnly && <span className="truncate">{meta.label}</span>}
+      </button>
+    );
+  };
+
+  const shortcut = (label: string, Icon: typeof Printer, run: () => void) => (
+    <button type="button" title={label} aria-label={label} onClick={run}
+      className={`w-full ${itemHeight} flex items-center gap-3 rounded-md text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white ${railOnly ? 'justify-center' : 'px-3'}`}>
+      <Icon className="w-4 h-4 shrink-0" />{!railOnly && <span className="truncate text-sm">{label}</span>}
+    </button>
+  );
+  const tools = <>{systemModules.map(renderNavButton)}
+    {shortcut('Offline recovery', RefreshCw, onOpenRecovery)}
+    {shortcut('Help', HelpCircle, onOpenHelp)}</>;
+
   return (
     <aside
       aria-label="Primary navigation"
       style={{
-        backgroundColor: settings.tokens.navBackground,
+        backgroundColor: 'var(--pos-nav-bg)',
         width: railOnly ? '68px' : `${expandedWidth}px`,
       }}
       className="shrink-0 text-white flex flex-col justify-between border-r border-white/10 transition-[width] duration-150 select-none"
@@ -45,7 +120,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           <div className={`flex items-center gap-2.5 min-w-0 ${railOnly ? 'mx-auto' : ''}`}>
             <div
               style={{
-                backgroundColor: settings.tokens.primary,
+                backgroundColor: 'var(--pos-primary)',
                 borderRadius: 'var(--pos-radius)',
               }}
               className="h-9 w-9 flex items-center justify-center shrink-0 overflow-hidden"
@@ -66,7 +141,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
                 <div className="text-sm font-bold truncate leading-tight">
                   {settings.branding.appName}
                 </div>
-                <div className="text-[11px] text-teal-200/80 truncate leading-tight mt-0.5">
+                <div className="text-[11px] text-white/75 truncate leading-tight mt-0.5">
                   {settings.branding.businessName}
                 </div>
               </div>
@@ -102,42 +177,43 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
         )}
 
         {/* Navigation Links */}
-        <nav className="p-2 space-y-1 overflow-y-auto flex-1">
-          {visibleModules.map((mod) => {
-            const meta = MODULE_META[mod];
-            const Icon = meta.icon;
-            const active = activeModule === mod;
-            const itemHeight = isTouchDensity
-              ? 'min-h-[48px]'
-              : isCompactDensity
-                ? 'min-h-[36px]'
-                : 'min-h-[42px]';
+        <nav className="p-2 space-y-3 overflow-y-auto flex-1">
+          {primaryGroups.map((group) => (
+            <div key={group.id} className="space-y-0.5">
+              {!railOnly && (
+                <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-300/65">
+                  {group.label}
+                </div>
+              )}
+              {group.items.map(renderNavButton)}
+              {group.id === 'catalog' && onOpenSuppliers && shortcut('Supplier Management', Truck, onOpenSuppliers)}
+            </div>
+          ))}
 
-            return (
-              <button
-                key={mod}
-                type="button"
-                onClick={() => onSelectModule(mod)}
-                title={meta.label}
-                aria-label={meta.label}
-                aria-current={active ? 'page' : undefined}
-                style={{
-                  borderRadius: 'var(--pos-radius)',
-                  ...(active ? { backgroundColor: settings.tokens.primary } : {}),
-                }}
-                className={`w-full ${itemHeight} px-3 flex items-center gap-3 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-white ${
-                  railOnly ? 'justify-center px-0' : ''
-                } ${
-                  active
-                    ? 'text-white shadow-xs'
-                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                {!railOnly && <span className="truncate">{meta.label}</span>}
-              </button>
-            );
-          })}
+          {(
+            <div className="pt-1 border-t border-white/10 space-y-0.5">
+              {!railOnly ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setToolsExpanded(!showSystemTools)}
+                    aria-expanded={showSystemTools}
+                    className="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-medium text-slate-300/80 hover:text-white rounded-md hover:bg-white/5 cursor-pointer transition-colors"
+                  >
+                    <span>More Tools</span>
+                    {showSystemTools ? (
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                  </button>
+                  {showSystemTools && <div className="space-y-0.5">{tools}</div>}
+                </>
+              ) : (
+                tools
+              )}
+            </div>
+          )}
         </nav>
       </div>
 

@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext.tsx';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import { documentRows, hasDocumentPricing, isPaperMaterial, makeDocumentGroups, PAPER_SIZES, PRINT_MODES,
   type DocumentRow, type PaperSize, type PrintMode } from '../../shared/documentPrinting.ts';
+import { SERVICE_BLUEPRINTS, type ServiceBlueprint } from '../../shared/originalServiceBlueprints.ts';
 import type { PricingMethod, PrintService, ServiceAttributeGroup, TaxAndCurrencyConfig } from '../../shared/types.ts';
 import { Button, Card, Input, Select, StatusIndicator } from '../../components/ui/Primitives.tsx';
 import { DataTable } from '../../components/ui/DataTable.tsx';
@@ -22,7 +23,7 @@ const OPTION_GROUPS: ReadonlyArray<{value:GroupKey;label:string}> = [
   {value:'finishing',label:'Finishing'}, {value:'materialType',label:'Material'},
   {value:'paperType',label:'Paper type'}, {value:'paperThickness',label:'Paper thickness'},
   {value:'paperSize',label:'Paper size'}, {value:'colorMode',label:'Print color'},
-  {value:'sides',label:'Print sides'},
+  {value:'sides',label:'Print sides'}, {value:'printPlacement',label:'Print coverage'}, {value:'laminate',label:'Protective laminate'},
 ];
 
 const SERVICE_STARTERS: ReadonlyArray<{
@@ -187,6 +188,30 @@ export const ServicesModule: React.FC = () => {
     setAllowRushFee(false);
     setRushFeePercent('0');
     setFormulaExpression('');
+    setEditorError('');
+  };
+
+  const applyOriginalTemplate = (template: ServiceBlueprint) => {
+    if (editingId || copySource || documentRates || actionLock.current) return;
+    setName(current => !current.trim() || SERVICE_BLUEPRINTS.some(t => t.name === current) || SERVICE_STARTERS.some(t => t.label === current) ? template.name : current);
+    setPricingMethod(template.pricingMethod);
+    setUnitLabel(template.unitLabel);
+    setDescription(template.tagline);
+    setIconName(template.iconName);
+    setBasePrice('');
+    setCostEstimate('');
+    setRequiresConfiguration(template.requiresConfiguration);
+    setRequiresProductionJob(template.requiresProductionJob);
+    setAllowCustomDimensions(template.allowCustomDimensions);
+    setAllowPagesAndCopies(template.allowPagesAndCopies);
+    setAllowRushFee(false);
+    setRushFeePercent('0');
+    setFormulaExpression(template.formulaExpression ?? '');
+    setOptionGroups(template.attributeGroups.map(g => ({
+      key:g.key, label:g.label, defaultOptionId:g.defaultOptionId,
+      options:g.options.map(o=>({id:o.id,label:o.label,price:'0'})),
+    })));
+    setTiers([]);
     setEditorError('');
   };
 
@@ -618,8 +643,13 @@ export const ServicesModule: React.FC = () => {
                   </Button>
                 ))}
               </div>
+              <p className="text-xs font-semibold">Original POS templates</p>
+              <div className="flex flex-wrap gap-2">
+                {SERVICE_BLUEPRINTS.map(template => <Button key={template.id} type="button" variant="outline" size="sm"
+                  disabled={!!editorAction} onClick={() => applyOriginalTemplate(template)}>{template.name}</Button>)}
+              </div>
               <p className="text-xs text-[var(--pos-text-muted)]">
-                This changes billing settings and clears the draft price and cost. Review the settings and enter your own rate before saving.
+                Templates supply a structure, not live shop prices. Enter your rates and link actual inventory before checkout.
               </p>
             </fieldset>
           )}

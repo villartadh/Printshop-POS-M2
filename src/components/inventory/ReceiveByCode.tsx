@@ -1,3 +1,4 @@
+import {ScanQrImage} from '../ui/ScanQrImage.tsx';
 import React, { useState } from 'react';
 import type { InventoryItem } from '../../types/inventory.ts';
 import { materialsForReceivingCode } from '../../shared/inventoryReceivingCode.ts';
@@ -25,6 +26,7 @@ export function ReceiveByCode({items, onSelect, onClose}: {
     <form className="space-y-3" onSubmit={findMaterial}>
       <Input label="Scan barcode or enter SKU" autoFocus autoComplete="off" value={code}
         onChange={event => { setCode(event.target.value); setError(''); }} />
+      <ScanQrImage onCode={value=>{setCode(value); setError('');}} />
       {error && <p role="alert">{error}</p>}
       <Button type="submit" disabled={!code.trim()}>Review delivery</Button>
     </form>
