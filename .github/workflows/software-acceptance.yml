@@ -221,12 +221,12 @@ jobs:
             if (-not $p.WaitForExit(45000)) { Stop-Process -Id $p.Id -Force; throw 'Desktop app did not finish its real window test' }
             if ($p.ExitCode -ne 0 -or -not (Test-Path $proof)) { throw 'Desktop proof missing' }
             $result = Get-Content $proof -Raw | ConvertFrom-Json
-            if (-not ($result.mounted -and $result.nodeHidden -and $result.database -and $result.menuHidden -and $result.nativeControls)) { throw 'Invalid window proof' }
+            if (-not ($result.mounted -and $result.nodeHidden -and $result.database -and $result.menuHidden -and $result.nativeControls -and $result.noMediaPregrant)) { throw 'Invalid window proof' }
           }
           if (-not (Get-ChildItem (Join-Path $smokeHome 'data/backups') -Filter 'before-start-*.db')) { throw 'Second launch did not reopen the prior preview database' }
           $newBrowsers = @(Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $browserPids })
           if ($newBrowsers.Count -gt 0) { throw 'Unexpected external browser process started' }
-          Write-Host 'POS_DESKTOP_WINDOW_PASS: real app window mounted twice, no external browser, existing test database preserved'
+          Write-Host 'POS_DESKTOP_WINDOW_PASS: real app window mounted twice, no external browser, existing test database preserved; camera and microphone not pregranted'
       - name: Verify packaged preview backup and restore on an isolated profile
         shell: pwsh
         run: |

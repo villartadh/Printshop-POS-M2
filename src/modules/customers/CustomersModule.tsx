@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Wallet } from 'lucide-react';
 import {PendingFinancialCancellation} from '../../components/layout/PendingFinancialCancellation.tsx';
 import { useApp } from '../../context/AppContext.tsx';
-import { previewLoyaltyCard } from '../../services/loyaltyCardPrint.ts';
+import { loyaltyCardCopyCounts, loyaltyCardThemes, previewLoyaltyCard, printLoyaltyCardSheet, type LoyaltyCardTheme } from '../../services/loyaltyCardPrint.ts';
 import { formatCurrency } from '../../shared/pricingEngine.ts';
 import type { Customer, CustomerGroup } from '../../shared/types.ts';
 import { Button, Card, Input, Select, StatusIndicator } from '../../components/ui/Primitives.tsx';
@@ -27,6 +27,8 @@ export const CustomersModule: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Customer | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [cardTheme,setCardTheme]=useState<LoyaltyCardTheme>('clean');
+  const [cardCopies,setCardCopies]=useState(1);
   const [payAmount, setPayAmount] = useState('');
   const [collecting, setCollecting] = useState(false);
   const [pending,setPending]=useState<PendingBalanceCollection|null>(null);
@@ -205,6 +207,22 @@ export const CustomersModule: React.FC = () => {
               try { previewLoyaltyCard(selected.id, selected.name, settings.branding.businessName); }
               catch (error) { notify(error instanceof Error ? error.message : 'Cannot open loyalty card preview.', 'error'); }
             }}>Print loyalty card</Button>
+            <details className="rounded-lg border border-[var(--pos-border)] p-3">
+              <summary className="cursor-pointer text-sm font-medium">Customize loyalty card</summary>
+              <p className="mt-2 text-sm">Print at actual size on A4. The QR code stays black on white and includes no balance or contact details.</p>
+              <div className="mt-2 grid grid-cols-2 gap-3">
+                <Select label="Card theme" value={cardTheme} onChange={event=>setCardTheme(event.target.value as LoyaltyCardTheme)}
+                  options={Object.entries(loyaltyCardThemes).map(([value,theme])=>({value,label:theme.label}))} />
+                <Select label="Card copies" value={cardCopies} onChange={event=>setCardCopies(Number(event.target.value))}
+                  options={loyaltyCardCopyCounts.map(count=>({value:String(count),label:String(count)}))} />
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {(['preview','download'] as const).map(output=><Button key={output} size="sm" variant="outline" type="button" onClick={()=>{
+                  try { printLoyaltyCardSheet(selected.id,selected.name,settings.branding.businessName,cardTheme,cardCopies,output); }
+                  catch (error) { notify(error instanceof Error ? error.message : 'Cannot prepare loyalty card sheet.','error'); }
+                }}>{output==='preview'?'Preview card sheet':'Download card sheet'}</Button>)}
+              </div>
+            </details>
             <div className="grid grid-cols-3 gap-3">
               <Card>
                 <div className="text-xs text-[var(--pos-text-muted)]">Loyalty Points</div>

@@ -935,6 +935,29 @@ try {
       assert.equal(scanned,'PSPOS:LOYALTY:1:'+customer.id);
       assert.doesNotMatch(await card.innerText(),/outstanding|discount|points|balance/i);
     } finally { await preview.close(); }
+    const customerDialog=page.getByRole('dialog',{name:customer.name});
+    await customerDialog.getByText('Customize loyalty card',{exact:true}).click();
+    await customerDialog.getByLabel('Card theme').selectOption('teal');
+    await customerDialog.getByLabel('Card copies').selectOption('4');
+    const sheetEvent=page.waitForEvent('popup');
+    await customerDialog.getByRole('button',{name:'Preview card sheet'}).click();
+    const sheet=await sheetEvent;
+    try {
+      const cards=sheet.getByRole('region',{name:'Loyalty member card'});
+      await cards.nth(3).waitFor();
+      assert.equal(await cards.count(),4);
+      assert.equal(await cards.first().evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(11, 52, 69)');
+      const qr=PNG.sync.read(await cards.first().getByRole('img',{name:'Loyalty card QR code'}).screenshot());
+      assert.equal(jsQR(new Uint8ClampedArray(qr.data),qr.width,qr.height)?.data,scanned);
+      assert.doesNotMatch(await cards.first().innerText(),/outstanding|discount|points|balance/i);
+    } finally { await sheet.close(); }
+    const cardDownload=page.waitForEvent('download');
+    await customerDialog.getByRole('button',{name:'Download card sheet'}).click();
+    const file=await cardDownload;
+    assert.equal(file.suggestedFilename(),'Loyalty_card_sheet.html');
+    const exportHtml=await fs.readFile(await file.path(),'utf8');
+    assert.equal((exportHtml.match(/aria-label="Loyalty member card"/g)||[]).length,4);
+    assert.match(exportHtml,/#0B3445/);
     await click('Close dialog');
     await click('POS Terminal');
     await click('Look up loyalty card');
