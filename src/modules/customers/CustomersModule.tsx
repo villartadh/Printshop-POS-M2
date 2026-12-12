@@ -29,6 +29,7 @@ export const CustomersModule: React.FC = () => {
   const [addOpen, setAddOpen] = useState(false);
   const [cardTheme,setCardTheme]=useState<LoyaltyCardTheme>('clean');
   const [cardCopies,setCardCopies]=useState(1);
+  const [includeCardBack,setIncludeCardBack]=useState(false);
   const [payAmount, setPayAmount] = useState('');
   const [collecting, setCollecting] = useState(false);
   const [pending,setPending]=useState<PendingBalanceCollection|null>(null);
@@ -216,9 +217,13 @@ export const CustomersModule: React.FC = () => {
                 <Select label="Card copies" value={cardCopies} onChange={event=>setCardCopies(Number(event.target.value))}
                   options={loyaltyCardCopyCounts.map(count=>({value:String(count),label:String(count)}))} />
               </div>
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={includeCardBack} onChange={event=>setIncludeCardBack(event.target.checked)} />
+                Include card back (print side by side)
+              </label>
               <div className="mt-2 flex flex-wrap gap-2">
                 {(['preview','download'] as const).map(output=><Button key={output} size="sm" variant="outline" type="button" onClick={()=>{
-                  try { printLoyaltyCardSheet(selected.id,selected.name,settings.branding.businessName,cardTheme,cardCopies,output); }
+                  try { printLoyaltyCardSheet(selected.id,selected.name,settings.branding.businessName,cardTheme,cardCopies,output,includeCardBack); }
                   catch (error) { notify(error instanceof Error ? error.message : 'Cannot prepare loyalty card sheet.','error'); }
                 }}>{output==='preview'?'Preview card sheet':'Download card sheet'}</Button>)}
               </div>

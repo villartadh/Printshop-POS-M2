@@ -945,11 +945,15 @@ try {
       scanned=jsQR(new Uint8ClampedArray(image.data),image.width,image.height)?.data;
       assert.equal(scanned,'PSPOS:LOYALTY:1:'+customer.id);
       assert.doesNotMatch(await card.innerText(),/outstanding|discount|points|balance/i);
+      assert.equal(await preview.getByRole('region',{name:'Loyalty card back'}).count(),0);
     } finally { await preview.close(); }
     const customerDialog=page.getByRole('dialog',{name:customer.name});
     await customerDialog.getByText('Customize loyalty card',{exact:true}).click();
     await customerDialog.getByLabel('Card theme').selectOption('teal');
     await customerDialog.getByLabel('Card copies').selectOption('4');
+    const includeBack=customerDialog.getByLabel('Include card back (print side by side)');
+    assert.equal(await includeBack.isChecked(),false);
+    await includeBack.check();
     const sheetEvent=page.waitForEvent('popup');
     await customerDialog.getByRole('button',{name:'Preview card sheet'}).click();
     const sheet=await sheetEvent;
@@ -957,6 +961,13 @@ try {
       const cards=sheet.getByRole('region',{name:'Loyalty member card'});
       await cards.nth(3).waitFor();
       assert.equal(await cards.count(),4);
+      const backs=sheet.getByRole('region',{name:'Loyalty card back'});
+      assert.equal(await backs.count(),4);
+      assert.match(await backs.first().innerText(),/Show the QR on the front/);
+      assert.ok(!(await backs.first().innerText()).includes(customer.name));
+      assert.equal(await backs.first().getByRole('img').count(),0);
+      assert.ok(await cards.first().evaluate(front=>front.nextElementSibling?.getAttribute('aria-label')==='Loyalty card back'));
+      assert.equal(await backs.first().evaluate(back=>getComputedStyle(back).width),await cards.first().evaluate(front=>getComputedStyle(front).width));
       assert.equal(await cards.first().evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(11, 52, 69)');
       const qr=PNG.sync.read(await cards.first().getByRole('img',{name:'Loyalty card QR code'}).screenshot());
       assert.equal(jsQR(new Uint8ClampedArray(qr.data),qr.width,qr.height)?.data,scanned);
@@ -969,6 +980,8 @@ try {
     const exportHtml=await fs.readFile(await file.path(),'utf8');
     assert.equal((exportHtml.match(/aria-label="Loyalty member card"/g)||[]).length,4);
     assert.match(exportHtml,/#0B3445/);
+    assert.equal((exportHtml.match(/aria-label="Loyalty card back"/g)||[]).length,4);
+    assert.match(exportHtml,/No duplex printing needed/);
     await click('Close dialog');
     await click('POS Terminal');
     await click('Look up loyalty card');
