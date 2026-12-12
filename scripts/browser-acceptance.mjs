@@ -1379,6 +1379,42 @@ try {
     await click('Inventory Management');
     await click('Receive by code');
     const receiver=page.getByRole('dialog',{name:'Receive by barcode or SKU'});
+    const qrFrame = 'data:image/png;base64,' + (await QRCode.toBuffer('PARITY-ROLL',{width:480})).toString('base64');
+    await page.evaluate(async frame=>{
+      const image=new Image();
+      image.src=frame;
+      await image.decode();
+      const camera={calls:0,videoOnly:false,track:null};
+      window.posQrCamera=camera;
+      Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async constraints=>{
+        camera.calls++;
+        if (camera.calls===1) throw new DOMException('Denied for test','NotAllowedError');
+        camera.videoOnly=constraints.audio===false && !!constraints.video;
+        const canvas=document.createElement('canvas');
+        canvas.width=480; canvas.height=480;
+        const ctx=canvas.getContext('2d');
+        const stream=canvas.captureStream(15);
+        camera.track=stream.getVideoTracks()[0];
+        function draw() {
+          if (camera.track.readyState!=='live') return;
+          ctx.drawImage(image,0,0);
+          requestAnimationFrame(draw);
+        }
+        draw();
+        return stream;
+      }});
+    },qrFrame);
+    await receiver.getByRole('button',{name:'Start QR camera'}).click();
+    await receiver.getByText('Camera unavailable.',{exact:false}).waitFor();
+    await receiver.getByRole('button',{name:'Start QR camera'}).click();
+    await receiver.getByText('QR read. Review the code before continuing.',{exact:true}).waitFor();
+    assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'PARITY-ROLL');
+    assert.deepEqual(await page.evaluate(()=>{
+      const {calls,videoOnly,track}=window.posQrCamera;
+      delete navigator.mediaDevices.getUserMedia;
+      delete window.posQrCamera;
+      return [calls,videoOnly,track.readyState];
+    }),[2,true,'ended']);
     await receiver.getByLabel('Read a QR image').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:await QRCode.toBuffer('PARITY-ROLL',{width:520})});
     await receiver.getByText('QR read. Review the code before continuing.',{exact:true}).waitFor();
     assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'PARITY-ROLL');

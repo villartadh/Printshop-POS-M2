@@ -98,4 +98,11 @@ function configureDesktopChrome(window) {
     if (input.type === 'keyDown' && !input.isAutoRepeat) window.setFullScreen(!window.isFullScreen());
   });
 }
-module.exports = {sidecarEnvironment, pairingStartupProblem, origin, isPosUrl, webPreferences, protectWindow, configureDesktopChrome};
+// Electron supplies the top-level WebContents even for subframe requests.
+function isPosCameraRequest(contents, mainContents, permission, details, smoke = false) {
+  return !smoke && !!mainContents && contents === mainContents && permission === 'media' &&
+    details?.isMainFrame === true && isPosUrl(contents.getURL()) &&
+    isPosUrl(details.requestingUrl) && Array.isArray(details.mediaTypes) &&
+    details.mediaTypes.length === 1 && details.mediaTypes[0] === 'video';
+}
+module.exports = {isPosCameraRequest, sidecarEnvironment, pairingStartupProblem, origin, isPosUrl, webPreferences, protectWindow, configureDesktopChrome};

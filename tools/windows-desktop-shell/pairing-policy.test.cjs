@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {sidecarEnvironment, pairingStartupProblem, origin, isPosUrl, configureDesktopChrome} = require('./policy.cjs');
+const {sidecarEnvironment, pairingStartupProblem, origin, isPosUrl, isPosCameraRequest, configureDesktopChrome} = require('./policy.cjs');
 const tls = {POS_HTTPS_ORIGIN:'https://pos.example.test:3443', POS_HTTPS_BIND:'192.0.2.10',
   POS_HTTPS_CERT:'C:\\POS TLS\\cert.pem', POS_HTTPS_KEY:'C:\\POS TLS\\key.pem'};
 const opt = {POS_DESKTOP_PAIRING:'1', Path:'trusted', NODE_OPTIONS:'not passed', POS_DATA_DIR:'not passed', ...tls};
@@ -86,4 +86,21 @@ test('pairing certificate preflight is opt-in and gives specific, redacted next 
   assert.match(check({}, {...tls, POS_HTTPS_ORIGIN:'https://other.example.test:3443'}), /same host/);
   assert.match(check({wrongKey:true}), /do not match/);
   assert.match(check({invalidKey:true}), /unencrypted PEM key/);
+});
+
+test('camera requires the main local POS frame and exactly video', () => {
+  const main = {getURL: () => origin + '/'};
+  const details = {isMainFrame: true, requestingUrl: origin + '/', mediaTypes: ['video']};
+  assert.equal(isPosCameraRequest(main, main, 'media', details), true);
+  assert.equal(isPosCameraRequest(main, main, 'media', details, true), false);
+  assert.equal(isPosCameraRequest(main, null, 'media', details), false);
+  assert.equal(isPosCameraRequest({...main}, main, 'media', details), false);
+  assert.equal(isPosCameraRequest(main, main, 'display-capture', details), false);
+  assert.equal(isPosCameraRequest(main, main, 'media', {...details,isMainFrame:false}), false);
+  assert.equal(isPosCameraRequest(main, main, 'media', {...details,isMainFrame:undefined}), false);
+  assert.equal(isPosCameraRequest(main, main, 'media', {...details,requestingUrl:'https://example.invalid'}), false);
+  for (const mediaTypes of [undefined, [], ['unknown'], ['audio'], ['audio','video']])
+    assert.equal(isPosCameraRequest(main, main, 'media', {...details,mediaTypes}), false);
+  main.getURL = () => 'about:blank';
+  assert.equal(isPosCameraRequest(main, main, 'media', details), false);
 });

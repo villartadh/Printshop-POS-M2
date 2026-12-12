@@ -8,7 +8,7 @@ const {writeFileSync,existsSync} = require('node:fs');
 const {verifyPortablePayload} = require('./integrity.cjs');
 const smoke = process.argv.includes('--pos-m2-smoke');
 const maintenance = process.argv.includes('--pos-m2-maintenance');
-const {sidecarEnvironment, pairingStartupProblem, origin, webPreferences, protectWindow, configureDesktopChrome} = require('./policy.cjs');
+const {sidecarEnvironment, pairingStartupProblem, origin, isPosCameraRequest, webPreferences, protectWindow, configureDesktopChrome} = require('./policy.cjs');
 let child, mainWindow, closing = false, forceQuit = false;
 if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
@@ -47,8 +47,26 @@ else {
       app.exit(0);
       return;
     }
-    session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    // Never pregrant camera access. Each eligible request needs a native opt-in.
     session.defaultSession.setPermissionCheckHandler(() => false);
+    let cameraPromptOpen = false;
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+      const window = mainWindow;
+      if (!window || window.isDestroyed() || cameraPromptOpen ||
+          !isPosCameraRequest(contents, window.webContents, permission, details, smoke)) return callback(false);
+      cameraPromptOpen = true;
+      const requestingPage = contents.getURL();
+      void dialog.showMessageBox(window, {
+        type: 'question', title: 'Printshop POS camera', message: 'Use the camera to read a QR code?',
+        detail: 'Only video is used. Frames are read locally and not saved.',
+        buttons: ['Not now', 'Use camera'], defaultId: 0, cancelId: 0, noLink: true,
+      }).then(({response}) => {
+        const stillAllowed = response === 1 && !window.isDestroyed() && !contents.isDestroyed() && mainWindow === window &&
+          contents.getURL() === requestingPage &&
+          isPosCameraRequest(contents, window.webContents, permission, details, smoke);
+        callback(stillAllowed);
+      }, () => callback(false)).finally(() => { cameraPromptOpen = false; });
+    });
     let env;
     try { env = sidecarEnvironment(process.env, {smoke}); }
     catch {
