@@ -27,3 +27,20 @@ export function groupReorderRows(rows:ReorderRow[]){
 export function procurementCsvCell(value:string|number):string|number{
   return typeof value==='string'&&/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(value)?"'"+value:value;
 }
+
+export interface SupplierOrderQuote { currency:string; unitMinor:number }
+
+export function quotedPriceMinor(input:unknown): number | null {
+  if (typeof input!=='string') return null;
+  const match=/^(\d{1,10})(?:\.(\d{1,2}))?$/.exec(input.trim());
+  if (!match) return null;
+  const amount=Number(match[1])*100+Number((match[2]??'').padEnd(2,'0'));
+  return amount>0&&amount<=100_000_000_000?amount:null;
+}
+
+export function validSupplierOrderQuote(value:unknown): value is SupplierOrderQuote {
+  if (!value||typeof value!=='object'||Array.isArray(value)) return false;
+  const {currency,unitMinor}=value as Partial<SupplierOrderQuote>;
+  return typeof currency==='string'&&/^[A-Z]{3}$/.test(currency)&&typeof unitMinor==='number'&&
+    Number.isSafeInteger(unitMinor)&&unitMinor>0&&unitMinor<=100_000_000_000;
+}

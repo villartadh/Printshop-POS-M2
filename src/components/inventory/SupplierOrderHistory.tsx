@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiRequest } from '../../services/apiClient.ts';
 import { deliveryStatus, type SupplierDeliveryScore } from '../../shared/supplierDelivery.ts';
+import { validSupplierOrderQuote, type SupplierOrderQuote } from '../../shared/procurement.ts';
 import { escapeHtml } from '../../shared/printDocument.ts';
 import { downloadPrintDocument, openPrintPreview } from '../../services/printService.ts';
 import { Button } from '../ui/Primitives.tsx';
@@ -15,7 +16,12 @@ interface Order {
   expectedDelivery: string | null;
   actualDelivery: string | null;
   deliveryRevision: number;
-  lines: { name: string; quantity: number; unit: string }[];
+  lines: { name: string; quantity: number; unit: string; quote?:SupplierOrderQuote }[];
+}
+
+function quoteLabel(value:unknown) {
+  if (!validSupplierOrderQuote(value)) return 'Not recorded';
+  return value.currency+' '+(value.unitMinor/100).toFixed(2);
 }
 
 function DeliveryForm({ order, onSaved }: { order: Order; onSaved: () => void }) {
@@ -76,11 +82,11 @@ export function SupplierOrderHistory({ onClose }: { onClose: () => void }) {
   function openDocument(order: Order, download: boolean) {
     const recordedAt = new Date(order.recordedAt).toLocaleString();
     const rows = order.lines.map(line =>
-      `<tr><td>${escapeHtml(line.name)}</td><td>${line.quantity}</td><td>${escapeHtml(line.unit)}</td></tr>`
+      `<tr><td>${escapeHtml(line.name)}</td><td>${line.quantity}</td><td>${escapeHtml(line.unit)}</td><td>${escapeHtml(quoteLabel(line.quote))}</td></tr>`
     ).join('');
     const markup = `<h1>Placed supplier order</h1>
       <p>Supplier: ${escapeHtml(order.supplier)}<br>Reference: ${escapeHtml(order.reference)}<br>Recorded: ${escapeHtml(recordedAt)}</p>
-      <table style="width:100%;text-align:left"><thead><tr><th>Material</th><th>Ordered quantity</th><th>Unit</th></tr></thead><tbody>${rows}</tbody></table>`;
+      <table style="width:100%;text-align:left"><thead><tr><th>Material</th><th>Ordered quantity</th><th>Unit</th><th>Quoted unit price</th></tr></thead><tbody>${rows}</tbody></table>`;
     try {
       const output = download ? downloadPrintDocument : openPrintPreview;
       output('Supplier-order-' + order.reference, markup, 'A4', 0);
@@ -114,7 +120,7 @@ export function SupplierOrderHistory({ onClose }: { onClose: () => void }) {
     {page?.orders.length === 0 && <p>No placed orders recorded.</p>}
     {page?.orders.map(order => <details key={order.sequence} className="py-2 border-b">
       <summary>{order.supplier} · {order.reference} · {new Date(order.recordedAt).toLocaleDateString()}</summary>
-      <ul>{order.lines.map((line, index) => <li key={index}>{line.name} · {line.quantity} {line.unit}</li>)}</ul>
+      <ul>{order.lines.map((line, index) => <li key={index}>{line.name} · {line.quantity} {line.unit}{line.quote && <> · Quoted: {quoteLabel(line.quote)}/unit</>}</li>)}</ul>
       <DeliveryForm key={order.deliveryRevision} order={order} onSaved={() => setAttempt(n=>n+1)} />
       <div className="flex flex-wrap gap-2 py-2">
         <Button size="sm" variant="outline" onClick={() => openDocument(order, false)}>Print order</Button>

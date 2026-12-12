@@ -786,6 +786,18 @@ async function main(){
     const afterScoreExpansion=await state();
     assert.deepEqual(afterScoreExpansion.inventory,beforeScoreExpansion.inventory);
     assert.deepEqual(afterScoreExpansion.stockMovements,beforeScoreExpansion.stockMovements);
+    const priced={...order,reference:'PO-QUOTED',lines:[{...order.lines[0],quote:{currency:'PHP',unitMinor:275}}]};
+    await write('/supplier-orders',{...priced,lines:[{...priced.lines[0],quote:{currency:'PHP',unitMinor:2.75}}]},400);
+    await write('/supplier-orders',{...priced,lines:[{...priced.lines[0],quote:{currency:'<p>',unitMinor:275}}]},400);
+    await write('/supplier-orders',priced,201);
+    await write('/supplier-orders',priced,200);
+    await write('/supplier-orders',{...priced,lines:[{...priced.lines[0],quote:{currency:'PHP',unitMinor:276}}]},409);
+    const priorQuote=verifyResponse(await request('/api/supplier-orders',{auth:true}),200).orders.find(o=>o.reference==='PO-QUOTED');
+    assert.deepEqual(priorQuote.lines,[{name:item.name,unit:'sheet',quantity:5,quote:{currency:'PHP',unitMinor:275}}]);
+    const afterQuote=await state();
+    assert.deepEqual(afterQuote.inventory,beforeScoreExpansion.inventory);
+    assert.deepEqual(afterQuote.stockMovements,beforeScoreExpansion.stockMovements);
+    assert.deepEqual(afterQuote.expenses,beforeScoreExpansion.expenses);
 
     assert.equal((await state()).inventory.find(i=>i.id===item.id).quantityOnHand,0);
   });

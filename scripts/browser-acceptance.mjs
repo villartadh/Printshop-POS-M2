@@ -397,6 +397,10 @@ try {
     const order = page.getByRole('dialog').filter({has:page.getByLabel('Supplier order reference')});
     await order.getByLabel('Order quantity Synthetic Alert Paper').fill('12');
     await order.getByLabel('Supplier order reference').fill('BROWSER-PO-1 <proof>');
+    const quote=order.getByLabel('Quoted unit price Synthetic Alert Paper');
+    await quote.fill('2.755');
+    assert.equal(await order.getByRole('button',{name:'Record placed order'}).isDisabled(),true);
+    await quote.fill('2.75');
     const recorded = page.waitForResponse(response => response.url().endsWith('/api/supplier-orders')
       && response.request().method() === 'POST');
     await order.getByRole('button', {name:'Record placed order'}).click();
@@ -405,7 +409,7 @@ try {
     await click('Supplier order history');
     const history = page.getByRole('dialog').filter({has:page.getByText('Supplier order history', {exact:true})});
     await history.locator('summary').filter({hasText:'BROWSER-PO-1'}).click();
-    await history.getByText('Synthetic Alert Paper · 12 sheet', {exact:true}).waitFor();
+    await history.getByText(/^Synthetic Alert Paper · 12 sheet · Quoted: [A-Z]{3} 2\.75\/unit$/).waitFor();
     const ordersBefore = await api('/supplier-orders');
     const preview = page.waitForEvent('popup');
     await history.getByRole('button', {name:'Print order'}).click();
@@ -417,6 +421,7 @@ try {
       const line = main.getByRole('row').filter({hasText:'Synthetic Alert Paper'});
       await line.getByRole('cell', {name:'12', exact:true}).waitFor();
       await line.getByRole('cell', {name:'sheet', exact:true}).waitFor();
+      await line.getByRole('cell', {name:/^[A-Z]{3} 2\.75$/}).waitFor();
       await document.emulateMedia({media:'print'});
       assert.equal(await document.locator('aside').isVisible(), false);
     } finally { await document.close(); }
@@ -426,6 +431,8 @@ try {
     const html = await fs.readFile(await exported.path(), 'utf8');
     assert.match(html, /BROWSER-PO-1 &lt;proof&gt;/);
     assert.match(html, /Synthetic Alert Paper/);
+    assert.match(html, /Quoted unit price/);
+    assert.match(html, /[A-Z]{3} 2\.75/);
     assert.deepEqual(await api('/supplier-orders'), ordersBefore);
     const delivery=history.getByRole('form',{name:/Delivery dates for BROWSER-PO-1/});
     await delivery.getByLabel('Promised delivery date').fill('2025-01-10');
