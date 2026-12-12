@@ -1419,7 +1419,7 @@ try {
   });
   await check('calculator handoff keeps catalog prices, reviews stock and reads a local stock QR',async()=>{
     const category=(await api('/bootstrap')).categories[0];
-    const item=await api('/inventory',{name:'Synthetic Parity Roll',sku:'PARITY-ROLL',unit:'sq ft',quantityOnHand:13,reservedQuantity:1});
+    const item=await api('/inventory',{name:'Synthetic Parity Roll',sku:'PARITY-ROLL',barcode:'5901234123457',unit:'sq ft',quantityOnHand:13,reservedQuantity:1});
     await api('/services',{name:'Synthetic Parity Sign',sku:'PARITY-SIGN',categoryId:category.id,pricingMethod:'per_sqft',
       basePrice:11,requiresConfiguration:true,allowCustomDimensions:true,consumables:[{inventoryItemId:item.id,quantityPerUnit:1}]});
     await page.reload(); await signIn();
@@ -1451,9 +1451,9 @@ try {
         return stream;
       }});
     },qrFrame);
-    await receiver.getByRole('button',{name:'Start QR camera'}).click();
+    await receiver.getByRole('button',{name:'Start inventory camera'}).click();
     await receiver.getByText('Camera unavailable.',{exact:false}).waitFor();
-    await receiver.getByRole('button',{name:'Start QR camera'}).click();
+    await receiver.getByRole('button',{name:'Start inventory camera'}).click();
     await receiver.getByText('QR read. Review the code before continuing.',{exact:true}).waitFor();
     assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'PARITY-ROLL');
     assert.deepEqual(await page.evaluate(()=>{
@@ -1462,9 +1462,58 @@ try {
       delete window.posQrCamera;
       return [calls,videoOnly,track.readyState];
     }),[2,true,'ended']);
-    await receiver.getByLabel('Read a QR image').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:await QRCode.toBuffer('PARITY-ROLL',{width:520})});
+    await receiver.getByLabel('Read a QR or barcode image').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:await QRCode.toBuffer('PARITY-ROLL',{width:520})});
     await receiver.getByText('QR read. Review the code before continuing.',{exact:true}).waitFor();
     assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'PARITY-ROLL');
+    // Synthetic EAN-13 5901234123457. Encoded separately from the app reader.
+    const left='0001011'+'0100111'+'0110011'+'0010011'+'0111101'+'0011101';
+    const right='1100110'+'1101100'+'1000010'+'1011100'+'1001110'+'1000100';
+    const bits='00000000000'+'101'+left+'01010'+right+'101'+'00000000000';
+    const barcodeImage = stripes => {
+      const img=new PNG({width:stripes.length*4,height:160});
+      img.data.fill(255);
+      for(let y=16;y<144;y++) for(let x=0;x<img.width;x++) if(stripes[Math.floor(x/4)]==='1'){
+        const offset=(y*img.width+x)*4;
+        img.data.fill(0,offset,offset+3);
+      }
+      return PNG.sync.write(img);
+    };
+    const stockBefore=await api('/bootstrap');
+    await receiver.getByLabel('Read a QR or barcode image').setInputFiles({name:'ean13.png',mimeType:'image/png',buffer:barcodeImage(bits)});
+    await receiver.getByText('Barcode read. Review the code before continuing.',{exact:true}).waitFor();
+    assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'5901234123457');
+    const code128='000000000000'+['211214','111323','131123','2331112'].map(s=>[...s]
+      .map((width,index)=>(index%2===0?'1':'0').repeat(Number(width))).join('')).join('')+'000000000000';
+    const barcodeFrame='data:image/png;base64,'+barcodeImage(code128).toString('base64');
+    await page.evaluate(async frame=>{
+      const image=new Image();
+      image.src=frame;
+      await image.decode();
+      Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async ()=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=image.width;canvas.height=image.height;
+        const context=canvas.getContext('2d');
+        const stream=canvas.captureStream(15);
+        window.posBarcodeTrack=stream.getVideoTracks()[0];
+        function draw(){
+          if(window.posBarcodeTrack?.readyState!=='live') return;
+          context.drawImage(image,0,0);
+          requestAnimationFrame(draw);
+        }
+        draw();
+        return stream;
+      }});
+    },barcodeFrame);
+    await receiver.getByRole('button',{name:'Start inventory camera'}).click();
+    await receiver.getByText('Barcode read. Review the code before continuing.',{exact:true}).waitFor();
+    assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'A');
+    assert.equal(await page.evaluate(()=>{
+      const state=window.posBarcodeTrack.readyState;
+      delete navigator.mediaDevices.getUserMedia;
+      delete window.posBarcodeTrack;
+      return state;
+    }),'ended');
+    assert.deepEqual((await api('/bootstrap')).stockMovements,stockBefore.stockMovements);
     await click('Close dialog');
     await click('POS Terminal');
     const before=await api('/bootstrap');
