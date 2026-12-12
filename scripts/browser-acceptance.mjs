@@ -431,7 +431,11 @@ try {
     await delivery.getByLabel('Promised delivery date').fill('2025-01-10');
     await delivery.getByLabel('Actual delivery date').fill('2025-01-09');
     await delivery.getByRole('button',{name:'Save delivery dates'}).click();
-    await history.getByRole('region',{name:'Supplier delivery performance'}).getByText('Synthetic Paper Supplier: 1 of 1 on time (100%)',{exact:true}).waitFor();
+    const scorecard=history.getByRole('region',{name:'Supplier delivery performance'});
+    await scorecard.getByRole('heading',{name:'Supplier performance scorecard'}).waitFor();
+    const row=scorecard.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Synthetic Paper Supplier'})});
+    await row.getByRole('cell',{name:'1 of 1 (100%)',exact:true}).waitFor();
+    assert.deepEqual(await row.getByRole('cell').allTextContents(),['1','1 of 1 (100%)','0','0','0','0','Not measured']);
     await history.locator('summary').filter({hasText:'BROWSER-PO-1'}).click();
     await delivery.getByText('Delivery status: On time',{exact:true}).waitFor();
     assert.equal(await delivery.getByLabel('Actual delivery date').inputValue(),'2025-01-09');

@@ -1,6 +1,6 @@
 import express from 'express';
 import { db, writeAuditLog } from './db.ts';
-import { validDeliveryDate } from '../shared/supplierDelivery.ts';
+import { validDeliveryDate, type SupplierDeliveryScore } from '../shared/supplierDelivery.ts';
 import type { AuthenticatedRequest } from './auth.ts';
 import { validOrderQuantity } from '../shared/procurement.ts';
 
@@ -45,11 +45,18 @@ supplierOrders.put('/:sequence/delivery', (req: AuthenticatedRequest, res) => {
 });
 
 supplierOrders.get('/delivery-performance', (_req,res) => {
-  // Group by the same stable normalized supplier key as orders, not current catalog names.
-  const suppliers = db.prepare(`SELECT MIN(supplier) AS supplier, COUNT(*) AS tracked,
-      SUM(CASE WHEN actual_delivery_date <= expected_delivery_date THEN 1 ELSE 0 END) AS onTime
-    FROM supplier_orders WHERE expected_delivery_date IS NOT NULL AND actual_delivery_date IS NOT NULL
-    GROUP BY supplier_key ORDER BY tracked DESC, supplier_key LIMIT 25`).all();
+  // Use recorded purchase orders, not current inventory costs or display names.
+  const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Manila'}).format(new Date());
+  const suppliers = db.prepare(`SELECT MIN(supplier) AS supplier,
+      COUNT(*) AS orders,
+      SUM(CASE WHEN expected_delivery_date IS NOT NULL AND actual_delivery_date IS NOT NULL THEN 1 ELSE 0 END) AS tracked,
+      SUM(CASE WHEN actual_delivery_date <= expected_delivery_date THEN 1 ELSE 0 END) AS onTime,
+      SUM(CASE WHEN expected_delivery_date IS NOT NULL AND actual_delivery_date IS NULL THEN 1 ELSE 0 END) AS awaiting,
+      SUM(CASE WHEN expected_delivery_date < ? AND actual_delivery_date IS NULL THEN 1 ELSE 0 END) AS overdue,
+      ROUND(AVG(CASE WHEN actual_delivery_date > expected_delivery_date
+           THEN julianday(actual_delivery_date)-julianday(expected_delivery_date) END),1) AS avgLateDays
+    FROM supplier_orders
+    GROUP BY supplier_key ORDER BY tracked DESC, supplier_key LIMIT 25`).all(today) as SupplierDeliveryScore[];
   res.setHeader('Cache-Control', 'no-store');
   res.json({ suppliers });
 });
