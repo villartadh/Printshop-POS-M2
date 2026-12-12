@@ -6,7 +6,7 @@ import {
   getDefaultServiceSelection,
 } from '../../shared/pricingEngine.ts';
 import { documentRows, hasDocumentPricing, isPaperMaterial, PRINT_MODES, resolveDocumentPrint } from '../../shared/documentPrinting.ts';
-import type { PrintService, ServiceConfigSelection } from '../../shared/types.ts';
+import type { CartItem, PrintService, ServiceConfigSelection } from '../../shared/types.ts';
 import { Button, Input, QuantityStepper, Select } from '../../components/ui/Primitives.tsx';
 import { BottomSheet, Modal } from '../../components/ui/Overlays.tsx';
 
@@ -16,6 +16,8 @@ interface ServiceConfiguratorProps {
   onClose: () => void;
   onConfirm: (service: PrintService, config: ServiceConfigSelection) => void;
   isMobileLayout: boolean;
+  initialSelection?: Partial<ServiceConfigSelection>;
+  existingCart?: CartItem[];
 }
 
 export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
@@ -23,16 +25,16 @@ export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
   service,
   onClose,
   onConfirm,
-  isMobileLayout,
+  isMobileLayout, initialSelection, existingCart,
 }) => {
   const { settings, inventory } = useApp();
   const [config, setConfig] = useState<ServiceConfigSelection | null>(null);
 
   useEffect(() => {
     if (service && open) {
-      setConfig(getDefaultServiceSelection(service));
+      setConfig({...getDefaultServiceSelection(service), ...initialSelection});
     }
-  }, [service, open]);
+  }, [service, open, initialSelection]);
 
   const calc = useMemo(() => {
     if (!service || !config) return null;
@@ -47,8 +49,19 @@ export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
   const activePaper = linkedPapers.find(row=>row.size===config.selectedAttributes.paperSize);
   const validPrint = !document || Boolean(activePaper && resolveDocumentPrint(service,config));
 
+  const stockMessage = initialSelection && calc.consumables.find(binding => {
+    const item = inventory.find(i=>i.id===binding.inventoryItemId&&!i.archivedAt);
+    const alreadyInCart = (existingCart ?? []).reduce((sum,line) => sum + Number((line.effectiveQuantity *
+      (line.consumables.find(c=>c.inventoryItemId===binding.inventoryItemId)?.quantityPerUnit ?? 0)).toFixed(2)),0);
+    return !item || (Number((item.quantityOnHand - Math.max(0,item.reservedQuantity ?? 0)).toFixed(2)) + 1e-8 <
+      alreadyInCart + Number((binding.quantityPerUnit * calc.effectiveQuantity).toFixed(2)));
+  });
+  const stockName = stockMessage && inventory.find(i=>i.id===stockMessage.inventoryItemId)?.name;
+
   const content = (
     <div className="space-y-4">
+      {initialSelection && <p className="text-sm">Catalog review: pricing and stock are from this service, not the estimate. Checkout rechecks availability.</p>}
+      {stockMessage && <p role="alert">Not enough available stock for {stockName ?? 'a linked material'}.</p>}
       {service.allowPagesAndCopies ? (
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -251,9 +264,9 @@ export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
         Cancel
       </Button>
       <Button
-        disabled={!validPrint}
+        disabled={!validPrint || Boolean(stockMessage)}
         onClick={() => {
-          if (!validPrint) return;
+          if (!validPrint || stockMessage) return;
           onConfirm(service, config);
           onClose();
         }}

@@ -6,7 +6,7 @@ import {
   calculateDynamicPrintQuote, DIMENSION_QUICK_PRESETS, PAPER_TYPE_PRESETS, PRINT_FINISHING_OPTIONS,
   type PrintFinishingOption, type PrintQuoteInput, type PrintQuoteResult,
 } from '../../shared/printQuoteCalculator.ts';
-import type { TaxAndCurrencyConfig } from '../../shared/types.ts';
+import type { PrintService, ServiceConfigSelection, TaxAndCurrencyConfig } from '../../shared/types.ts';
 
 const initial = {
   width: '8.27', height: '11.69', unit: 'in' as PrintQuoteInput['dimensionUnit'],
@@ -14,11 +14,15 @@ const initial = {
   design: '0', bothSides: false, rush: false,
 };
 
-export function QuickPrintEstimate({ taxCurrency, onClose }: {
+export function QuickPrintEstimate({ taxCurrency, onClose, catalogServices, onReview }: {
   taxCurrency: TaxAndCurrencyConfig;
   onClose: () => void;
+  catalogServices: PrintService[];
+  onReview: (service: PrintService, size: Pick<ServiceConfigSelection, 'width'|'height'|'dimensionUnit'|'quantity'>) => void;
 }) {
   const [draft, setDraft] = useState(initial);
+  const [serviceId, setServiceId] = useState('');
+  const selected = catalogServices.find(service => service.id === serviceId);
   const patch = (next: Partial<typeof initial>) => setDraft(old => ({ ...old, ...next }));
   const material = PAPER_TYPE_PRESETS.find(p => p.id === draft.paper);
   const money = (n: number) => formatCurrency(n, taxCurrency);
@@ -49,7 +53,7 @@ export function QuickPrintEstimate({ taxCurrency, onClose }: {
         <Button type="button" onClick={onClose}>Done</Button>
       </>}>
       <div className="space-y-4">
-        <p className="text-sm text-[var(--pos-text-muted)]">Estimate only, before tax. Uses preset rates, not your service prices or actual stock. Nothing is added to the cart or recorded as a sale.</p>
+        <p className="text-sm text-[var(--pos-text-muted)]">Estimate only, before tax. Uses preset rates, not your service prices or actual stock. Estimating alone does not add an item or record a sale.</p>
         <div className="flex flex-wrap gap-2">
           {DIMENSION_QUICK_PRESETS.map(p => (
             <Button key={p.id} type="button" size="sm" variant="outline" onClick={() => patch({
@@ -83,6 +87,16 @@ export function QuickPrintEstimate({ taxCurrency, onClose }: {
             onChange={e => patch({ rush: e.target.checked })} /> Rush (+25%)</label>
         </div>
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        {catalogServices.length > 0 && <section aria-label="Review a catalog service" className="space-y-2 rounded-lg border border-[var(--pos-border)] p-3">
+          <Select label="Match to a catalog service" value={serviceId}
+            options={[{value:'',label:'Choose a service'},...catalogServices.map(s=>({value:s.id,label:`${s.name} (${s.sku})`}))]}
+            onChange={e=>setServiceId(e.target.value)} />
+          <p className="text-sm">Only size and quantity carry over. Choose the real material, options and any fees in the service review.</p>
+          <Button type="button" disabled={!estimate || !selected} onClick={() => {
+            if (!estimate || !selected) return;
+            onReview(selected,{width:Number(draft.width),height:Number(draft.height),dimensionUnit:draft.unit,quantity:Number(draft.quantity)});
+          }}>Review catalog pricing</Button>
+        </section>}
         {estimate && <section aria-label="Print estimate breakdown" className="rounded-lg border border-[var(--pos-border)] p-3 space-y-2">
           <dl className="grid grid-cols-[1fr_auto] gap-2 text-sm">
             {items.map(([label, value]) => <div key={label} className="contents"><dt>{label}</dt><dd>{value}</dd></div>)}

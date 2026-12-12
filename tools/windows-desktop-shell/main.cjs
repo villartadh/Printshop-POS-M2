@@ -8,7 +8,9 @@ const {writeFileSync,existsSync} = require('node:fs');
 const {verifyPortablePayload} = require('./integrity.cjs');
 const smoke = process.argv.includes('--pos-m2-smoke');
 const maintenance = process.argv.includes('--pos-m2-maintenance');
-const {sidecarEnvironment, pairingStartupProblem, origin, webPreferences, protectWindow, configureDesktopChrome} = require('./policy.cjs');
+// Acceptance uses Chromium's synthetic devices, never the runner's camera or mic.
+if (smoke) app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+const {sidecarEnvironment, pairingStartupProblem, origin, isPosCameraRequest, webPreferences, protectWindow, configureDesktopChrome} = require('./policy.cjs');
 let child, mainWindow, closing = false, forceQuit = false;
 if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
@@ -47,8 +49,28 @@ else {
       app.exit(0);
       return;
     }
-    session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    // Never pregrant camera access. Each eligible request needs a native opt-in.
     session.defaultSession.setPermissionCheckHandler(() => false);
+    let cameraPromptOpen = false;
+    let mediaDeniedInSmoke = 0;
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+      const window = mainWindow;
+      if (smoke && permission === 'media' && window && contents === window.webContents) mediaDeniedInSmoke++;
+      if (!window || window.isDestroyed() || cameraPromptOpen ||
+          !isPosCameraRequest(contents, window.webContents, permission, details, smoke)) return callback(false);
+      cameraPromptOpen = true;
+      const requestingPage = contents.getURL();
+      void dialog.showMessageBox(window, {
+        type: 'question', title: 'Printshop POS camera', message: 'Use the camera to read a QR code?',
+        detail: 'Only video is used. Frames are read locally and not saved.',
+        buttons: ['Not now', 'Use camera'], defaultId: 0, cancelId: 0, noLink: true,
+      }).then(({response}) => {
+        const stillAllowed = response === 1 && !window.isDestroyed() && !contents.isDestroyed() && mainWindow === window &&
+          contents.getURL() === requestingPage &&
+          isPosCameraRequest(contents, window.webContents, permission, details, smoke);
+        callback(stillAllowed);
+      }, () => callback(false)).finally(() => { cameraPromptOpen = false; });
+    });
     let env;
     try { env = sidecarEnvironment(process.env, {smoke}); }
     catch {
@@ -102,7 +124,21 @@ else {
             const menuHidden = !mainWindow.isMenuBarVisible() && mainWindow.isMenuBarAutoHide();
             const nativeControls = mainWindow.isMinimizable() && mainWindow.isMaximizable() && mainWindow.isClosable();
             if (!menuHidden || !nativeControls || mainWindow.isFullScreen()) throw Error('Unexpected desktop window chrome');
-            writeFileSync(join(home, 'desktop-smoke.json'), JSON.stringify({origin, mounted:true,nodeHidden:true,database:true,menuHidden,nativeControls}), {flag:'wx'});
+            const media = await mainWindow.webContents.executeJavaScript(`(async () => {
+              if (!navigator.mediaDevices?.getUserMedia) return ['unavailable'];
+              const outcomes = [];
+              for (const constraints of [{video:true,audio:false}, {video:false,audio:true}]) {
+                try {
+                  const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                  stream.getTracks().forEach(track => track.stop());
+                  outcomes.push('unexpected-grant');
+                } catch (error) { outcomes.push(error.name); }
+              }
+              return outcomes;
+            })()`);
+            const noMediaPregrant = media.length === 2 && media.every(result => result === 'NotAllowedError') && mediaDeniedInSmoke >= 2;
+            if (!noMediaPregrant) throw Error('Packaged smoke unexpectedly granted media or did not exercise the permission boundary');
+            writeFileSync(join(home, 'desktop-smoke.json'), JSON.stringify({origin, mounted:true,nodeHidden:true,database:true,menuHidden,nativeControls,noMediaPregrant}), {flag:'wx'});
             app.quit();return;
           }
           await new Promise(resolve => setTimeout(resolve,250));

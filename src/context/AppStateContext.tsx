@@ -1,3 +1,4 @@
+import {readOriginalColorPalette} from '../shared/originalColorTemplates.ts';
 import React, {
   createContext,
   useCallback,
@@ -43,6 +44,7 @@ export function mergeSettingsWithDefaults(
     : DEFAULT_SETTINGS.hiddenModules;
 
   return {
+    darkPalette: readOriginalColorPalette(raw.darkPalette),
     themeMode:
       raw.themeMode === 'light' || raw.themeMode === 'dark' || raw.themeMode === 'system'
         ? raw.themeMode
@@ -136,9 +138,10 @@ export function savePersistedAppSettings(settings: AppSettings): boolean {
 export function applySettingsToDocument(settings: AppSettings, systemPrefersDark: boolean) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const { tokens, themeMode, density, branding } = settings;
+  const { themeMode, density, branding } = settings;
 
   const shouldBeDark = themeMode === 'dark' || (themeMode === 'system' && systemPrefersDark);
+  const tokens = shouldBeDark && settings.darkPalette ? {...settings.tokens,...settings.darkPalette} : settings.tokens;
   root.classList.toggle('dark', shouldBeDark);
   root.setAttribute('data-density', density);
 
@@ -156,7 +159,7 @@ export function applySettingsToDocument(settings: AppSettings, systemPrefersDark
     `"${tokens.fontFamily}", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`,
   );
 
-  if (!shouldBeDark) {
+  if (!shouldBeDark || settings.darkPalette) {
     root.style.setProperty('--pos-bg', tokens.appBackground);
     root.style.setProperty('--pos-surface', tokens.surface);
     root.style.setProperty('--pos-text', tokens.primaryText);

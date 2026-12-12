@@ -50,7 +50,10 @@ const STOCK_STATUS_RANK: Record<StockStatus, number> = {
   in_stock: 2,
 };
 
-export const InventoryModule: React.FC = () => {
+export const InventoryModule: React.FC<{
+  supplierWorkspace?: boolean;
+  onCloseSupplierWorkspace?: () => void;
+}> = ({supplierWorkspace, onCloseSupplierWorkspace}) => {
   const {
     session,
     isOnline,
@@ -325,6 +328,21 @@ export const InventoryModule: React.FC = () => {
     }
   };
 
+  const supplierDialogs = <>
+    {supplierImportOpen && <SupplierCsvImport key={session?.user.id} onClose={() => setSupplierImportOpen(false)}
+      onApplied={count => { setSupplierImportOpen(false); void loadInventory(); notify(`Updated supplier details for ${count} inventory item(s).`, 'success'); }} />}
+    {orderHistoryOpen && <SupplierOrderHistory onClose={() => setOrderHistoryOpen(false)} />}
+  </>;
+
+  if (canEditCatalog && supplierWorkspace) {
+    const exit = () => {setOrderHistoryOpen(false);setSupplierImportOpen(false);onCloseSupplierWorkspace?.();};
+    return <>
+      <SupplierDirectory workspace items={inventory} onOrders={()=>setOrderHistoryOpen(true)}
+        onImport={()=>setSupplierImportOpen(true)} onClose={exit} onSelect={id=>{exit();setDetailItemId(id);}} />
+      {supplierDialogs}
+    </>;
+  }
+
   return (
     <div className="space-y-4">
       {/* Header Zone */}
@@ -377,12 +395,10 @@ export const InventoryModule: React.FC = () => {
       {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setChecklistOpen(true)}>Equipment checklist</Button>}
       {canEditCatalog && checklistOpen && <EquipmentChecklist key={session?.user.id} onClose={() => setChecklistOpen(false)} />}
       {canEditCatalog && <Button variant="outline" size="sm" onClick={() => setSupplierImportOpen(true)}>Import supplier CSV</Button>}
-      {canEditCatalog && supplierImportOpen && <SupplierCsvImport key={session?.user.id} onClose={() => setSupplierImportOpen(false)}
-        onApplied={count => { setSupplierImportOpen(false); void loadInventory(); notify(`Updated supplier details for ${count} inventory item(s).`, 'success'); }} />}
-      {canEditCatalog && orderHistoryOpen && <SupplierOrderHistory onClose={() => setOrderHistoryOpen(false)} />}
+      {canEditCatalog && supplierDialogs}
       {canEditCatalog && supplierDirectoryOpen && (
-        <SupplierDirectory items={inventory} onClose={() => setSupplierDirectoryOpen(false)}
-          onSelect={(id) => { setSupplierDirectoryOpen(false); setDetailItemId(id); }} />
+        <SupplierDirectory items={inventory} onClose={()=>setSupplierDirectoryOpen(false)}
+          onSelect={id=>{setSupplierDirectoryOpen(false);setDetailItemId(id);}} />
       )}
       {canEditCatalog && <Button variant="outline" size="sm" onClick={()=>setReorderOpen(true)}>Create Reorder Request</Button>}
       {reorderOpen && canEditCatalog && <ReorderRequestModal onClose={()=>setReorderOpen(false)}/>}

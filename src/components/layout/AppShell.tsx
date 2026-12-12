@@ -6,6 +6,8 @@ import { ErrorState, LoadingState } from '../ui/Overlays.tsx';
 import { DesktopSidebar } from './DesktopSidebar.tsx';
 import { TopUtilityBar } from './TopUtilityBar.tsx';
 import { MobileBottomNav } from './MobileBottomNav.tsx';
+import { OperatorHelp } from './OperatorHelp.tsx';
+import { SyncRecovery } from './SyncRecovery.tsx';
 import { GlobalSearchModal } from './GlobalSearchModal.tsx';
 import { DashboardModule } from '../../modules/dashboard/DashboardModule.tsx';
 import { PosModule } from '../../modules/pos/PosModule.tsx';
@@ -33,6 +35,7 @@ export const AppShell: React.FC = () => {
     categories,
     services,
     refreshBootstrap,
+    refreshSyncQueue,
     toasts,
     dismissToast,
   } = useApp();
@@ -40,6 +43,13 @@ export const AppShell: React.FC = () => {
   const [setupOpen, setSetupOpen] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [workspace, setWorkspace] = useState<'suppliers' | 'recovery' | 'help' | null>(null);
+  const canManageSuppliers = session?.user.role === 'admin' || session?.user.role === 'manager';
+  const navigate = (m: Parameters<typeof setActiveModule>[0]) => {
+    setWorkspace(null);
+    setActiveModule(m);
+  };
+  const openRecovery = () => { setWorkspace('recovery'); void refreshSyncQueue(); };
   const [windowWidth, setWindowWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1280,
   );
@@ -85,7 +95,7 @@ export const AppShell: React.FC = () => {
       case 'services':
         return <ServicesModule />;
       case 'inventory':
-        return <InventoryModule />;
+        return <InventoryModule supplierWorkspace={canManageSuppliers && workspace === 'suppliers'} onCloseSupplierWorkspace={() => setWorkspace(null)} />;
       case 'customers':
         return <CustomersModule />;
       case 'finance':
@@ -131,8 +141,11 @@ export const AppShell: React.FC = () => {
           layoutTier={layoutTier}
           visibleModules={visibleModules}
           activeModule={activeModule}
-          onSelectModule={setActiveModule}
+          onSelectModule={navigate}
           onLockTerminal={() => setIsLocked(true)}
+          onOpenSuppliers={canManageSuppliers && visibleModules.includes('inventory') ? () => { setActiveModule('inventory'); setWorkspace('suppliers'); } : undefined}
+          onOpenRecovery={openRecovery}
+          onOpenHelp={() => setWorkspace('help')}
         />
       )}
 
@@ -142,7 +155,7 @@ export const AppShell: React.FC = () => {
           windowWidth={windowWidth}
           activeModule={activeModule}
           onOpenSearch={() => setSearchOpen(true)}
-          onOpenDevices={() => setActiveModule('devices')}
+          onOpenDevices={() => navigate('devices')}
         />
 
         <main
@@ -168,15 +181,18 @@ export const AppShell: React.FC = () => {
           activeModule={activeModule}
           moreSheetOpen={moreSheetOpen}
           onSetMoreSheetOpen={setMoreSheetOpen}
-          onSelectModule={setActiveModule}
+          onSelectModule={navigate}
           onLockTerminal={() => setIsLocked(true)}
         />
       )}
 
+      {workspace === 'recovery' && <SyncRecovery onClose={() => setWorkspace(null)} />}
+      {workspace === 'help' && <OperatorHelp module={activeModule} onClose={() => setWorkspace(null)} />}
+
       <GlobalSearchModal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        onNavigate={setActiveModule}
+        onNavigate={navigate}
       />
 
       {toasts.length > 0 && (

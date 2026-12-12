@@ -9,3 +9,13 @@ export function deliveryStatus(expected: string | null, actual: string | null): 
   if (!actual) return 'Awaiting delivery';
   return actual <= expected ? 'On time' : 'Late';
 }
+
+export interface SupplierDeliveryScore {
+  supplier: string;
+  orders: number;
+  tracked: number;
+  onTime: number;
+  awaiting: number;
+  overdue: number;
+  avgLateDays: number | null;
+}

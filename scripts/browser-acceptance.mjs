@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import jsQR from 'jsqr';
+import QRCode from 'qrcode';
 import {PNG} from 'pngjs';
 import {chromium} from 'playwright';
 import {acceptanceEnv, assertInstance, freePort} from './acceptance.mjs';
@@ -396,6 +397,10 @@ try {
     const order = page.getByRole('dialog').filter({has:page.getByLabel('Supplier order reference')});
     await order.getByLabel('Order quantity Synthetic Alert Paper').fill('12');
     await order.getByLabel('Supplier order reference').fill('BROWSER-PO-1 <proof>');
+    const quote=order.getByLabel('Quoted unit price Synthetic Alert Paper');
+    await quote.fill('2.755');
+    assert.equal(await order.getByRole('button',{name:'Record placed order'}).isDisabled(),true);
+    await quote.fill('2.75');
     const recorded = page.waitForResponse(response => response.url().endsWith('/api/supplier-orders')
       && response.request().method() === 'POST');
     await order.getByRole('button', {name:'Record placed order'}).click();
@@ -404,7 +409,7 @@ try {
     await click('Supplier order history');
     const history = page.getByRole('dialog').filter({has:page.getByText('Supplier order history', {exact:true})});
     await history.locator('summary').filter({hasText:'BROWSER-PO-1'}).click();
-    await history.getByText('Synthetic Alert Paper · 12 sheet', {exact:true}).waitFor();
+    await history.getByText(/^Synthetic Alert Paper · 12 sheet · Quoted: [A-Z]{3} 2\.75\/unit$/).waitFor();
     const ordersBefore = await api('/supplier-orders');
     const preview = page.waitForEvent('popup');
     await history.getByRole('button', {name:'Print order'}).click();
@@ -416,6 +421,7 @@ try {
       const line = main.getByRole('row').filter({hasText:'Synthetic Alert Paper'});
       await line.getByRole('cell', {name:'12', exact:true}).waitFor();
       await line.getByRole('cell', {name:'sheet', exact:true}).waitFor();
+      await line.getByRole('cell', {name:/^[A-Z]{3} 2\.75$/}).waitFor();
       await document.emulateMedia({media:'print'});
       assert.equal(await document.locator('aside').isVisible(), false);
     } finally { await document.close(); }
@@ -425,12 +431,18 @@ try {
     const html = await fs.readFile(await exported.path(), 'utf8');
     assert.match(html, /BROWSER-PO-1 &lt;proof&gt;/);
     assert.match(html, /Synthetic Alert Paper/);
+    assert.match(html, /Quoted unit price/);
+    assert.match(html, /[A-Z]{3} 2\.75/);
     assert.deepEqual(await api('/supplier-orders'), ordersBefore);
     const delivery=history.getByRole('form',{name:/Delivery dates for BROWSER-PO-1/});
     await delivery.getByLabel('Promised delivery date').fill('2025-01-10');
     await delivery.getByLabel('Actual delivery date').fill('2025-01-09');
     await delivery.getByRole('button',{name:'Save delivery dates'}).click();
-    await history.getByRole('region',{name:'Supplier delivery performance'}).getByText('Synthetic Paper Supplier: 1 of 1 on time (100%)',{exact:true}).waitFor();
+    const scorecard=history.getByRole('region',{name:'Supplier delivery performance'});
+    await scorecard.getByRole('heading',{name:'Supplier performance scorecard'}).waitFor();
+    const row=scorecard.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Synthetic Paper Supplier'})});
+    await row.getByRole('cell',{name:'1 of 1 (100%)',exact:true}).waitFor();
+    assert.deepEqual(await row.getByRole('cell').allTextContents(),['1','1 of 1 (100%)','0','0','0','0','Not measured']);
     await history.locator('summary').filter({hasText:'BROWSER-PO-1'}).click();
     await delivery.getByText('Delivery status: On time',{exact:true}).waitFor();
     assert.equal(await delivery.getByLabel('Actual delivery date').inputValue(),'2025-01-09');
@@ -933,7 +945,43 @@ try {
       scanned=jsQR(new Uint8ClampedArray(image.data),image.width,image.height)?.data;
       assert.equal(scanned,'PSPOS:LOYALTY:1:'+customer.id);
       assert.doesNotMatch(await card.innerText(),/outstanding|discount|points|balance/i);
+      assert.equal(await preview.getByRole('region',{name:'Loyalty card back'}).count(),0);
     } finally { await preview.close(); }
+    const customerDialog=page.getByRole('dialog',{name:customer.name});
+    await customerDialog.getByText('Customize loyalty card',{exact:true}).click();
+    await customerDialog.getByLabel('Card theme').selectOption('teal');
+    await customerDialog.getByLabel('Card copies').selectOption('4');
+    const includeBack=customerDialog.getByLabel('Include card back (print side by side)');
+    assert.equal(await includeBack.isChecked(),false);
+    await includeBack.check();
+    const sheetEvent=page.waitForEvent('popup');
+    await customerDialog.getByRole('button',{name:'Preview card sheet'}).click();
+    const sheet=await sheetEvent;
+    try {
+      const cards=sheet.getByRole('region',{name:'Loyalty member card'});
+      await cards.nth(3).waitFor();
+      assert.equal(await cards.count(),4);
+      const backs=sheet.getByRole('region',{name:'Loyalty card back'});
+      assert.equal(await backs.count(),4);
+      assert.match(await backs.first().innerText(),/Show the QR on the front/);
+      assert.ok(!(await backs.first().innerText()).includes(customer.name));
+      assert.equal(await backs.first().getByRole('img').count(),0);
+      assert.ok(await cards.first().evaluate(front=>front.nextElementSibling?.getAttribute('aria-label')==='Loyalty card back'));
+      assert.equal(await backs.first().evaluate(back=>getComputedStyle(back).width),await cards.first().evaluate(front=>getComputedStyle(front).width));
+      assert.equal(await cards.first().evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(11, 52, 69)');
+      const qr=PNG.sync.read(await cards.first().getByRole('img',{name:'Loyalty card QR code'}).screenshot());
+      assert.equal(jsQR(new Uint8ClampedArray(qr.data),qr.width,qr.height)?.data,scanned);
+      assert.doesNotMatch(await cards.first().innerText(),/outstanding|discount|points|balance/i);
+    } finally { await sheet.close(); }
+    const cardDownload=page.waitForEvent('download');
+    await customerDialog.getByRole('button',{name:'Download card sheet'}).click();
+    const file=await cardDownload;
+    assert.equal(file.suggestedFilename(),'Loyalty_card_sheet.html');
+    const exportHtml=await fs.readFile(await file.path(),'utf8');
+    assert.equal((exportHtml.match(/aria-label="Loyalty member card"/g)||[]).length,4);
+    assert.match(exportHtml,/#0B3445/);
+    assert.equal((exportHtml.match(/aria-label="Loyalty card back"/g)||[]).length,4);
+    assert.match(exportHtml,/No duplex printing needed/);
     await click('Close dialog');
     await click('POS Terminal');
     await click('Look up loyalty card');
@@ -943,7 +991,10 @@ try {
     await field.press('Enter');
     await lookup.getByRole('alert').waitFor();
     assert.equal(await lookup.getByRole('button',{name:'Use this customer'}).count(),0);
-    await field.fill(scanned);
+    await lookup.getByLabel('Read a QR image').setInputFiles({name:'loyalty.png',mimeType:'image/png',buffer:await QRCode.toBuffer(scanned,{width:520})});
+    await lookup.getByText('QR read. Review the code before continuing.',{exact:true}).waitFor();
+    assert.equal(await field.inputValue(),scanned);
+    assert.equal(await lookup.getByRole('button',{name:'Use this customer'}).count(),0);
     await field.press('Enter');
     await lookup.getByRole('status').getByText(customer.name,{exact:true}).waitFor();
     const selector=page.getByLabel('Order customer',{exact:true}).filter({visible:true});
@@ -1325,6 +1376,192 @@ try {
     await modal.waitFor({state:'hidden'});
     const after=await api('/bootstrap');
     for(const key of ['inventory','stockMovements','transactions','customers','shifts']) assert.deepEqual(after[key],before[key]);
+  });
+  await check('original sidebar reaches suppliers, recovery and contextual help without duplicating data', async()=>{
+    await click('POS Terminal');
+    const sidebar=page.getByRole('complementary',{name:'Primary navigation'});
+    for (const label of ['Daily Counter','Catalog & Stock','Business']) {
+      await sidebar.getByText(label,{exact:true}).waitFor();
+    }
+    await sidebar.getByRole('button',{name:'Supplier Management',exact:true}).click();
+    await page.getByLabel('Search supplier directory').waitFor();
+    await page.getByRole('region',{name:'Supplier workspace'}).getByText('Active suppliers',{exact:true}).waitFor();
+    await click('Orders and delivery performance');
+    await page.getByRole('dialog',{name:'Supplier order history'}).waitFor();
+    await click('Close dialog');
+    await click('Back to Inventory');
+    const more=sidebar.getByRole('button',{name:'More Tools',exact:true});
+    if ((await more.getAttribute('aria-expanded'))!=='true') await more.click();
+    await sidebar.getByRole('button',{name:'Offline recovery',exact:true}).click();
+    await page.getByRole('dialog',{name:'Offline Record Recovery'}).waitFor();
+    await click('Close dialog');
+    await sidebar.getByRole('button',{name:'Help',exact:true}).click();
+    const help=page.getByRole('dialog',{name:'Operator Help'});
+    await help.getByRole('heading',{name:'Inventory Management'}).waitFor();
+    await help.getByLabel('Search operator help').fill('opening unicorns');
+    await help.getByRole('status').getByText(/No matching guide/).waitFor();
+    await help.getByLabel('Search operator help').fill('collecting again');
+    await help.getByRole('heading',{name:'POS Terminal'}).waitFor();
+    await click('Close dialog');
+  });
+  await check('original service templates remain editable and never set shop prices', async()=>{
+    await click('Services & Pricing');
+    await click('Add Service');
+    const editor=page.getByRole('dialog');
+    const templateNames=['Document Print','Large-Format Signage','Merch & Sublimation','Photo & ID Package','Finishing & Binding','Custom Formula Job'];
+    for (const name of templateNames) {
+      await editor.getByRole('button',{name,exact:true}).click();
+      assert.equal(await editor.getByLabel('Service Name',{exact:true}).inputValue(),name);
+      assert.equal(await editor.getByLabel(/^Base Price/).inputValue(),'');
+      for (const value of await editor.getByLabel(/price adjustment:/).evaluateAll(items=>items.map(item=>item.value))) assert.equal(value,'0');
+    }
+    await click('Close dialog');
+  });
+  await check('calculator handoff keeps catalog prices, reviews stock and reads a local stock QR',async()=>{
+    const category=(await api('/bootstrap')).categories[0];
+    const item=await api('/inventory',{name:'Synthetic Parity Roll',sku:'PARITY-ROLL',barcode:'5901234123457',unit:'sq ft',quantityOnHand:13,reservedQuantity:1});
+    await api('/services',{name:'Synthetic Parity Sign',sku:'PARITY-SIGN',categoryId:category.id,pricingMethod:'per_sqft',
+      basePrice:11,requiresConfiguration:true,allowCustomDimensions:true,consumables:[{inventoryItemId:item.id,quantityPerUnit:1}]});
+    await page.reload(); await signIn();
+    await click('Inventory Management');
+    await click('Receive by code');
+    const receiver=page.getByRole('dialog',{name:'Receive by barcode or SKU'});
+    const qrFrame = 'data:image/png;base64,' + (await QRCode.toBuffer('PARITY-ROLL',{width:480})).toString('base64');
+    await page.evaluate(async frame=>{
+      const image=new Image();
+      image.src=frame;
+      await image.decode();
+      const camera={calls:0,videoOnly:false,track:null};
+      window.posQrCamera=camera;
+      Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async constraints=>{
+        camera.calls++;
+        if (camera.calls===1) throw new DOMException('Denied for test','NotAllowedError');
+        camera.videoOnly=constraints.audio===false && !!constraints.video;
+        const canvas=document.createElement('canvas');
+        canvas.width=480; canvas.height=480;
+        const ctx=canvas.getContext('2d');
+        const stream=canvas.captureStream(15);
+        camera.track=stream.getVideoTracks()[0];
+        function draw() {
+          if (camera.track.readyState!=='live') return;
+          ctx.drawImage(image,0,0);
+          requestAnimationFrame(draw);
+        }
+        draw();
+        return stream;
+      }});
+    },qrFrame);
+    await receiver.getByRole('button',{name:'Start inventory camera'}).click();
+    await receiver.getByText('Camera unavailable.',{exact:false}).waitFor();
+    await receiver.getByRole('button',{name:'Start inventory camera'}).click();
+    await receiver.getByText('QR read. Review the code before continuing.',{exact:true}).waitFor();
+    assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'PARITY-ROLL');
+    assert.deepEqual(await page.evaluate(()=>{
+      const {calls,videoOnly,track}=window.posQrCamera;
+      delete navigator.mediaDevices.getUserMedia;
+      delete window.posQrCamera;
+      return [calls,videoOnly,track.readyState];
+    }),[2,true,'ended']);
+    await receiver.getByLabel('Read a QR or barcode image').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:await QRCode.toBuffer('PARITY-ROLL',{width:520})});
+    await receiver.getByText('QR read. Review the code before continuing.',{exact:true}).waitFor();
+    assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'PARITY-ROLL');
+    // Synthetic EAN-13 5901234123457. Encoded separately from the app reader.
+    const left='0001011'+'0100111'+'0110011'+'0010011'+'0111101'+'0011101';
+    const right='1100110'+'1101100'+'1000010'+'1011100'+'1001110'+'1000100';
+    const bits='00000000000'+'101'+left+'01010'+right+'101'+'00000000000';
+    const barcodeImage = stripes => {
+      const img=new PNG({width:stripes.length*4,height:160});
+      img.data.fill(255);
+      for(let y=16;y<144;y++) for(let x=0;x<img.width;x++) if(stripes[Math.floor(x/4)]==='1'){
+        const offset=(y*img.width+x)*4;
+        img.data.fill(0,offset,offset+3);
+      }
+      return PNG.sync.write(img);
+    };
+    const stockBefore=await api('/bootstrap');
+    await receiver.getByLabel('Read a QR or barcode image').setInputFiles({name:'ean13.png',mimeType:'image/png',buffer:barcodeImage(bits)});
+    await receiver.getByText('Barcode read. Review the code before continuing.',{exact:true}).waitFor();
+    assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'5901234123457');
+    const code128='000000000000'+['211214','111323','131123','2331112'].map(s=>[...s]
+      .map((width,index)=>(index%2===0?'1':'0').repeat(Number(width))).join('')).join('')+'000000000000';
+    const barcodeFrame='data:image/png;base64,'+barcodeImage(code128).toString('base64');
+    await page.evaluate(async frame=>{
+      const image=new Image();
+      image.src=frame;
+      await image.decode();
+      Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async ()=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=image.width;canvas.height=image.height;
+        const context=canvas.getContext('2d');
+        const stream=canvas.captureStream(15);
+        window.posBarcodeTrack=stream.getVideoTracks()[0];
+        function draw(){
+          if(window.posBarcodeTrack?.readyState!=='live') return;
+          context.drawImage(image,0,0);
+          requestAnimationFrame(draw);
+        }
+        draw();
+        return stream;
+      }});
+    },barcodeFrame);
+    await receiver.getByRole('button',{name:'Start inventory camera'}).click();
+    await receiver.getByText('Barcode read. Review the code before continuing.',{exact:true}).waitFor();
+    assert.equal(await receiver.getByLabel('Scan barcode or enter SKU').inputValue(),'A');
+    assert.equal(await page.evaluate(()=>{
+      const state=window.posBarcodeTrack.readyState;
+      delete navigator.mediaDevices.getUserMedia;
+      delete window.posBarcodeTrack;
+      return state;
+    }),'ended');
+    assert.deepEqual((await api('/bootstrap')).stockMovements,stockBefore.stockMovements);
+    await click('Close dialog');
+    await click('POS Terminal');
+    const before=await api('/bootstrap');
+    const estimate = async quantity=>{
+      await click('Quick print calculator');
+      const calc=page.getByRole('dialog',{name:'Quick print calculator'});
+      await calc.getByRole('button',{name:'3×2 ft Banner',exact:true}).click();
+      await calc.getByLabel('Print quantity',{exact:true}).fill(String(quantity));
+      await calc.getByLabel('Design fee',{exact:true}).fill('50');
+      await calc.getByLabel('Match to a catalog service',{exact:true}).selectOption({label:'Synthetic Parity Sign (PARITY-SIGN)'});
+      await calc.getByRole('button',{name:'Review catalog pricing',exact:true}).click();
+      return page.getByRole('dialog',{name:'Synthetic Parity Sign'});
+    };
+    let review=await estimate(3);
+    await review.getByRole('alert').getByText(/Not enough available stock/).waitFor();
+    assert.equal(await review.getByRole('button',{name:/Add to Order/}).isDisabled(),true);
+    await review.getByRole('button',{name:'Cancel',exact:true}).click();
+    review=await estimate(2);
+    assert.equal(await review.getByLabel('Width',{exact:true}).inputValue(),'3');
+    assert.equal(await review.getByLabel('Height',{exact:true}).inputValue(),'2');
+    assert.equal(await review.getByLabel(/^Design Fee/).inputValue(),'0');
+    await review.getByRole('button',{name:'Add to Order · ₱132.00',exact:true}).click();
+    await waitText('₱132.00');
+    const after=await api('/bootstrap');
+    for (const key of ['inventory','stockMovements','transactions']) assert.deepEqual(after[key],before[key]);
+    const remove=page.getByRole('button',{name:'Remove item',exact:true});
+    await remove.click();
+  });
+  await check('original palette saves light and dark colors without changing business settings', async()=>{
+    const before=(await api('/bootstrap')).settings;
+    await click('Settings');
+    await click('Theme & Navigation');
+    const select=page.getByLabel('Original POS color template');
+    await select.selectOption('blueprint-indigo:light');
+    assert.notEqual((await api('/bootstrap')).settings.tokens.navBackground,'#101B3B');
+    await click('Save Changes');
+    await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--pos-nav-bg')==='#101B3B');
+    await select.selectOption('blueprint-indigo:dark');
+    await click('Save Changes');
+    await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--pos-bg')==='#080E1A');
+    const saved=(await api('/bootstrap')).settings;
+    assert.equal(saved.tokens.navBackground,'#101B3B');
+    assert.equal(saved.darkPalette.navBackground,'#0A1226');
+    assert.deepEqual(saved.branding,before.branding);
+    assert.deepEqual(saved.taxAndCurrency,before.taxAndCurrency);
+    await select.selectOption('blueprint-indigo:light');
+    await click('Save Changes');
+    await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--pos-nav-bg')==='#101B3B');
   });
   await check('compare supplier stock, unit costs and lead times from the directory', async () => {
     await api('/inventory', {sku:'CMP-SHEET',name:'Comparison paper',supplier:'Comparison Paper Co',unit:'sheet',quantityOnHand:20,reservedQuantity:18,reorderLevel:4,unitCost:1.25,leadTimeDays:3});

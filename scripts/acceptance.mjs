@@ -754,7 +754,10 @@ async function main(){
     await write(delivery,{expected:'2025-02-29',actual:null,revision:0},400,'PUT');
     await write(delivery,{expected:'2025-01-10',actual:'2099-01-01',revision:0},400,'PUT');
     await write(delivery,{expected:'2025-01-10',actual:null,revision:0},200,'PUT');
-    assert.equal(verifyResponse(await request('/api/supplier-orders/delivery-performance',{auth:true}),200).suppliers.some(s=>s.supplier===order.supplier),false);
+    const score=async()=>verifyResponse(await request('/api/supplier-orders/delivery-performance',{auth:true}),200)
+      .suppliers.find(s=>s.supplier===order.supplier);
+    verifyResponse(await request('/api/supplier-orders/delivery-performance'),401);
+    assert.deepEqual(await score(),{supplier:order.supplier,orders:1,tracked:0,onTime:0,awaiting:1,overdue:1,avgLateDays:null});
     await write(delivery,{expected:'2025-01-10',actual:'2025-01-12',revision:0},409,'PUT');
     await write(delivery,{expected:'2025-01-10',actual:'2025-01-12',revision:1},200,'PUT');
     await write(delivery,{expected:'2025-01-10',actual:'2025-01-12',revision:1},200,'PUT');
@@ -762,9 +765,39 @@ async function main(){
     assert.equal(persisted.actualDelivery,'2025-01-12');
     assert.equal(persisted.deliveryRevision,2);
     await write(delivery,{expected:'2025-01-10',actual:null,revision:2},400,'PUT');
-    const performance=verifyResponse(await request('/api/supplier-orders/delivery-performance',{auth:true}),200);
-    assert.deepEqual(performance.suppliers.find(s=>s.supplier===order.supplier),{supplier:order.supplier,tracked:1,onTime:0});
+    assert.deepEqual(await score(),{supplier:order.supplier,orders:1,tracked:1,onTime:0,awaiting:0,overdue:0,avgLateDays:2});
     assert.equal((await state()).auditLogs.filter(a=>a.action==='SUPPLIER_DELIVERY_UPDATED'&&a.entityId===String(saved.sequence)).length,2);
+    const beforeScoreExpansion=await state();
+    const fixtures=[
+      {reference:'PO-ON-TIME',expected:'2025-01-10',actual:'2025-01-10'},
+      {reference:'PO-LATE',expected:'2025-01-10',actual:'2025-01-13'},
+      {reference:'PO-AWAITING',expected:'2099-12-01',actual:null},
+      {reference:'PO-OVERDUE',expected:'2025-01-10',actual:null},
+      {reference:'PO-NO-DATE'},
+    ];
+    for(const fixture of fixtures) {
+      await write('/supplier-orders',{...order,reference:fixture.reference},201);
+      if(fixture.expected) {
+        const row=verifyResponse(await request('/api/supplier-orders',{auth:true}),200).orders.find(o=>o.reference===fixture.reference);
+        await write('/supplier-orders/'+row.sequence+'/delivery',{expected:fixture.expected,actual:fixture.actual,revision:0},200,'PUT');
+      }
+    }
+    assert.deepEqual(await score(),{supplier:order.supplier,orders:6,tracked:3,onTime:1,awaiting:2,overdue:1,avgLateDays:2.5});
+    const afterScoreExpansion=await state();
+    assert.deepEqual(afterScoreExpansion.inventory,beforeScoreExpansion.inventory);
+    assert.deepEqual(afterScoreExpansion.stockMovements,beforeScoreExpansion.stockMovements);
+    const priced={...order,reference:'PO-QUOTED',lines:[{...order.lines[0],quote:{currency:'PHP',unitMinor:275}}]};
+    await write('/supplier-orders',{...priced,lines:[{...priced.lines[0],quote:{currency:'PHP',unitMinor:2.75}}]},400);
+    await write('/supplier-orders',{...priced,lines:[{...priced.lines[0],quote:{currency:'<p>',unitMinor:275}}]},400);
+    await write('/supplier-orders',priced,201);
+    await write('/supplier-orders',priced,200);
+    await write('/supplier-orders',{...priced,lines:[{...priced.lines[0],quote:{currency:'PHP',unitMinor:276}}]},409);
+    const priorQuote=verifyResponse(await request('/api/supplier-orders',{auth:true}),200).orders.find(o=>o.reference==='PO-QUOTED');
+    assert.deepEqual(priorQuote.lines,[{name:item.name,unit:'sheet',quantity:5,quote:{currency:'PHP',unitMinor:275}}]);
+    const afterQuote=await state();
+    assert.deepEqual(afterQuote.inventory,beforeScoreExpansion.inventory);
+    assert.deepEqual(afterQuote.stockMovements,beforeScoreExpansion.stockMovements);
+    assert.deepEqual(afterQuote.expenses,beforeScoreExpansion.expenses);
 
     assert.equal((await state()).inventory.find(i=>i.id===item.id).quantityOnHand,0);
   });

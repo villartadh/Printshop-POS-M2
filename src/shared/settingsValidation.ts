@@ -1,3 +1,4 @@
+import {readOriginalColorPalette} from './originalColorTemplates.ts';
 import { DEFAULT_SETTINGS, DEFAULT_MODULE_ORDER } from './defaults.ts';
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -27,6 +28,7 @@ export function validateSettings(value: unknown): string | null {
   }
   if (!(s.moduleOrder as unknown[]).length || (s.hiddenModules as unknown[]).some(v=>v==='pos'||v==='settings')) return 'Required modules cannot be hidden.';
   if (s.shellPreferences !== undefined && (!object(s.shellPreferences) || typeof s.shellPreferences.sidebarCollapsed !== 'boolean')) return 'Invalid sidebar preference.';
+  if (s.darkPalette !== undefined && !readOriginalColorPalette(s.darkPalette)) return 'Invalid dark palette.';
   const tax = s.taxAndCurrency as Record<string,unknown>;
   if (typeof tax.currencyCode !== 'string' || !/^[A-Z]{3}$/.test(tax.currencyCode) || !String(tax.currencySymbol).trim() ||
       !finite(tax.taxRatePercent,0,100) || !finite(tax.decimalPlaces,0,2) || !Number.isInteger(tax.decimalPlaces) ||

@@ -3,7 +3,7 @@ import {apiRequest} from '../../services/apiClient.ts';
 import {useApp} from '../../context/AppContext.tsx';
 import {Modal} from '../ui/Overlays.tsx';
 import {Button} from '../ui/Primitives.tsx';
-import {reorderRows,groupReorderRows,validOrderQuantity,procurementCsvCell,type ReorderScope} from '../../shared/procurement.ts';
+import {reorderRows,groupReorderRows,validOrderQuantity,quotedPriceMinor,procurementCsvCell,type ReorderScope} from '../../shared/procurement.ts';
 import {formatCurrency} from '../../shared/pricingEngine.ts';
 import {escapeHtml} from '../../shared/printDocument.ts';
 import {openPrintPreview} from '../../services/printService.ts';
@@ -13,6 +13,8 @@ export function ReorderRequestModal({onClose, supplierName}:{onClose:()=>void; s
   const {inventory,inventoryState,loadingData,dataError,isOnline,settings,notify,session}=useApp();
   const [orderReference, setOrderReference] = useState('');
   const [recording, setRecording] = useState(false);
+  const [quotes,setQuotes]=useState<Record<string,string>>({});
+  const quoteCurrency=settings.taxAndCurrency.currencyCode;
   const [scope,setScope]=useState<ReorderScope>('all');
   const [excluded,setExcluded]=useState<string[]>([]);
   const [overrides,setOverrides]=useState<Record<string,string>>({});
@@ -28,14 +30,18 @@ export function ReorderRequestModal({onClose, supplierName}:{onClose:()=>void; s
   const ready=Boolean(inventoryState.lastLoadedAt)&&!loadingData&&!dataError&&!inventoryState.error;
   const allowed=['admin','manager'].includes(session?.user.role||'');
   const canExport=allowed&&ready&&valid&&included.length>0&&Number.isFinite(total);
+  const validQuotes=included.every(r=>!quotes[r.item.id]?.trim()||quotedPriceMinor(quotes[r.item.id])!==null);
   async function recordOrder() {
-    if (!supplierName || !canExport || !isOnline || recording || !orderReference.trim()) return;
+    if (!supplierName || !canExport || !isOnline || recording || !orderReference.trim() || !validQuotes) return;
     setRecording(true);
     try {
       await apiRequest('/api/supplier-orders', {
         method: 'POST',
         body: JSON.stringify({ supplier: supplierName, reference: orderReference.trim(),
-          lines: included.map(row => ({ id: row.item.id, quantity: row.quantity })) }),
+          lines: included.map(row => {
+            const minor=quotedPriceMinor(quotes[row.item.id]);
+            return {id:row.item.id,quantity:row.quantity,...(minor===null?{}:{quote:{currency:quoteCurrency,unitMinor:minor}})};
+          }) }),
       });
       notify('Placed order recorded in supplier order history.', 'success');
       onClose();
@@ -66,16 +72,22 @@ export function ReorderRequestModal({onClose, supplierName}:{onClose:()=>void; s
         {g.rows.map(r=>{const value=overrides[r.item.id]??String(r.quantity);return <div key={r.item.id} className="border-t border-[var(--pos-border)] py-2 flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 flex-1 min-w-0"><input type="checkbox" checked={!excluded.includes(r.item.id)} onChange={e=>setExcluded(prev=>e.target.checked?prev.filter(id=>id!==r.item.id):[...prev,r.item.id])}/><span><strong>{r.item.name}</strong><span className="block text-xs">Available {r.available} {r.item.unit} · Reserved {r.item.reservedQuantity??0} · Reorder {r.item.reorderLevel} · {money(r.item.unitCost)}/{r.item.unit}</span>{r.supplier.supplierSku&&<span className="block text-xs">Supplier SKU: {r.supplier.supplierSku}</span>}</span></label>
           <label className="text-xs">Order quantity<input aria-label={'Order quantity '+r.item.name} type="number" min="0" max="1000000000" step="0.01" value={value} onChange={e=>setOverrides(prev=>({...prev,[r.item.id]:e.target.value}))} className="block w-28 border rounded p-2 bg-[var(--pos-surface)]"/></label>
+          {supplierName && <label className="text-xs">Quoted unit price ({quoteCurrency})<input
+            aria-label={'Quoted unit price '+r.item.name} inputMode="decimal" maxLength={14}
+            value={quotes[r.item.id]??''} onChange={e=>setQuotes(prev=>({...prev,[r.item.id]:e.target.value}))}
+            className="block w-36 border rounded p-2 bg-[var(--pos-surface)]" placeholder="Optional" /></label>}
           <span className="text-sm font-semibold">{validOrderQuantity(Number(value))?money(Number(value)*r.item.unitCost):'Invalid quantity'}</span>
         </div>;})}
       </section>)}
       {supplierName && <section className="space-y-2 border-t pt-3">
         <h3 className="font-semibold">Record an order already placed</h3>
+        <p className="text-sm">Enter the supplier’s quoted price if known. Blank prices stay unknown. This does not post an expense or change inventory costs.</p>
+        {!validQuotes && <p role="alert">Enter a positive quoted price with up to two decimal places, or leave it blank.</p>}
         <label className="block">Supplier order reference
           <input className="block border rounded p-2" maxLength={100} value={orderReference}
             onChange={event => setOrderReference(event.target.value)} />
         </label>
-        <Button size="sm" disabled={!isOnline || !canExport || !orderReference.trim() || recording}
+        <Button size="sm" disabled={!isOnline || !canExport || !validQuotes || !orderReference.trim() || recording}
           onClick={() => void recordOrder()}>{recording ? 'Recording…' : 'Record placed order'}</Button>
       </section>}
       <div className="border-t pt-3 flex flex-wrap justify-between gap-2"><span>{included.length} selected items · {groups.length} supplier groups</span><strong aria-label="Estimated procurement total">Estimated total: {valid&&Number.isFinite(total)?money(total):'Invalid quantity'}</strong></div>

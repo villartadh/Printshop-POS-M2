@@ -1,3 +1,4 @@
+import {ScanQrImage} from '../ui/ScanQrImage.tsx';
 import React, { useState } from 'react';
 import { customerIdFromLoyaltyCard } from '../../shared/loyaltyCard.ts';
 import type { Customer } from '../../shared/types.ts';
@@ -26,6 +27,7 @@ export function LoyaltyLookup({ customers, onClose, onSelect }: {
         setAttempted(false);
       }} />
       <Button type="submit" size="sm" disabled={!code.trim()}>Find customer</Button>
+      <ScanQrImage onCode={value=>{setCode(value); setAttempted(false);}} />
       {attempted && !customer && <p role="alert">No matching loyalty card in this customer list.</p>}
       {customer && <div className="space-y-2">
         <p role="status">Matched customer: <strong>{customer.name}</strong></p>

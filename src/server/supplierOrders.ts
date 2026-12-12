@@ -1,8 +1,8 @@
 import express from 'express';
 import { db, writeAuditLog } from './db.ts';
-import { validDeliveryDate } from '../shared/supplierDelivery.ts';
+import { validDeliveryDate, type SupplierDeliveryScore } from '../shared/supplierDelivery.ts';
 import type { AuthenticatedRequest } from './auth.ts';
-import { validOrderQuantity } from '../shared/procurement.ts';
+import { validOrderQuantity, validSupplierOrderQuote, type SupplierOrderQuote } from '../shared/procurement.ts';
 
 export const supplierOrders = express.Router();
 
@@ -45,11 +45,18 @@ supplierOrders.put('/:sequence/delivery', (req: AuthenticatedRequest, res) => {
 });
 
 supplierOrders.get('/delivery-performance', (_req,res) => {
-  // Group by the same stable normalized supplier key as orders, not current catalog names.
-  const suppliers = db.prepare(`SELECT MIN(supplier) AS supplier, COUNT(*) AS tracked,
-      SUM(CASE WHEN actual_delivery_date <= expected_delivery_date THEN 1 ELSE 0 END) AS onTime
-    FROM supplier_orders WHERE expected_delivery_date IS NOT NULL AND actual_delivery_date IS NOT NULL
-    GROUP BY supplier_key ORDER BY tracked DESC, supplier_key LIMIT 25`).all();
+  // Use recorded purchase orders, not current inventory costs or display names.
+  const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Manila'}).format(new Date());
+  const suppliers = db.prepare(`SELECT MIN(supplier) AS supplier,
+      COUNT(*) AS orders,
+      SUM(CASE WHEN expected_delivery_date IS NOT NULL AND actual_delivery_date IS NOT NULL THEN 1 ELSE 0 END) AS tracked,
+      SUM(CASE WHEN actual_delivery_date <= expected_delivery_date THEN 1 ELSE 0 END) AS onTime,
+      SUM(CASE WHEN expected_delivery_date IS NOT NULL AND actual_delivery_date IS NULL THEN 1 ELSE 0 END) AS awaiting,
+      SUM(CASE WHEN expected_delivery_date < ? AND actual_delivery_date IS NULL THEN 1 ELSE 0 END) AS overdue,
+      ROUND(AVG(CASE WHEN actual_delivery_date > expected_delivery_date
+           THEN julianday(actual_delivery_date)-julianday(expected_delivery_date) END),1) AS avgLateDays
+    FROM supplier_orders
+    GROUP BY supplier_key ORDER BY tracked DESC, supplier_key LIMIT 25`).all(today) as SupplierDeliveryScore[];
   res.setHeader('Cache-Control', 'no-store');
   res.json({ suppliers });
 });
@@ -59,14 +66,15 @@ supplierOrders.post('/', (req: AuthenticatedRequest, res) => {
   if (typeof supplier !== 'string' || !supplier.trim() || typeof reference !== 'string' ||
       !reference.trim() || reference.trim().length > 100 || !Array.isArray(lines) || !lines.length || lines.length > 1000)
     return res.status(400).json({ error: 'Enter a supplier reference and 1–1000 order lines.' });
-  const requested: { id: string; quantity: number }[] = [];
+  const requested: { id: string; quantity: number; quote?:SupplierOrderQuote }[] = [];
   const ids = new Set<string>();
   for (const line of lines) {
     if (!line || typeof line.id !== 'string' || !line.id || ids.has(line.id) ||
-        !validOrderQuantity(line.quantity) || line.quantity <= 0)
-      return res.status(400).json({ error: 'Invalid or duplicate material in order.' });
+        !validOrderQuantity(line.quantity) || line.quantity <= 0 ||
+        (line.quote !== undefined && !validSupplierOrderQuote(line.quote)))
+      return res.status(400).json({ error: 'Invalid or duplicate material, quantity or quoted price in order.' });
     ids.add(line.id);
-    requested.push({ id: line.id, quantity: line.quantity });
+    requested.push({id:line.id,quantity:line.quantity,...(line.quote===undefined?{}:{quote:{currency:line.quote.currency,unitMinor:line.quote.unitMinor}})});
   }
   requested.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const supplierKey = supplier.trim().toLowerCase(), refKey = reference.trim().toLowerCase();
@@ -82,7 +90,7 @@ supplierOrders.post('/', (req: AuthenticatedRequest, res) => {
       const item = find.get(line.id) as { name: string; unit: string; supplier: string } | undefined;
       if (!item || item.supplier.trim().toLowerCase() !== supplierKey)
         return { status: 409, error: 'The material or its supplier changed. Refresh inventory.' };
-      snapshot.push({ name: item.name, unit: item.unit, quantity: line.quantity });
+      snapshot.push({ name: item.name, unit: item.unit, quantity: line.quantity, ...(line.quote===undefined?{}:{quote:line.quote}) });
     }
     db.prepare(`INSERT INTO supplier_orders(supplier_key,supplier,reference,reference_key,actor_id,recorded_at,request_json,lines_json)
       VALUES(?,?,?,?,?,?,?,?)`).run(supplierKey,supplier.trim(),reference.trim(),refKey,req.authUser!.id,

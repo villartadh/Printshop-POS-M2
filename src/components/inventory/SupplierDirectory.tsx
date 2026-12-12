@@ -1,6 +1,6 @@
 import { SupplierDocuments } from './SupplierDocuments.tsx';
 import React, { useMemo, useState } from 'react';
-import { extractSupplierInfo } from '../../shared/inventoryModel.ts';
+import { extractSupplierInfo, isLowStockItem } from '../../shared/inventoryModel.ts';
 import type { InventoryItem } from '../../types/inventory.ts';
 import { SupplierComparison } from './SupplierComparison.tsx';
 import { ReorderRequestModal } from './ReorderRequestModal.tsx';
@@ -11,9 +11,12 @@ interface Props {
   items: InventoryItem[];
   onClose: () => void;
   onSelect: (id: string) => void;
+  workspace?: boolean;
+  onOrders?: () => void;
+  onImport?: () => void;
 }
 
-export function SupplierDirectory({ items, onClose, onSelect }: Props) {
+export function SupplierDirectory({ items, onClose, onSelect, workspace, onOrders, onImport }: Props) {
   const [documentSupplier,setDocumentSupplier] = useState<string|null>(null);
   const [comparing, setComparing] = useState(false);
   const [search, setSearch] = useState('');
@@ -43,8 +46,23 @@ export function SupplierDirectory({ items, onClose, onSelect }: Props) {
   if (reorderSupplier !== null) {
     return <ReorderRequestModal supplierName={reorderSupplier} onClose={() => setReorderSupplier(null)} />;
   }
-  return (
-    <Modal open onClose={onClose} title="Supplier directory" maxWidth="lg">
+  const panel = <>
+      {workspace && <><div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Supplier Management</h2>
+        <Button type="button" variant="outline" onClick={onClose}>Back to Inventory</Button>
+      </div>
+      <dl aria-label="Supplier overview" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {[
+          ['Active suppliers',directory.length],
+          ['Linked materials',directory.reduce((sum,g)=>sum+g.materials.length,0)],
+          ['At reorder level',directory.reduce((sum,g)=>sum+g.materials.filter(item=>isLowStockItem(item)).length,0)],
+        ].map(([label, number])=><div key={label} className="rounded-lg border border-[var(--pos-border)] p-3"><dt>{label}</dt><dd className="font-semibold">{number}</dd></div>)}
+      </dl>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={onOrders}>Orders and delivery performance</Button>
+        <Button size="sm" variant="outline" onClick={onImport}>Import supplier CSV</Button>
+      </div></>}
+
       <Button size="sm" variant="outline" onClick={() => setComparing(true)}>Compare suppliers</Button>
       <Input aria-label="Search supplier directory" placeholder="Search supplier, contact, material or SKU"
         value={search} onChange={event => setSearch(event.target.value)} />
@@ -72,6 +90,7 @@ export function SupplierDirectory({ items, onClose, onSelect }: Props) {
           })}
         </section>
       ))}
-    </Modal>
-  );
+    </>;
+  return workspace ? <section aria-label="Supplier workspace" className="space-y-3">{panel}</section>
+    : <Modal open onClose={onClose} title="Supplier directory" maxWidth="lg">{panel}</Modal>;
 }

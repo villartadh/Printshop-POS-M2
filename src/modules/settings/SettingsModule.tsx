@@ -1,3 +1,4 @@
+import {SHOP_COLOR_TEMPLATES} from '../../shared/originalColorTemplates.ts';
 import {HostedPilotCard} from './HostedPilotCard.tsx';
 import React, { useEffect, useState } from 'react';
 import {
@@ -454,6 +455,17 @@ export const SettingsModule: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <Card className="space-y-3.5">
             <h2 className="text-sm font-semibold">Design Tokens & Theme</h2>
+            <Select label="Original POS color template" value=""
+              options={[{value:'',label:'Choose a template'}, ...SHOP_COLOR_TEMPLATES.flatMap(template =>
+                (['light','dark'] as const).map(mode=>({value:`${template.id}:${mode}`,label:`${template.name} · ${mode}`})))]}
+              onChange={event=>{
+                const [id,mode]=event.target.value.split(':');
+                const template=SHOP_COLOR_TEMPLATES.find(t=>t.id===id);
+                if (!template || (mode!=='dark' && mode!=='light')) return;
+                setDraft(d=>mode==='dark' ? {...d,themeMode:mode,darkPalette:template.dark} : {...d,themeMode:mode,tokens:{...d.tokens,...template.light}});
+              }} />
+            <p className="text-xs text-[var(--pos-text-muted)]">Light and dark palettes are stored separately. Save settings to apply the draft.</p>
+            {!!draft.darkPalette && <Button type="button" size="sm" variant="outline" onClick={()=>setDraft(d=>({...d,darkPalette:undefined}))}>Reset dark palette</Button>}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Select
                 label="Theme Mode"

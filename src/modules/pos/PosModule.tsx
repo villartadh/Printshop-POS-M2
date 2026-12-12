@@ -81,6 +81,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
 
   // Dialogs & sheets
   const [configService, setConfigService] = useState<PrintService | null>(null);
+  const [estimateSelection, setEstimateSelection] = useState<Partial<ServiceConfigSelection>>();
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [customItemOpen, setCustomItemOpen] = useState(false);
@@ -924,7 +925,9 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
       <ServiceConfigurator
         open={Boolean(configService)}
         service={configService}
-        onClose={() => setConfigService(null)}
+        initialSelection={estimateSelection}
+        existingCart={cart}
+        onClose={() => {setConfigService(null);setEstimateSelection(undefined);}}
         onConfirm={addConfiguredServiceToCart}
         isMobileLayout={layoutTier === 'mobile'}
       />
@@ -940,6 +943,8 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
       />
 
       {printEstimateOpen && <QuickPrintEstimate taxCurrency={taxCurr}
+        catalogServices={services.filter(s=>!s.isArchived&&s.allowCustomDimensions&&!s.allowPagesAndCopies)}
+        onReview={(service, size)=>{setEstimateSelection(size);setConfigService(service);setPrintEstimateOpen(false);}}
         onClose={() => setPrintEstimateOpen(false)} />}
 
       {/* Custom Service Item Modal */}
