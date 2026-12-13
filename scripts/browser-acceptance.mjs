@@ -88,11 +88,24 @@ try {
     await page.goto(origin);
     await page.getByPlaceholder('e.g. Maria Santos').fill('Synthetic Browser');
     await page.getByPlaceholder('e.g. admin').fill('browser-test');
-    await page.getByPlaceholder('Enter a strong password').fill(password);
+    const ownerPassword = page.getByPlaceholder('Enter a strong password');
+    await ownerPassword.fill('short');
+    await click('Create Admin & Open POS');
+    assert.ok(await ownerPassword.evaluate(field => field.validity.tooShort));
+    assert.equal(await page.getByPlaceholder('e.g. admin').inputValue(), 'browser-test');
+    await ownerPassword.fill(password);
     const setup = page.waitForResponse(r=>r.url().endsWith('/api/auth/setup-admin'));
     await click('Create Admin & Open POS');
     session = await (await setup).json();
     assert.ok(session.token);
+  });
+  await check('printing guidance distinguishes browser support from physical output', async () => {
+    await click('Printing and devices');
+    await waitText('Print a test page to check your printer and paper size.');
+    await click('Open Printers & Devices');
+    await waitText('Printers, Devices & Diagnostics');
+    await button('Open Test Print Preview').waitFor();
+    await click('POS Terminal');
   });
   await check('guided business setup saves authoritative profile',async()=>{
     await click('Configure business profile');
@@ -102,6 +115,13 @@ try {
     await wizard.getByLabel('Business name (required)',{exact:true}).fill('Synthetic Browser Shop');
     await wizard.getByLabel('Business address (required)',{exact:true}).fill('Synthetic test address');
     await wizard.getByRole('button',{name:'Continue',exact:true}).click();
+    await wizard.getByLabel('Receipt paper size').selectOption('Custom');
+    await wizard.getByLabel('Custom width (mm)').fill('20');
+    await wizard.getByRole('alert').filter({hasText:'30 to 500 mm'}).waitFor();
+    assert.ok(await wizard.getByRole('button',{name:'Continue',exact:true}).isDisabled());
+    await wizard.getByRole('button',{name:'Close setup'}).click();
+    await wizard.getByRole('button',{name:'Keep editing'}).click();
+    assert.equal(await wizard.getByLabel('Custom width (mm)').inputValue(),'20');
     await wizard.getByLabel('Receipt paper size').selectOption('58mm');
     await wizard.getByRole('button',{name:'Continue',exact:true}).click();
     await wizard.getByLabel('GCash',{exact:true}).uncheck();
@@ -125,10 +145,18 @@ try {
     const initial=await api('/bootstrap');
     assert.equal(initial.categories.length,0,'fresh catalog starts with no service categories');
     assert.equal(initial.services.length,0,'fresh catalog starts with no services');
-    await click('Services & Pricing');
+    await click('Set up services');
     await click('Add Service');
     const editor=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'New Printing Service'})});
     await editor.getByText('Create your first service category to continue.',{exact:true}).waitFor();
+    assert.ok(await editor.evaluate(dialog => dialog.contains(document.activeElement)));
+    await editor.getByRole('button',{name:'Close dialog'}).focus();
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await editor.evaluate(dialog => dialog.contains(document.activeElement)));
+    await page.keyboard.press('Escape');
+    await editor.waitFor({state:'hidden'});
+    assert.ok(await button('Add Service').first().evaluate(control => control === document.activeElement));
+    await click('Add Service');
     await editor.getByLabel('Service Name',{exact:true}).fill('Synthetic First Printing Service');
     const save=editor.getByRole('button',{name:'Save Service',exact:true});
     assert.equal(await save.isDisabled(),true);
@@ -480,6 +508,10 @@ try {
   });
   await check('cart editing, CSS viewports and cash checkout',async()=>{
     await waitText('Synthetic Print');
+    const search = page.getByLabel('Search services or scan a barcode');
+    await search.fill('no matching test service 593');
+    await click('Show all services');
+    assert.equal(await search.inputValue(), '');
     await page.getByText('Synthetic Print',{exact:true}).first().click();
     await click('Increase quantity');
     await page.getByText('Signed in as Synthetic Browser.',{exact:true}).waitFor({state:'hidden'});
@@ -488,6 +520,13 @@ try {
       await waitText(/Synthetic Print/);
       await (width===390 ? button(/View cart/) : button('Increase quantity')).first().waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      if (width === 390) {
+        for (const label of ['Scan', 'Custom', 'Estimate', 'POS']) {
+          await page.getByText(label, {exact:true}).filter({visible:true}).first().waitFor();
+        }
+        const name = page.getByText('Synthetic Multi-Material Print', {exact:true}).first();
+        assert.ok(await name.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      }
       await page.screenshot({path:path.join(evidence,`pos-${width}x${height}.png`),animations:'disabled'});
     }
     await page.setViewportSize({width:1280,height:720});
@@ -896,7 +935,9 @@ try {
     const customer=original.customers.find(c=>c.name==='Synthetic Customer');
     assert.equal(customer.outstandingBalance,10);
     await click('Customers');
-    await page.getByText(customer.name,{exact:true}).filter({visible:true}).first().click();
+    const customerRow = page.getByRole('row').filter({has:page.getByText(customer.name,{exact:true})}).first();
+    await customerRow.focus();
+    await page.keyboard.press('Enter');
     const detail=page.getByRole('dialog');
     await detail.getByLabel(/Collect Cash Balance Payment/).fill('10');
     let forwarded;
@@ -1546,6 +1587,12 @@ try {
     const before=(await api('/bootstrap')).settings;
     await click('Settings');
     await click('Theme & Navigation');
+    for (const label of ['Primary','Navigation','Background','Surface']) {
+      assert.equal(await page.getByLabel(label,{exact:true}).getAttribute('type'),'color');
+    }
+    const moveDown = page.getByRole('button',{name:/^Move .+ down$/});
+    assert.equal(await moveDown.count(),before.moduleOrder.length);
+    assert.ok(await moveDown.last().isDisabled());
     const select=page.getByLabel('Original POS color template');
     await select.selectOption('blueprint-indigo:light');
     assert.notEqual((await api('/bootstrap')).settings.tokens.navBackground,'#101B3B');

@@ -511,12 +511,12 @@ export const SettingsModule: React.FC = () => {
                 ] as const
               ).map((c) => (
                 <div key={c.key}>
-                  <label className="block text-xs font-medium text-[var(--pos-text-muted)] mb-1">
+                  <label htmlFor={`palette-${c.key}`} className="block text-xs font-medium text-[var(--pos-text-muted)] mb-1">
                     {c.label}
                   </label>
                   <div className="flex items-center gap-2 border border-[var(--pos-border)] rounded-lg px-2 py-1.5">
                     <input
-                      type="color"
+                      type="color" id={`palette-${c.key}`}
                       value={draft.tokens[c.key]}
                       onChange={(e) =>
                         setDraft({
@@ -524,7 +524,7 @@ export const SettingsModule: React.FC = () => {
                           tokens: { ...draft.tokens, [c.key]: e.target.value },
                         })
                       }
-                      className="h-6 w-6 rounded cursor-pointer border-0 bg-transparent"
+                      className="h-10 w-10 shrink-0 rounded cursor-pointer border-0 bg-transparent"
                     />
                     <span className="text-[11px] font-mono-num">{draft.tokens[c.key]}</span>
                   </div>
@@ -594,14 +594,15 @@ export const SettingsModule: React.FC = () => {
           </Card>
 
           <Card className="space-y-3">
-            <h2 className="text-sm font-semibold">Reorder & Toggle Navigation Modules</h2>
+            <h2 className="text-sm font-semibold">Arrange your menu</h2>
+            <p className="text-xs text-[var(--pos-text-muted)]">Use the arrows to move a page and the eye to hide or show it. POS and Settings always stay visible. Select Save Changes when you finish.</p>
             <div className="space-y-1.5">
               {draft.moduleOrder.map((mod, idx) => {
                 const isHidden = draft.hiddenModules.includes(mod);
                 return (
                   <div
                     key={mod}
-                    className="flex items-center justify-between px-3 py-2 rounded-lg border border-[var(--pos-border)] text-sm"
+                    className="flex flex-wrap items-center gap-1 justify-between px-3 py-2 rounded-lg border border-[var(--pos-border)] text-sm"
                   >
                     <span className={isHidden ? 'text-[var(--pos-text-muted)] line-through' : ''}>
                       {MODULE_LABELS[mod]}
@@ -609,25 +610,26 @@ export const SettingsModule: React.FC = () => {
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        disabled={idx === 0}
+                        aria-label={`Move ${MODULE_LABELS[mod]} up`} disabled={idx === 0}
                         onClick={() => moveModule(mod, -1)}
-                        className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                        className="grid h-11 w-11 place-items-center rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                       >
                         <ChevronUp className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
-                        disabled={idx === draft.moduleOrder.length - 1}
+                        aria-label={`Move ${MODULE_LABELS[mod]} down`} disabled={idx === draft.moduleOrder.length - 1}
                         onClick={() => moveModule(mod, 1)}
-                        className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                        className="grid h-11 w-11 place-items-center rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                       >
                         <ChevronDown className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
+                        aria-label={`${isHidden ? 'Show' : 'Hide'} ${MODULE_LABELS[mod]}`}
                         disabled={mod === 'pos' || mod === 'settings'}
                         onClick={() => toggleModuleVisibility(mod)}
-                        className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                        className="grid h-11 w-11 place-items-center rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                       >
                         {isHidden ? (
                           <EyeOff className="w-4 h-4 text-[var(--pos-text-muted)]" />

@@ -200,6 +200,7 @@ export const PrintJobsModule: React.FC = () => {
         </div>
         <div className="w-52">
           <Select
+            aria-label="Filter jobs by production status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             options={[{ value: 'all', label: 'All Production Statuses' }, ...PRODUCTION_STATUSES]}
@@ -423,7 +424,7 @@ export const PrintJobsModule: React.FC = () => {
               <div className="pt-2 flex flex-wrap gap-4 font-mono-num">
                 <span>Total: {formatCurrency(selectedJob.totalAmount, taxCurr)}</span>
                 <span>Deposit: {formatCurrency(selectedJob.depositAmount, taxCurr)}</span>
-                <span className="font-bold text-[#D97706]">
+                <span className="font-bold text-[#854d0e] dark:text-amber-300">
                   Balance: {formatCurrency(selectedJob.remainingBalance, taxCurr)}
                 </span>
               </div>

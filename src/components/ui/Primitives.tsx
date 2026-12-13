@@ -44,7 +44,7 @@ export const Button: React.FC<ButtonProps> = ({
     <button
       disabled={disabled || loading}
       style={{ borderRadius: 'var(--pos-radius)' }}
-      className={`pos-btn-target inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--pos-primary)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${sizeCls} ${variantCls} ${className}`}
+      className={`pos-btn-target inline-flex items-center justify-center gap-2 font-medium whitespace-normal max-w-full break-words transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--pos-primary)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${sizeCls} ${variantCls} ${className}`}
       {...rest}
     >
       {loading && (
@@ -64,7 +64,9 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ label, hint, error, leftIcon, className = '', id, ...rest }, ref) => {
-    const inputId = id || (label ? `inp_${label.toLowerCase().replace(/\W+/g, '_')}` : undefined);
+    const uniqueId = React.useId();
+    const inputId = id || `inp_${label?.toLowerCase().replace(/\W+/g, '_') ?? 'field'}_${uniqueId}`;
+    const messageId = error || hint ? `${inputId}_message` : undefined;
     return (
       <div className="w-full">
         {label && (
@@ -85,14 +87,17 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             ref={ref}
             id={inputId}
             style={{ borderRadius: 'var(--pos-radius)' }}
-            className={`w-full min-h-[40px] bg-[var(--pos-surface)] border border-[var(--pos-border)] text-sm text-[var(--pos-text)] placeholder:text-[var(--pos-text-muted)]/70 focus:outline-none focus:border-[var(--pos-primary)] focus:ring-2 focus:ring-[var(--pos-primary)]/15 transition-colors ${
+            className={`w-full min-h-[40px] bg-[var(--pos-surface)] border border-[var(--pos-border)] text-sm text-[var(--pos-text)] placeholder:text-[var(--pos-text-muted)] focus:outline-none focus:border-[var(--pos-primary)] focus:ring-2 focus:ring-[var(--pos-primary)]/15 transition-colors ${
               leftIcon ? 'pl-9 pr-3' : 'px-3'
             } py-2 ${error ? 'border-[#DC2626]' : ''} ${className}`}
+            aria-label={!label ? rest.placeholder : undefined}
             {...rest}
+            aria-invalid={error ? true : rest['aria-invalid']}
+            aria-describedby={[rest['aria-describedby'], messageId].filter(Boolean).join(' ') || undefined}
           />
         </div>
-        {error && <p className="mt-1 text-xs text-[#DC2626]">{error}</p>}
-        {!error && hint && <p className="mt-1 text-xs text-[var(--pos-text-muted)]">{hint}</p>}
+        {error && <p id={messageId} role="alert" className="mt-1 text-xs text-[#DC2626]">{error}</p>}
+        {!error && hint && <p id={messageId} className="mt-1 text-xs text-[var(--pos-text-muted)]">{hint}</p>}
       </div>
     );
   },
@@ -111,7 +116,8 @@ export const Select: React.FC<SelectProps> = ({
   id,
   ...rest
 }) => {
-  const selectId = id || (label ? `sel_${label.toLowerCase().replace(/\W+/g, '_')}` : undefined);
+  const uniqueId = React.useId();
+  const selectId = id || `sel_${uniqueId}`;
   return (
     <div className="w-full">
       {label && (
@@ -182,9 +188,9 @@ export const StatusIndicator: React.FC<{
 
   const colorCls =
     tone === 'success'
-      ? 'text-[#16A34A] dark:text-emerald-400'
+      ? 'text-[#166534] dark:text-emerald-400'
       : tone === 'warning'
-        ? 'text-[#D97706] dark:text-amber-400'
+        ? 'text-[#92400E] dark:text-amber-400'
         : tone === 'error'
           ? 'text-[#DC2626] dark:text-red-400'
           : tone === 'info'
@@ -205,7 +211,8 @@ export const QuantityStepper: React.FC<{
   min?: number;
   max?: number;
   compact?: boolean;
-}> = ({ value, onChange, min = 1, max = 99999, compact = false }) => {
+  label?: string;
+}> = ({ value, onChange, label = 'Quantity', min = 1, max = 99999, compact = false }) => {
   const btnSize = compact ? 'h-8 w-8' : 'h-10 w-10';
   return (
     <div
@@ -214,7 +221,7 @@ export const QuantityStepper: React.FC<{
     >
       <button
         type="button"
-        aria-label="Decrease quantity"
+        aria-label={`Decrease ${label.toLowerCase()}`}
         onClick={() => onChange(Math.max(min, value - 1))}
         className={`${btnSize} flex items-center justify-center text-sm font-semibold text-[var(--pos-text)] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer`}
       >
@@ -222,6 +229,7 @@ export const QuantityStepper: React.FC<{
       </button>
       <input
         type="number"
+        aria-label={label}
         min={min}
         max={max}
         value={value}
@@ -235,7 +243,7 @@ export const QuantityStepper: React.FC<{
       />
       <button
         type="button"
-        aria-label="Increase quantity"
+        aria-label={`Increase ${label.toLowerCase()}`}
         onClick={() => onChange(Math.min(max, value + 1))}
         className={`${btnSize} flex items-center justify-center text-sm font-semibold text-[var(--pos-text)] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer`}
       >

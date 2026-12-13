@@ -145,11 +145,15 @@ export function applySettingsToDocument(settings: AppSettings, systemPrefersDark
   root.classList.toggle('dark', shouldBeDark);
   root.setAttribute('data-density', density);
 
-  root.style.setProperty('--pos-primary', tokens.primary);
+  // Keep saved palettes intact while making the original teal readable on white.
+  const defaultTeal = tokens.primary.toLowerCase() === '#0d9488';
+  root.style.setProperty('--pos-primary', defaultTeal ? '#0f766e' : tokens.primary);
   root.style.setProperty('--pos-primary-hover', tokens.primaryHover);
   root.style.setProperty('--pos-nav-bg', tokens.navBackground);
-  root.style.setProperty('--pos-success', tokens.success);
-  root.style.setProperty('--pos-warning', tokens.warning);
+  const defaultSuccess = tokens.success.toLowerCase() === '#16a34a';
+  root.style.setProperty('--pos-success', defaultSuccess ? (shouldBeDark ? '#86efac' : '#166534') : tokens.success);
+  const defaultWarning = tokens.warning.toLowerCase() === '#d97706';
+  root.style.setProperty('--pos-warning', defaultWarning ? (shouldBeDark ? '#fcd34d' : '#854d0e') : tokens.warning);
   root.style.setProperty('--pos-error', tokens.error);
   root.style.setProperty('--pos-info', tokens.info);
   root.style.setProperty('--pos-radius', `${tokens.borderRadiusPx}px`);
@@ -163,7 +167,7 @@ export function applySettingsToDocument(settings: AppSettings, systemPrefersDark
     root.style.setProperty('--pos-bg', tokens.appBackground);
     root.style.setProperty('--pos-surface', tokens.surface);
     root.style.setProperty('--pos-text', tokens.primaryText);
-    root.style.setProperty('--pos-text-muted', tokens.secondaryText);
+    root.style.setProperty('--pos-text-muted', tokens.secondaryText.toLowerCase() === '#64748b' ? '#475569' : tokens.secondaryText);
     root.style.setProperty('--pos-border', tokens.border);
   } else {
     root.style.removeProperty('--pos-bg');

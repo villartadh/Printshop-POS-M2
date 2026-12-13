@@ -65,6 +65,7 @@ public final class StockActivity extends Activity {
         TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setPadding(0,dp(6),0,dp(6));parent.addView(v);return v;
     }
     private EditText field(LinearLayout parent,String hint,int id,boolean decimal) {
+        label(parent,hint,16).setLabelFor(id);
         EditText v=new EditText(this);v.setHint(hint);v.setId(id);v.setSingleLine(true);v.setMinHeight(dp(48));
         v.setInputType(decimal?InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         parent.addView(v);return v;

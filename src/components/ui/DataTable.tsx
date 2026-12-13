@@ -65,6 +65,8 @@ export function DataTable<T>({
             {columns.map((col) => (
               <th
                 key={col.key}
+                scope="col"
+                aria-sort={col.sortable && sortKey === col.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
                 className={`px-3.5 py-2.5 text-xs font-semibold text-[var(--pos-text-muted)] whitespace-nowrap ${
                   col.align === 'right' ? 'text-right' : 'text-left'
                 } ${col.hideOnMobile ? 'hidden md:table-cell' : ''} ${col.headerClassName || ''}`}
@@ -99,6 +101,15 @@ export function DataTable<T>({
             return (
               <tr
                 key={rowKey(row)}
+                tabIndex={onRowClick ? 0 : undefined}
+                aria-keyshortcuts={onRowClick ? 'Enter Space' : undefined}
+                onKeyDown={onRowClick ? event => {
+                  if (event.target !== event.currentTarget || event.repeat) return;
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onRowClick(row);
+                  }
+                } : undefined}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className={`text-sm text-[var(--pos-text)] ${
                   onRowClick ? hoverCls : 'transition-colors'

@@ -82,7 +82,7 @@ export const AuthScreen: React.FC = () => {
       {/* Left Brand Panel (Desktop) / Top Header (Mobile) */}
       <div
         style={{ backgroundColor: settings.tokens.navBackground }}
-        className="lg:w-[44%] px-6 py-10 lg:p-12 text-white flex flex-col justify-between"
+        className="lg:w-[44%] px-5 py-4 lg:p-12 text-white flex flex-col justify-between"
       >
         <div className="flex items-center gap-3">
           <div
@@ -106,16 +106,16 @@ export const AuthScreen: React.FC = () => {
           </div>
         </div>
 
-        <div className="my-8 lg:my-0 max-w-md">
+        <div className="hidden lg:block max-w-md">
           <h2 className="text-2xl lg:text-3xl font-bold tracking-tight leading-tight text-balance">
             {needsSetup
-              ? 'Set up your print shop administrator account'
+              ? 'Welcome to your print shop'
               : `Welcome back to ${settings.branding.businessName}`}
           </h2>
           <p className="mt-3 text-sm text-slate-300 leading-relaxed">
             {needsSetup
-              ? 'Create your primary owner account and optional quick cashier PIN to unlock counter checkout, dynamic print pricing, and production job tracking.'
-              : 'Sign in with your account credentials or switch cashiers using your 4 to 6 digit terminal PIN.'}
+              ? 'Start with your own sign-in. Next, add your shop details and set prices for your services.'
+              : 'Sign in to take orders, check stock or manage print jobs.'}
           </p>
         </div>
 
@@ -130,35 +130,35 @@ export const AuthScreen: React.FC = () => {
       </div>
 
       {/* Right Auth Form Panel */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
+      <div className="flex-1 flex items-center justify-center p-4 sm:p-8">
         <div className="w-full max-w-md">
           {needsSetup ? (
             <Card className="p-6 sm:p-7">
               <div className="mb-5">
                 <h3 className="text-lg font-semibold text-[var(--pos-text)]">
-                  First-Run Store Setup
+                  Create your owner account
                 </h3>
                 <p className="text-xs text-[var(--pos-text-muted)] mt-1">
-                  This one-time step creates your primary administrator account.
+                  Enter your name, username and password. You’ll use this account to manage the shop.
                 </p>
               </div>
 
               {error && (
-                <div className="mb-4 rounded-lg border border-[#DC2626]/30 bg-[#DC2626]/10 px-3 py-2 text-xs text-[#DC2626]">
+                <div role="alert" className="mb-4 rounded-lg border border-[#DC2626]/30 bg-[#DC2626]/10 px-3 py-2 text-xs text-[#DC2626]">
                   {error}
                 </div>
               )}
 
               <form onSubmit={handleSetupSubmit} className="space-y-3.5">
                 <Input
-                  label="Full Name"
+                  label="Full Name" autoComplete="name" pattern=".*\S.*" title="Enter your name."
                   placeholder="e.g. Maria Santos"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   required
                 />
                 <Input
-                  label="Username"
+                  label="Username" autoComplete="username" maxLength={254} pattern=".*\S.*" title="Enter a username."
                   placeholder="e.g. admin"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -166,7 +166,7 @@ export const AuthScreen: React.FC = () => {
                 />
                 <Input
                   label="Email (Optional)"
-                  type="email"
+                  type="email" autoComplete="email"
                   placeholder="owner@printshop.local"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -175,6 +175,7 @@ export const AuthScreen: React.FC = () => {
                   label="Password (8–128 characters)"
                   type="password"
                   placeholder="Enter a strong password"
+                  autoComplete="new-password" minLength={8} maxLength={128}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -184,7 +185,7 @@ export const AuthScreen: React.FC = () => {
                   type="password"
                   inputMode="numeric"
                   maxLength={6}
-                  placeholder="e.g. 1234"
+                  placeholder="4–6 digits" minLength={4} pattern="[0-9]{4,6}"
                   value={pin}
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
                 />
@@ -195,10 +196,11 @@ export const AuthScreen: React.FC = () => {
             </Card>
           ) : (
             <Card className="p-6 sm:p-7">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg mb-5">
+              <div className={pinUsers.length ? "flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg mb-5" : "mb-5"}>
                 {pinUsers.length > 0 && (
                   <button
                     type="button"
+                    aria-pressed={mode === 'pin'}
                     onClick={() => {
                       setMode('pin');
                       setError(null);
@@ -212,8 +214,9 @@ export const AuthScreen: React.FC = () => {
                     Cashier PIN
                   </button>
                 )}
-                <button
+                {pinUsers.length || mode === 'recovery' ? <button
                   type="button"
+                  aria-pressed={mode === 'password'}
                   onClick={() => {
                     setMode('password');
                     setError(null);
@@ -225,11 +228,11 @@ export const AuthScreen: React.FC = () => {
                   }`}
                 >
                   Password Sign In
-                </button>
+                </button> : <h2 className="text-lg font-semibold">Sign in to your shop</h2>}
               </div>
 
               {error && (
-                <div className="mb-4 rounded-lg border border-[#DC2626]/30 bg-[#DC2626]/10 px-3 py-2 text-xs text-[#DC2626]">
+                <div role="alert" className="mb-4 rounded-lg border border-[#DC2626]/30 bg-[#DC2626]/10 px-3 py-2 text-xs text-[#DC2626]">
                   {error}
                 </div>
               )}
@@ -247,7 +250,7 @@ export const AuthScreen: React.FC = () => {
                   />
 
                   <div>
-                    <label className="block text-xs font-medium text-[var(--pos-text-muted)] mb-1.5">
+                    <label htmlFor="terminal-pin" className="block text-xs font-medium text-[var(--pos-text-muted)] mb-1.5">
                       Terminal PIN
                     </label>
                     <input
@@ -256,7 +259,7 @@ export const AuthScreen: React.FC = () => {
                       maxLength={6}
                       value={pin}
                       onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                      placeholder="Enter 4–6 digit PIN"
+                      id="terminal-pin" required minLength={4} placeholder="Enter 4–6 digit PIN"
                       style={{ borderRadius: 'var(--pos-radius)' }}
                       className="w-full text-center tracking-[0.4em] text-lg font-mono-num min-h-[46px] bg-[var(--pos-surface)] border border-[var(--pos-border)] px-3 py-2 text-[var(--pos-text)] focus:outline-none focus:border-[var(--pos-primary)]"
                     />
@@ -296,7 +299,7 @@ export const AuthScreen: React.FC = () => {
                       style={{ borderRadius: 'var(--pos-radius)' }}
                       className="h-12 border border-[var(--pos-border)] text-xs font-medium text-[var(--pos-text-muted)] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                     >
-                      Back
+                      Delete digit
                     </button>
                   </div>
 
@@ -312,7 +315,7 @@ export const AuthScreen: React.FC = () => {
                   <Input
                     label="Username or Email"
                     leftIcon={<UserCheck className="w-4 h-4" />}
-                    placeholder="Enter username"
+                    autoComplete="username" placeholder="Enter username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     required
@@ -321,7 +324,7 @@ export const AuthScreen: React.FC = () => {
                     label="Password"
                     type="password"
                     leftIcon={<Lock className="w-4 h-4" />}
-                    placeholder="Enter password"
+                    autoComplete="current-password" placeholder="Enter password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required

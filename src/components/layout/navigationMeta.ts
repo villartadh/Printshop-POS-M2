@@ -42,8 +42,8 @@ export const MODULE_META: Record<ModuleId, ModuleMeta> = {
   },
   services: {
     label: 'Services & Pricing',
-    shortLabel: 'Products',
-    description: 'Print catalog, bulk tiers, and material bindings',
+    shortLabel: 'Services',
+    description: 'Set prices, quantity discounts and supplies used per service',
     icon: Tag,
   },
   inventory: {
@@ -93,7 +93,7 @@ export interface MobileTabMeta {
 
 export const MOBILE_CORE_TABS: MobileTabMeta[] = [
   { id: 'dashboard', label: 'Home', icon: Home },
-  { id: 'services', label: 'Products', icon: Package },
+  { id: 'services', label: 'Services', icon: Package },
   { id: 'pos', label: 'POS', icon: ShoppingCart, primary: true },
   { id: 'jobs', label: 'Orders', icon: ClipboardList },
 ];

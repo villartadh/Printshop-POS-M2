@@ -313,13 +313,13 @@ export const ExpensesReportsModule: React.FC = () => {
               </Card>
               <Card>
                 <div className="text-xs text-[var(--pos-text-muted)]">Collected on Selected Sales</div>
-                <div className="text-lg font-bold font-mono-num text-[#16A34A] mt-1">
+                <div className="text-lg font-bold font-mono-num text-[#166534] dark:text-emerald-300 mt-1">
                   {formatCurrency(pnl.cashReceived, taxCurr)}
                 </div>
               </Card>
               <Card>
                 <div className="text-xs text-[var(--pos-text-muted)]">Current Receivables (all dates)</div>
-                <div className="text-lg font-bold font-mono-num text-[#D97706] mt-1">
+                <div className="text-lg font-bold font-mono-num text-[#854d0e] dark:text-amber-300 mt-1">
                   {formatCurrency(pnl.receivables, taxCurr)}
                 </div>
               </Card>
@@ -333,7 +333,7 @@ export const ExpensesReportsModule: React.FC = () => {
                 <div className="text-xs text-[var(--pos-text-muted)]">Estimated Net Profit</div>
                 <div
                   className={`text-lg font-bold font-mono-num mt-1 ${
-                    pnl.netProfit >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                    pnl.netProfit >= 0 ? 'text-[#166534] dark:text-emerald-300' : 'text-[#DC2626]'
                   }`}
                 >
                   {formatCurrency(pnl.netProfit, taxCurr)}

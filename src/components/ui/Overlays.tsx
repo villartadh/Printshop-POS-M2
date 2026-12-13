@@ -1,5 +1,6 @@
-import React, { useEffect, useId } from 'react';
+import React, { useId } from 'react';
 import { AlertTriangle, Inbox, X } from 'lucide-react';
+import { useDialogFocus } from './useDialogFocus.ts';
 import { Button } from './Primitives.tsx';
 
 export const Modal: React.FC<{
@@ -7,19 +8,14 @@ export const Modal: React.FC<{
   onClose: () => void;
   title: string;
   subtitle?: string;
+  dismissible?: boolean;
+  closeOnBackdrop?: boolean;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl';
   children: React.ReactNode;
   footer?: React.ReactNode;
-}> = ({ open, onClose, title, subtitle, maxWidth = 'md', children, footer }) => {
+}> = ({ open, onClose, title, subtitle, dismissible = true, closeOnBackdrop = true, maxWidth = 'md', children, footer }) => {
   const titleId = useId();
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const dialogRef = useDialogFocus(open, onClose);
 
   if (!open) return null;
 
@@ -36,10 +32,12 @@ export const Modal: React.FC<{
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (dismissible && closeOnBackdrop && e.target === e.currentTarget) onClose();
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true" aria-labelledby={titleId}
         style={{ borderRadius: 'calc(var(--pos-radius) + 4px)' }}
@@ -47,23 +45,23 @@ export const Modal: React.FC<{
       >
         <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-[var(--pos-border)]">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-base font-semibold text-[var(--pos-text)] truncate">{title}</h2>
+            <h2 id={titleId} className="text-base font-semibold text-[var(--pos-text)] break-words">{title}</h2>
             {subtitle && (
-              <p className="text-xs text-[var(--pos-text-muted)] mt-0.5 truncate">{subtitle}</p>
+              <p className="text-xs text-[var(--pos-text-muted)] mt-0.5 break-words">{subtitle}</p>
             )}
           </div>
-          <button
+          {dismissible && <button
             type="button"
             aria-label="Close dialog"
             onClick={onClose}
-            className="h-9 w-9 rounded-lg flex items-center justify-center text-[var(--pos-text-muted)] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
+            className="h-11 w-11 rounded-lg flex items-center justify-center text-[var(--pos-text-muted)] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
-          </button>
+          </button>}
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && (
-          <div className="px-5 py-3.5 border-t border-[var(--pos-border)] bg-slate-50/70 dark:bg-slate-900/50 flex items-center justify-end gap-2.5">
+          <div className="px-3 py-2 sm:px-5 sm:py-3.5 border-t border-[var(--pos-border)] bg-slate-50/70 dark:bg-slate-900/50 flex flex-wrap items-center justify-end gap-2.5">
             {footer}
           </div>
         )}
@@ -81,14 +79,7 @@ export const BottomSheet: React.FC<{
   footer?: React.ReactNode;
 }> = ({ open, onClose, title, subtitle, children, footer }) => {
   const titleId = useId();
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const dialogRef = useDialogFocus(open, onClose);
 
   if (!open) return null;
 
@@ -100,6 +91,8 @@ export const BottomSheet: React.FC<{
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true" aria-labelledby={titleId}
         className="w-full sm:max-w-lg max-h-[88dvh] flex flex-col bg-[var(--pos-surface)] border-t sm:border border-[var(--pos-border)] rounded-t-2xl sm:rounded-2xl shadow-xl overflow-hidden"
@@ -109,16 +102,16 @@ export const BottomSheet: React.FC<{
         </div>
         <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-[var(--pos-border)]">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-base font-semibold text-[var(--pos-text)] truncate">{title}</h2>
+            <h2 id={titleId} className="text-base font-semibold text-[var(--pos-text)] break-words">{title}</h2>
             {subtitle && (
-              <p className="text-xs text-[var(--pos-text-muted)] mt-0.5 truncate">{subtitle}</p>
+              <p className="text-xs text-[var(--pos-text-muted)] mt-0.5 break-words">{subtitle}</p>
             )}
           </div>
           <button
             type="button"
             aria-label="Close sheet"
             onClick={onClose}
-            className="h-9 w-9 rounded-lg flex items-center justify-center text-[var(--pos-text-muted)] hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+            className="h-11 w-11 rounded-lg flex items-center justify-center text-[var(--pos-text-muted)] hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
