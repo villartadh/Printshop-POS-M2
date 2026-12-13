@@ -489,7 +489,7 @@ export const ServicesModule: React.FC = () => {
                     <div>
                       <div className="text-sm font-semibold text-[var(--pos-text)] flex items-center gap-1.5">
                         <span>{s.name}</span>
-                        {s.isFavorite && <Star className="w-3 h-3 text-[#D97706] fill-current" />}
+                        {s.isFavorite && <Star className="w-3 h-3 text-[#854d0e] dark:text-amber-300 fill-current" />}
                       </div>
                       <div className="text-[11px] text-[var(--pos-text-muted)]">
                         {s.sku} · {categories.find((c) => c.id === s.categoryId)?.name || 'Uncategorized'}
@@ -627,6 +627,7 @@ export const ServicesModule: React.FC = () => {
       {/* Service Editor Modal */}
       <Modal
         open={editorOpen}
+        closeOnBackdrop={false}
         onClose={closeEditor}
         title={editingId ? 'Edit Printing Service' : copySource ? 'Copy Printing Service' : 'New Printing Service'}
         maxWidth="lg"

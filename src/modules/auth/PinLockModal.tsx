@@ -50,6 +50,7 @@ export const PinLockModal: React.FC = () => {
   return (
     <Modal
       open={isLocked}
+      dismissible={false}
       onClose={() => {}}
       title="Terminal Locked"
       subtitle={`Current session: ${session.user.fullName}`}
@@ -77,12 +78,12 @@ export const PinLockModal: React.FC = () => {
             <Lock className="w-4 h-4" />
           </div>
           <p className="text-xs text-[var(--pos-text-muted)]">
-            Enter a cashier PIN to unlock or switch the active operator on this terminal.
+            {usePassword ? 'Enter your password to unlock the register.' : 'Choose a cashier and enter their PIN to unlock the register.'}
           </p>
         </div>
 
         {error && (
-          <div className="rounded-lg border border-[#DC2626]/30 bg-[#DC2626]/10 px-3 py-2 text-xs text-[#DC2626]">
+          <div role="alert" className="rounded-lg border border-[#DC2626]/30 bg-[#DC2626]/10 px-3 py-2 text-xs text-[#DC2626]">
             {error}
           </div>
         )}

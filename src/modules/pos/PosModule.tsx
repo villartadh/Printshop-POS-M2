@@ -57,6 +57,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     session,
     activeShift,
     isOnline,
+    setActiveModule,
     submitTransaction,
     createCustomer,
     notify,
@@ -146,6 +147,9 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
     return ids;
   }, [transactions]);
 
+  const hasServices = services.some(service => !service.isArchived);
+  const canSetUpServices = (session?.user.role === 'admin' || session?.user.role === 'manager') &&
+    settings.moduleOrder.includes('services') && !settings.hiddenModules.includes('services');
   const visibleServices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = services
@@ -251,7 +255,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
   // Keyboard shortcuts for Desktop POS productivity (F4, F7, F8, F9, F10, F12)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (printEstimateOpen) return;
+      if (printEstimateOpen || document.querySelector('[aria-modal="true"]')) return;
       if (e.key === 'F4') {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -521,10 +525,10 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[var(--pos-text)] truncate">
+                  <div className="text-xs font-semibold text-[var(--pos-text)] [overflow-wrap:anywhere]">
                     {item.serviceName}
                   </div>
-                  <div className="text-[11px] text-[var(--pos-text-muted)] truncate">
+                  <div className="text-[11px] text-[var(--pos-text-muted)] [overflow-wrap:anywhere]">
                     {item.displaySummary}
                   </div>
                 </div>
@@ -568,7 +572,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
       {/* Totals & Actions */}
       <div className="pt-3 border-t border-[var(--pos-border)] space-y-2.5">
         <Input
-          placeholder="Order note / job deadline..."
+          label="Order note or deadline" placeholder="Order note / job deadline..."
           value={orderNotes}
           onChange={(e) => setOrderNotes(e.target.value)}
         />
@@ -587,7 +591,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
               <span>Discount</span>
               <Percent className="w-3 h-3" />
             </button>
-            <span className="font-mono-num text-[#16A34A]">
+            <span className="font-mono-num text-[#166534] dark:text-emerald-300">
               -{formatCurrency(checkoutTotals.orderDiscountAmount + checkoutTotals.itemDiscountsTotal, taxCurr)}
             </span>
           </div>
@@ -657,10 +661,10 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
       {/* Left / Main Catalog Pane */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3">
         {/* Search & Shortcut Toolbar */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex-1 min-w-[200px]">
+        <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:grid-cols-4">
+          <div className="flex-1 min-w-[200px] max-sm:col-span-4">
             <Input
-              ref={searchInputRef}
+              ref={searchInputRef} aria-label="Search services or scan a barcode"
               leftIcon={<Search className="w-4 h-4" />}
               placeholder={
                 layoutTier === 'desktop'
@@ -677,35 +681,36 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
             variant="outline"
             size="md"
             onClick={() => setScannerOpen(true)}
-            title="Barcode lookup / camera scan"
+            className="max-sm:flex-col max-sm:gap-0.5 max-sm:px-1 max-sm:text-xs" title="Barcode lookup / camera scan"
           >
             <Camera className="w-4 h-4" />
+            <span className="sm:hidden">Scan</span>
           </Button>
 
           <Button
             variant="outline"
             size="md"
             onClick={() => setCustomItemOpen(true)}
-            title="Add custom printing service (F7)"
+            className="max-sm:flex-col max-sm:gap-0.5 max-sm:px-1 max-sm:text-xs" title="Add custom printing service (F7)"
           >
             <Plus className="w-4 h-4" />
-            <span className="hidden sm:inline">Custom</span>
+            <span>Custom</span>
           </Button>
 
           <Button
             variant="outline"
             size="md"
             onClick={() => setRecallModalOpen(true)}
-            title="Recall held order (F10)"
+            className="max-sm:flex-col max-sm:gap-0.5 max-sm:px-1 max-sm:text-xs" title="Recall held order (F10)"
           >
             <RotateCcw className="w-4 h-4" />
-            <span className="hidden sm:inline">Recall ({heldOrders.length})</span>
+            <span>Recall ({heldOrders.length})</span>
           </Button>
 
           <Button type="button" variant="outline" onClick={() => setPrintEstimateOpen(true)}
-            aria-label="Quick print calculator" title="Quick print calculator">
+            className="max-sm:flex-col max-sm:gap-0.5 max-sm:px-1 max-sm:text-xs" aria-label="Quick print calculator" title="Quick print calculator">
             <Calculator className="w-4 h-4" />
-            <span className="hidden sm:inline">Estimate</span>
+            <span>Estimate</span>
           </Button>
 
           <div className="hidden sm:flex items-center border border-[var(--pos-border)] rounded-lg p-0.5 bg-[var(--pos-surface)]">
@@ -791,9 +796,19 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
           {visibleServices.length === 0 ? (
             <EmptyState
               title="No matching printing services"
-              description="Clear the search filter or add a new printing service in the Services module."
-              actionLabel="Add Custom Service"
-              onAction={() => setCustomItemOpen(true)}
+              description={hasServices ? 'Try another name or show all services.' :
+                canSetUpServices ? 'Add your first service and its price in Services & Pricing.' :
+                'Ask the shop owner to add services and prices for this register.'}
+              actionLabel={hasServices ? 'Show all services' : canSetUpServices ? 'Set up services' : undefined}
+              onAction={() => {
+                if (!hasServices) {
+                  if (canSetUpServices) setActiveModule('services');
+                  return;
+                }
+                setSearchQuery('');
+                setSelectedCategoryId('all');
+                setQuickFilter('all');
+              }}
             />
           ) : viewMode === 'grid' ? (
             <div className={`grid ${gridColsCls} gap-3`}>
@@ -815,11 +830,11 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
                       )}
                     </div>
                     <div className="min-w-0 w-full">
-                      <div className="text-sm font-semibold text-[var(--pos-text)] truncate">
+                      <div className="text-sm font-semibold text-[var(--pos-text)] [overflow-wrap:anywhere]">
                         {srv.name}
                       </div>
                       {settings.posLayout.showCategoryOnCard && (
-                        <div className="text-[11px] text-[var(--pos-text-muted)] truncate mt-0.5">
+                        <div className="text-[11px] text-[var(--pos-text-muted)] [overflow-wrap:anywhere] mt-0.5">
                           {catName} · {srv.sku}
                         </div>
                       )}
@@ -854,10 +869,10 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
                       <ServiceIcon name={srv.iconName} className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[var(--pos-text)] truncate">
+                      <div className="text-sm font-semibold text-[var(--pos-text)] [overflow-wrap:anywhere]">
                         {srv.name}
                       </div>
-                      <div className="text-xs text-[var(--pos-text-muted)] truncate">
+                      <div className="text-xs text-[var(--pos-text-muted)] [overflow-wrap:anywhere]">
                         {srv.sku} · {srv.description || srv.pricingMethod.replace(/_/g, ' ')}
                       </div>
                     </div>
@@ -902,7 +917,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
           >
             <span className="inline-flex items-center gap-2">
               <ShoppingCart className="w-4 h-4" />
-              <span>View cart · {cart.length} item(s)</span>
+              <span>View cart · {cart.length} {cart.length === 1 ? 'line' : 'lines'}</span>
             </span>
             <span className="font-mono-num">
               {formatCurrency(checkoutTotals.totalAmount, taxCurr)}

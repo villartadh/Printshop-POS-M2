@@ -1,3 +1,4 @@
+import { useDialogFocus } from '../ui/useDialogFocus.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -38,6 +39,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const { services, inventory, printJobs, customers, transactions } = useApp();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const dialogRef = useDialogFocus(open, onClose);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -197,10 +199,8 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === 'ArrowDown') {
+      if (e.target !== inputRef.current || e.defaultPrevented || e.isComposing) return;
+      if (e.key === 'ArrowDown') {
         e.preventDefault();
         setSelectedIndex((prev) => (results.length ? (prev + 1) % results.length : 0));
       } else if (e.key === 'ArrowUp') {
@@ -245,7 +245,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       }}
     >
       <div
-        role="dialog"
+        ref={dialogRef} tabIndex={-1} role="dialog"
         aria-modal="true"
         aria-label="Global workspace search"
         style={{ borderRadius: 'calc(var(--pos-radius) + 4px)' }}
@@ -254,7 +254,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         <div className="flex items-center gap-2.5 px-4 h-12 border-b border-[var(--pos-border)]">
           <Search className="w-4 h-4 text-[var(--pos-text-muted)] shrink-0" />
           <input
-            ref={inputRef}
+            ref={inputRef} aria-label="Search the shop"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -265,7 +265,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--pos-text-muted)] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="h-10 w-10 rounded-md flex items-center justify-center text-[var(--pos-text-muted)] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -299,10 +299,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       {renderCategoryIcon(item.category)}
                     </span>
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-[var(--pos-text)] truncate">
+                      <div className="text-sm font-medium text-[var(--pos-text)] [overflow-wrap:anywhere]">
                         {item.title}
                       </div>
-                      <div className="text-[11px] text-[var(--pos-text-muted)] truncate">
+                      <div className="text-[11px] text-[var(--pos-text-muted)] [overflow-wrap:anywhere]">
                         {item.category} · {item.subtitle}
                       </div>
                     </div>

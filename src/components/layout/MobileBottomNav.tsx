@@ -50,7 +50,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             >
               {tab.primary ? (
                 <span
-                  className={`h-10 w-10 rounded-full flex items-center justify-center transition-colors ${
+                  className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors ${
                     active
                       ? 'bg-[var(--pos-primary)] text-white shadow-xs'
                       : 'bg-[var(--pos-primary)]/15 text-[var(--pos-primary)]'
@@ -61,9 +61,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               ) : (
                 <Icon className="w-5 h-5 shrink-0" />
               )}
-              {!tab.primary && (
-                <span className="text-[10px] font-medium tracking-tight">{tab.label}</span>
-              )}
+              <span className="text-[11px] font-medium tracking-tight">{tab.label}</span>
             </button>
           );
         })}
@@ -79,7 +77,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           }`}
         >
           <MoreHorizontal className="w-5 h-5 shrink-0" />
-          <span className="text-[10px] font-medium tracking-tight">More</span>
+          <span className="text-[11px] font-medium tracking-tight">More</span>
         </button>
       </nav>
 

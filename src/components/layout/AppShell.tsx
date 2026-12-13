@@ -64,12 +64,13 @@ export const AppShell: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        if (!searchOpen && document.querySelector('[aria-modal="true"]')) return;
         setSearchOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [searchOpen]);
 
   const layoutTier = resolveLayoutTier(windowWidth, platformPreview);
   const cashierFocus = fullScreenCashier && layoutTier === 'desktop' && activeModule === 'pos';
@@ -166,7 +167,7 @@ export const AppShell: React.FC = () => {
           {!loadingData && !dataError && (session?.user.role === 'admin' || session?.user.role === 'manager') && (!String(settings.branding.businessName ?? '').trim() || !String(settings.branding.address ?? '').trim()) && !setupOpen && (
             <section aria-label="Business setup" className="mb-3 rounded-lg border border-amber-400 bg-[var(--pos-surface)] p-3 text-sm">
               <p className="font-semibold">Complete your business profile</p>
-              <p className="mt-1 text-[var(--pos-text-muted)]">Enter your actual shop details before issuing customer documents. Configure services, payment methods and receipts using the existing modules.</p>
+              <p className="mt-1 text-[var(--pos-text-muted)]">Start with your shop name and address. Then open Services & Pricing to add your first service.</p>
               <button type="button" onClick={() => setSetupOpen(true)} className="mt-2 rounded-md bg-[var(--pos-primary)] px-3 py-2 text-white">Configure business profile</button>
             </section>
           )}
@@ -195,26 +196,26 @@ export const AppShell: React.FC = () => {
         onNavigate={navigate}
       />
 
-      {toasts.length > 0 && (
-        <div className="fixed top-16 right-4 z-50 space-y-2 max-w-xs w-full pointer-events-none">
+      <div aria-live="polite" aria-relevant="additions" className="fixed top-16 right-4 z-50 space-y-2 w-[calc(100%-2rem)] max-w-xs pointer-events-none">
           {toasts.map((t) => (
-            <div
+            <button
+              type="button"
+              aria-label={`Dismiss message: ${t.text}`}
               key={t.id}
               onClick={() => dismissToast(t.id)}
               style={{ borderRadius: 'var(--pos-radius)' }}
-              className={`pointer-events-auto px-3.5 py-2.5 shadow-lg border text-xs font-medium cursor-pointer ${
+              className={`pointer-events-auto block w-full text-left break-words px-3.5 py-2.5 shadow-lg border text-xs font-medium cursor-pointer ${
                 t.tone === 'error'
                   ? 'bg-[#DC2626] text-white border-[#B91C1C]'
                   : t.tone === 'success'
-                    ? 'bg-[#16A34A] text-white border-[#15803D]'
+                    ? 'bg-[#15803D] text-white border-[#15803D]'
                     : 'bg-[var(--pos-nav-bg)] text-white border-white/15'
               }`}
             >
               {t.text}
-            </div>
+            </button>
           ))}
-        </div>
-      )}
+      </div>
     </div>
   );
 };

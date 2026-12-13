@@ -154,7 +154,7 @@ export const ShiftsModule: React.FC = () => {
                   >
                     <div className="flex items-center gap-2">
                       {m.type === 'cash_in' ? (
-                        <ArrowDownLeft className="w-3.5 h-3.5 text-[#16A34A]" />
+                        <ArrowDownLeft className="w-3.5 h-3.5 text-[#166534] dark:text-emerald-300" />
                       ) : (
                         <ArrowUpRight className="w-3.5 h-3.5 text-[#DC2626]" />
                       )}
@@ -257,7 +257,7 @@ export const ShiftsModule: React.FC = () => {
                 ) : (
                   <span
                     className={`font-mono-num font-semibold ${
-                      s.discrepancy === 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
+                      s.discrepancy === 0 ? 'text-[#166534] dark:text-emerald-300' : 'text-[#DC2626]'
                     }`}
                   >
                     {formatCurrency(s.discrepancy, taxCurr)}

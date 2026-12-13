@@ -259,7 +259,7 @@ export const DashboardModule: React.FC = () => {
               </Card>
               <Card>
                 <div className="text-xs text-[var(--pos-text-muted)]">Estimated Gross / Net Profit</div>
-                <div className="text-xl font-bold font-mono-num text-[#16A34A] mt-1">
+                <div className="text-xl font-bold font-mono-num text-[#166534] dark:text-emerald-300 mt-1">
                   {formatCurrency(metrics.netProfit, taxCurr)}
                 </div>
                 <div className="text-[11px] text-[var(--pos-text-muted)] mt-1">

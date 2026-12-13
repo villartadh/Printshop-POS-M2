@@ -113,3 +113,13 @@ body {
 .pos-mobile-content.pos-mobile-checkout { padding-bottom: calc(136px + env(safe-area-inset-bottom, 0px)); }
 [data-layout-tier="mobile"] > div > header { padding-top: env(safe-area-inset-top, 0px); height: calc(56px + env(safe-area-inset-top, 0px)); }
 @media (pointer: coarse) { .pos-btn-target { min-height: 44px; } input, select, textarea { font-size: max(16px, 1em); } }
+
+/* Keep keyboard focus visible on icon controls and within clipped panels. */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+@media (pointer: coarse) {
+  button.pos-btn-target, [role="dialog"] button { min-height: 44px; }
+  [role="dialog"] button { min-width: 44px; }
+}

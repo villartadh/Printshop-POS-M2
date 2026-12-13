@@ -69,7 +69,7 @@ export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
               Pages
             </label>
             <QuantityStepper
-              value={config.pages}
+              label="Pages" value={config.pages}
               onChange={(pages) => setConfig({ ...config, pages })}
             />
           </div>
@@ -78,7 +78,7 @@ export const ServiceConfigurator: React.FC<ServiceConfiguratorProps> = ({
               Copies
             </label>
             <QuantityStepper
-              value={config.copies}
+              label="Copies" value={config.copies}
               onChange={(copies) => setConfig({ ...config, copies })}
             />
           </div>

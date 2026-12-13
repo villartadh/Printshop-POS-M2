@@ -42,10 +42,11 @@ public final class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20),dp(16),dp(20),dp(16));root.setBackgroundColor(Color.rgb(247,249,252));scroll.addView(root);setContentView(scroll);
         OperatorLayout.heading(label(root,"Printshop POS",28));
-        label(root,"Native Android foundation · offline quote calculator",16);
+        label(root,"Estimate a price offline or open a shop workspace.",16);
         label(root,"PREVIEW ONLY — NOT A SALE OR TAX DOCUMENT",14);
         OperatorLayout.Panes home=OperatorLayout.panes(root);
         OperatorLayout.heading(label(home.first,"Workspaces",18));
+        label(home.first,"First time on this device? Choose Local owner account to set up your shop. For practice, choose Cashier training preview.",16);
         OperatorLayout.heading(label(home.second,"Quick quote",18));
         Button catalog=new Button(this);catalog.setId(R.id.open_catalog);
         catalog.setText("Open service and material catalog");catalog.setMinHeight(dp(48));home.first.addView(catalog);
@@ -68,13 +69,13 @@ public final class MainActivity extends Activity {
         dimensionSection=section(home.second);
         width=field(dimensionSection,"Width",R.id.quote_width,true);
         height=field(dimensionSection,"Height",R.id.quote_height,true);
-        label(dimensionSection,"Dimension unit",16);
+        label(dimensionSection,"Dimension unit",16).setLabelFor(R.id.quote_dimension_unit);
         dimensionUnit=spinner(dimensionSection,R.id.quote_dimension_unit,new String[]{"Feet (ft)","Inches (in)","Centimeters (cm)","Meters (m)"});
         pricingSummary=label(home.second,"Billable —",16);
         received=field(home.second,"Amount received (optional)",R.id.quote_received,true);
         total=label(home.second,"Total —",24);change=label(home.second,"Change —",20);
         basisSection=section(home.second);
-        label(basisSection,"Material usage basis",18);
+        label(basisSection,"Material usage basis",18).setLabelFor(R.id.quote_material_basis);
         label(basisSection,"Match the saved service recipe: per billable unit or per produced item/copy. Never changes inventory.",14);
         materialBasis=spinner(basisSection,R.id.quote_material_basis,new String[]{"Choose usage basis","Per billable unit","Per produced item / copy"});
         materialCost=label(home.second,"Material cost — select a service",16);

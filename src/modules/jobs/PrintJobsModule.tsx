@@ -423,7 +423,7 @@ export const PrintJobsModule: React.FC = () => {
               <div className="pt-2 flex flex-wrap gap-4 font-mono-num">
                 <span>Total: {formatCurrency(selectedJob.totalAmount, taxCurr)}</span>
                 <span>Deposit: {formatCurrency(selectedJob.depositAmount, taxCurr)}</span>
-                <span className="font-bold text-[#D97706]">
+                <span className="font-bold text-[#854d0e] dark:text-amber-300">
                   Balance: {formatCurrency(selectedJob.remainingBalance, taxCurr)}
                 </span>
               </div>

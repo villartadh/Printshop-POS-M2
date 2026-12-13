@@ -241,7 +241,7 @@ export const CustomersModule: React.FC = () => {
               </Card>
               <Card>
                 <div className="text-xs text-[var(--pos-text-muted)]">Outstanding</div>
-                <div className="text-lg font-bold font-mono-num text-[#D97706] mt-0.5">
+                <div className="text-lg font-bold font-mono-num text-[#854d0e] dark:text-amber-300 mt-0.5">
                   {formatCurrency(selected.outstandingBalance, taxCurr)}
                 </div>
               </Card>
@@ -335,7 +335,7 @@ export const CustomersModule: React.FC = () => {
         <form onSubmit={handleAdd} className="space-y-3.5">
           <Input label="Customer / Company Name" value={name} onChange={(e) => setName(e.target.value)} required />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input label="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <Input label="Phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
             <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <Input label="Address" value={address} onChange={(e) => setAddress(e.target.value)} />
