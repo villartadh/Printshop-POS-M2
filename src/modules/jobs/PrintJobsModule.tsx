@@ -200,6 +200,7 @@ export const PrintJobsModule: React.FC = () => {
         </div>
         <div className="w-52">
           <Select
+            aria-label="Filter jobs by production status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             options={[{ value: 'all', label: 'All Production Statuses' }, ...PRODUCTION_STATUSES]}

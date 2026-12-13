@@ -39,7 +39,7 @@ public final class PricingSettingsActivity extends Activity {
         heading=label(root,"Service pricing",24);
         label(root,"LOCAL PREVIEW — pricing settings do not change stock or base selling price",14);
         revision=label(root,"",15);
-        label(root,"Pricing method",16);
+        label(root,"Pricing method",16).setLabelFor(R.id.pricing_method);
         method=new Spinner(this);method.setId(R.id.pricing_method);method.setMinimumHeight(dp(48));method.setSaveEnabled(false);
         ArrayList<String> methods=new ArrayList<>();
         for(PricingMath.Method m:PricingMath.Method.values())methods.add(PricingProfile.label(m));
@@ -52,9 +52,9 @@ public final class PricingSettingsActivity extends Activity {
         });
         label(root,"Bulk discounts (optional)",20);
         label(root,"Highest qualifying quantity wins. Base service rate applies below all tiers.",14);
-        label(root,"Minimum billable quantity",16);
+        label(root,"Minimum billable quantity",16).setLabelFor(R.id.pricing_threshold);
         threshold=field(root,R.id.pricing_threshold,"Example: 10");
-        label(root,"Price per billable unit (PHP)",16);
+        label(root,"Price per billable unit (PHP)",16).setLabelFor(R.id.pricing_rate);
         rate=field(root,R.id.pricing_rate,"Example: 25.00");
         add=button(root,"Add tier",R.id.pricing_add,()->addTier());
         tierRows=new LinearLayout(this);tierRows.setOrientation(LinearLayout.VERTICAL);root.addView(tierRows);

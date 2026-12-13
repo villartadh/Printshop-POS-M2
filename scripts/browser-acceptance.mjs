@@ -1587,6 +1587,12 @@ try {
     const before=(await api('/bootstrap')).settings;
     await click('Settings');
     await click('Theme & Navigation');
+    for (const label of ['Primary','Navigation','Background','Surface']) {
+      assert.equal(await page.getByLabel(label,{exact:true}).getAttribute('type'),'color');
+    }
+    const moveDown = page.getByRole('button',{name:/^Move .+ down$/});
+    assert.equal(await moveDown.count(),before.moduleOrder.length);
+    assert.ok(await moveDown.last().isDisabled());
     const select=page.getByLabel('Original POS color template');
     await select.selectOption('blueprint-indigo:light');
     assert.notEqual((await api('/bootstrap')).settings.tokens.navBackground,'#101B3B');

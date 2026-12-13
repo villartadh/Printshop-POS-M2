@@ -125,8 +125,10 @@ public final class CatalogActivity extends Activity {
         EditText unit = field(fields, "Unit (e.g. page)", false, entry == null ? "" : entry.unit);
         EditText price = field(fields, kind == CatalogEntry.Kind.MATERIAL ? "Material cost (PHP)" : "Service price (PHP)", true,
             entry == null ? "" : BigDecimal.valueOf(entry.centavos, 2).toPlainString());
+        ScrollView editorScroll = new ScrollView(this);
+        editorScroll.addView(fields);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle(entry == null ? "New " + kind.name().toLowerCase(java.util.Locale.ROOT) : "Edit " + entry.name)
-            .setView(fields).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
+            .setView(editorScroll).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
                 if (entry == null) store.create(kind, name.getText().toString(), unit.getText().toString(), price.getText().toString());
@@ -140,6 +142,7 @@ public final class CatalogActivity extends Activity {
         EditText view = new EditText(this);
         view.setHint(hint); view.setSingleLine(true); view.setMinHeight(dp(48));
         view.setInputType(money ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        OperatorLayout.fieldLabel(parent, view, hint);
         view.setText(value); parent.addView(view);
         return view;
     }

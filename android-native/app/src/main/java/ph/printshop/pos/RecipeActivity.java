@@ -38,9 +38,9 @@ public final class RecipeActivity extends Activity {
         heading=label(root,"Service materials",24);
         label(root,"LOCAL PREVIEW — costs are not selling prices",14);
         estimate=label(root,"Estimated cost —",20);
-        label(root,"Choose a material",16);
+        label(root,"Choose a material",16).setLabelFor(R.id.recipe_material);
         chooser=new Spinner(this);chooser.setId(R.id.recipe_material);chooser.setMinimumHeight(dp(48));root.addView(chooser);
-        label(root,"Material quantity per service unit",16);
+        label(root,"Material quantity per service unit",16).setLabelFor(R.id.recipe_usage);
         usage=new EditText(this);usage.setId(R.id.recipe_usage);usage.setSingleLine(true);usage.setHint("Example: 0.5");
         usage.setMinHeight(dp(48));usage.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);root.addView(usage);
         save=button(root,"Save material usage",R.id.recipe_save,()->change(false));
