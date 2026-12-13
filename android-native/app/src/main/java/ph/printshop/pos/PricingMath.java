@@ -77,7 +77,9 @@ public final class PricingMath {
                 break;
             case PER_SQFT: case PER_LINEAR_FT: case PER_METER:
                 if (unit == null) throw new IllegalArgumentException("Select a dimension unit");
-                BigDecimal w = dimension(width), h = dimension(height), divisor = unitsPerFoot(unit);
+                BigDecimal w = dimension(width), divisor = unitsPerFoot(unit);
+                // Ordinary checkout sends one length. Two-sided forms still bill the longer side.
+                BigDecimal h = height == null && method != Method.PER_SQFT ? w : dimension(height);
                 BigDecimal measure;
                 if (method == Method.PER_SQFT)
                     measure = w.multiply(h).divide(divisor.multiply(divisor), 4, RoundingMode.HALF_UP);

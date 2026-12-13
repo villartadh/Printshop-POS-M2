@@ -11,6 +11,12 @@ public final class CreditCheckoutPlanTest {
     static void check(boolean ok){if(!ok)throw new AssertionError("Credit checkout plan");checks++;}
     static void reject(Runnable r){try{r.run();throw new AssertionError("Expected refusal");}catch(IllegalArgumentException|IllegalStateException expected){checks++;}}
     public static void main(String[] args){
+        PricingProfile meters=new PricingProfile(1,PricingMath.Method.PER_METER,false,List.of());
+        CheckoutPlan.Inputs length=new CheckoutPlan.Inputs(2,1,1,"75",null,PricingMath.DimensionUnit.CM,CheckoutPlan.UsageBasis.BILLABLE_UNIT,250);
+        CreditCheckoutPlan linear=CreditCheckoutPlan.prepare(ID,C,1,ReceivableMath.Mode.PARTIAL_CASH,SERVICE,meters,1,length,
+            List.of(new CheckoutPlan.Material(PAPER,1000,1,5000,false)));
+        check(linear.billableHundredths==150&&linear.total==750&&linear.paid==250&&linear.owed==500);
+        check(linear.materials.get(0).afterMilli==3500);
         var p=plan(200,1,5000);check(p.total==1000&&p.paid==200&&p.owed==800);
         check(p.actualInputs.receivedCentavos==200&&p.billableHundredths==200&&p.usageHundredths==200);
         check(p.materials.get(0).quantityMilli==2000&&p.materials.get(0).afterMilli==3000);

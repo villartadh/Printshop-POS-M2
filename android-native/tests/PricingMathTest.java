@@ -21,6 +21,13 @@ public final class PricingMathTest {
         return PricingMath.effectiveQuantity(method, qty, pagesMode, pages, copies, w, h, unit);
     }
     public static void main(String[] args) {
+        // The ordinary cashier collects one length. The area form still requires both sides.
+        check(units(PER_LINEAR_FT, 2, false, 1, 1, "18", null, IN) == 300, "single length in inches");
+        check(units(PER_METER, 3, false, 1, 1, "50", null, CM) == 150, "single length in cm");
+        reject(() -> units(PER_SQFT, 1, false, 1, 1, "3", null, FT));
+        reject(() -> units(PER_METER, 1, false, 1, 1, null, null, M));
+        reject(() -> units(PER_LINEAR_FT, 1, false, 1, 1, "4", "", FT));
+        reject(() -> units(PER_LINEAR_FT, 1, false, 1, 1, "0", null, FT));
         List<PricingMath.Tier> noTiers = Collections.emptyList();
         for (PricingMath.Method m : new PricingMath.Method[]{FIXED, PER_UNIT, TIERED_BULK})
             check(units(m, 3, false, 0, 0, null, null, null) == 300, "count mode " + m);

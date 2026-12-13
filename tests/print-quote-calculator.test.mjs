@@ -30,3 +30,8 @@ test('invalid or unsupported estimates never substitute another material or size
     assert.throws(()=>calculateDynamicPrintQuote({...banner,...invalid},tax),RangeError);
   }
 });
+
+test('quick quote uses the same half-up total area as measured checkout',()=>{
+  const q=calculateDynamicPrintQuote({...banner,width:1.5,height:0.67,quantity:1},tax);
+  assert.equal(q.totalAreaSqFt,1.01);
+});

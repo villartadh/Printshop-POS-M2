@@ -25,3 +25,23 @@ test('custom item manager-only',()=>{let t=fixture();Object.assign(t.items[0],{s
 test('payment method spoofing rejected',()=>{let t=fixture();t.payments=[{methodId:'gcash',methodType:'cash',referenceNumber:'ref',verificationStatus:'verified'}];assert.throws(()=>verify(t),/payment method/);});
 test('area pricing and non-repeating design fee',()=>{const s={...service,id:'banner',basePrice:25,pricingMethod:'per_sqft',allowCustomDimensions:true,allowPagesAndCopies:false,bulkTiers:[],attributeGroups:[],defaultDesignFee:10};let c=getDefaultServiceSelection(s);Object.assign(c,{width:3,height:4,quantity:2});assert.equal(verifyCatalogPricing(fixture(c,s),()=>s,settings,'cashier').totalAmount,610);});
 test('zero rush rate respected',()=>{const s={...service,rushFeePercent:0};let c=getDefaultServiceSelection(s);c.isRush=true;assert.equal(calculateServicePrice(s,c,settings.taxAndCurrency).lineSubtotal,3);});
+
+test('measured services round the extended four-place measure half up before choosing a tier',()=>{
+  for(const [method,unit,width,height,quantity,billable] of [
+    ['per_linear_ft','ft',1.005,1,1,1.01],
+    ['per_linear_ft','m',1,3,2,19.69],
+    ['per_linear_ft','cm',300,100,10,98.43],
+    ['per_meter','in',75,10,3,5.72],
+    ['per_meter','in',125,1,1,3.18],
+    ['per_sqft','ft',1,1.005,1,1.01],
+    ['per_sqft','ft',1,1.0049,1,1],
+  ]){
+    const s={...service,pricingMethod:method,allowCustomDimensions:true,allowPagesAndCopies:false,
+      basePrice:25,bulkTiers:[{minQty:billable,unitPrice:20}],attributeGroups:[],defaultDesignFee:0};
+    const c={...getDefaultServiceSelection(s),width,height,quantity,dimensionUnit:unit};
+    const priced=fixture(c,s);
+    assert.equal(priced.items[0].effectiveQuantity,billable,method+' '+width+' '+unit);
+    assert.equal(priced.items[0].unitPrice,20);
+    assert.equal(verifyCatalogPricing(priced,()=>s,settings,'cashier').totalAmount,Math.round(billable*2000)/100);
+  }
+});
