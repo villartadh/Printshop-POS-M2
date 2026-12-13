@@ -302,7 +302,7 @@ export const DevicesModule: React.FC = () => {
       </div>
 
       <Card className="space-y-2">
-        <h2>Keyboard-wedge scanner test</h2>
+        <h2>Test a scanner that types like a keyboard</h2>
         <input aria-label="Scan test code" className="border p-2 w-full" value={scannerText} onChange={e => setScannerText(e.target.value)} onKeyDown={e => { if(e.key === 'Enter') { e.preventDefault(); notify(scannerText.trim() ? 'Keyboard input received; compare with printed code.' : 'No scanner input received.', scannerText.trim() ? 'success' : 'error'); } }} placeholder="Focus here, then scan a test code" />
         <Button variant="outline" onClick={() => setScannerText('')}>Clear test</Button>
         <p className="text-xs">Cash drawer commands, camera decoding and direct peripheral printing are not implemented. Physical output must be checked manually.</p>
