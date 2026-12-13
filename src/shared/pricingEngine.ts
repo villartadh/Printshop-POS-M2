@@ -117,6 +117,13 @@ export function getDefaultServiceSelection(service: PrintService): ServiceConfig
   };
 }
 
+// Match Android's half-up quantity contract. Carry four-place measurements
+// as integer ten-thousandths so a tie such as 1.005 cannot round down.
+export function extendedMeasure(measure: number, quantity: number): number {
+  const scaled = Math.round(measure * 10000) * quantity;
+  return Math.round(scaled / 100) / 100;
+}
+
 export function calculateServicePrice(
   service: PrintService,
   config: ServiceConfigSelection,
@@ -164,11 +171,11 @@ export function calculateServicePrice(
   } else if (service.pricingMethod === 'per_copy' || service.pricingMethod === 'per_sheet') {
     effectiveQuantity = service.allowPagesAndCopies ? pages * copies : qty;
   } else if (service.pricingMethod === 'per_sqft') {
-    effectiveQuantity = Number((areaSqFt * qty).toFixed(2));
+    effectiveQuantity = extendedMeasure(areaSqFt, qty);
   } else if (service.pricingMethod === 'per_linear_ft') {
-    effectiveQuantity = Number((linearFt * qty).toFixed(2));
+    effectiveQuantity = extendedMeasure(linearFt, qty);
   } else if (service.pricingMethod === 'per_meter') {
-    effectiveQuantity = Number((linearMeters * qty).toFixed(2));
+    effectiveQuantity = extendedMeasure(linearMeters, qty);
   } else if (service.pricingMethod === 'fixed') {
     effectiveQuantity = qty;
   }

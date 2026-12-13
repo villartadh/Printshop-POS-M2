@@ -1,4 +1,4 @@
-import { convertToFeet, convertToMeters, roundAmount } from './pricingEngine.ts';
+import { convertToFeet, convertToMeters, extendedMeasure, roundAmount } from './pricingEngine.ts';
 import type { ServiceConfigSelection, TaxAndCurrencyConfig } from './types.ts';
 
 export type PrintFinishingOption =
@@ -218,7 +218,7 @@ export function calculateDynamicPrintQuote(
   const areaSqFt = Math.max(0.1, Number((widthFt * heightFt).toFixed(4)));
   const areaSqIn = Number((areaSqFt * 144).toFixed(2));
   const areaSqM = Number((widthM * heightM).toFixed(4));
-  const totalAreaSqFt = Number((areaSqFt * quantity).toFixed(2));
+  const totalAreaSqFt = extendedMeasure(areaSqFt, quantity);
 
   const effectiveDoubleSided = Boolean(input.doubleSided && paperType.supportsDoubleSided);
   const sidesMultiplier = effectiveDoubleSided ? 1.75 : 1;
