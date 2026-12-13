@@ -657,7 +657,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
   );
 
   return (
-    <div className={`flex gap-4 min-h-0 ${layoutTier === 'mobile' ? 'flex-col min-h-full' : 'flex-row h-full'}`}>
+    <div className={`flex gap-4 ${layoutTier === 'mobile' ? 'flex-col min-h-full' : 'flex-row h-full min-h-[38rem]'}`}>
       {/* Left / Main Catalog Pane */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3">
         {/* Search & Shortcut Toolbar */}
@@ -900,7 +900,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
                 : `${Math.max(300, Math.min(440, settings.posLayout.cartPanelWidthPx))}px`,
             borderRadius: 'var(--pos-radius)',
           }}
-          className="shrink-0 bg-[var(--pos-surface)] border border-[var(--pos-border)] p-4 flex flex-col max-h-[calc(100dvh-110px)]"
+          className="shrink-0 bg-[var(--pos-surface)] border border-[var(--pos-border)] p-4 flex flex-col min-h-[38rem] max-h-[max(38rem,calc(100dvh-110px))]"
         >
           {cartPanelContent}
         </aside>
@@ -931,7 +931,7 @@ export const PosModule: React.FC<PosModuleProps> = ({ layoutTier }) => {
         open={mobileCartOpen}
         onClose={() => setMobileCartOpen(false)}
         title="Current Order"
-        subtitle={`${cart.length} item(s)`}
+        subtitle={`${cart.length} ${cart.length === 1 ? 'line' : 'lines'}`}
       >
         {cartPanelContent}
       </BottomSheet>

@@ -99,6 +99,14 @@ try {
     session = await (await setup).json();
     assert.ok(session.token);
   });
+  await check('printing guidance distinguishes browser support from physical output', async () => {
+    await click('Printing and devices');
+    await waitText('Print a test page to check your printer and paper size.');
+    await click('Open Printers & Devices');
+    await waitText('Printers, Devices & Diagnostics');
+    await button('Open Test Print Preview').waitFor();
+    await click('POS Terminal');
+  });
   await check('guided business setup saves authoritative profile',async()=>{
     await click('Configure business profile');
     const wizard=page.getByRole('region',{name:'Guided business setup'});

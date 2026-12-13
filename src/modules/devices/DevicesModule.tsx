@@ -130,7 +130,7 @@ export const DevicesModule: React.FC = () => {
             Printers, Devices & Diagnostics
           </h1>
           <p className="text-xs text-[var(--pos-text-muted)]">
-            Inspect actual browser hardware capabilities, pair local peripherals, and run print tests
+            Choose a paper size, open the preview and print a test page. Check the printed edges and text.
           </p>
         </div>
         <select aria-label="Test paper" value={testPaper} onChange={e => setTestPaper(e.target.value as PaperFormat)}>
@@ -149,14 +149,16 @@ export const DevicesModule: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <Card className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold">System / Thermal Print</span>
+            <span className="text-sm font-semibold">Print window</span>
             <StatusIndicator
               tone={caps.browserPrintSupported ? 'success' : 'error'}
               label={caps.browserPrintSupported ? 'Available' : 'Unavailable'}
             />
           </div>
           <p className="text-xs text-[var(--pos-text-muted)]">
-            Prints 58mm, 80mm, A4, and Letter receipts via OS printer spooler.
+             {caps.browserPrintSupported
+              ? 'Choose your printer in the print window. Check the paper copy to confirm it works.'
+              : 'Open the POS in a browser that supports printing to run a test.'}
           </p>
         </Card>
 
@@ -171,7 +173,7 @@ export const DevicesModule: React.FC = () => {
             />
           </div>
           <p className="text-xs text-[var(--pos-text-muted)]">
-            Device permission discovery only; direct ESC/POS printing is not implemented. Use the system printer.
+            Pairing lets the browser find a device. To print, choose it in the print window. Dimmed options are unavailable in this browser..
           </p>
           <div className="flex flex-wrap gap-2 pt-1">
             <Button
@@ -199,11 +201,11 @@ export const DevicesModule: React.FC = () => {
             <span className="text-sm font-semibold">Bluetooth & Scanner</span>
             <StatusIndicator
               tone={caps.webBluetoothSupported || caps.cameraSupported ? 'info' : 'neutral'}
-              label={caps.cameraSupported ? 'Camera Ready' : 'Check Browser'}
+              label={caps.cameraSupported ? 'Camera supported' : 'Camera unavailable'}
             />
           </div>
           <p className="text-xs text-[var(--pos-text-muted)]">
-            BarcodeDetector: {caps.barcodeDetectorSupported ? 'API available' : 'API unavailable'} · Web Bluetooth:{' '}
+            Built-in barcode reader {caps.barcodeDetectorSupported ? 'supported' : 'unavailable'} · Bluetooth{' '}
             {caps.webBluetoothSupported ? 'Available' : 'Unavailable'}
           </p>
           <div className="flex flex-wrap gap-2 pt-1">
@@ -218,7 +220,7 @@ export const DevicesModule: React.FC = () => {
             </Button>
             <span className="inline-flex items-center gap-1 text-xs text-[var(--pos-text-muted)] px-2">
               <Camera className="w-3.5 h-3.5" />
-              {caps.cameraSupported ? 'Camera API OK' : 'No Camera API'}
+              {caps.cameraSupported ? 'Camera permission required' : 'Use a keyboard scanner'}
             </span>
           </div>
         </Card>
@@ -226,7 +228,7 @@ export const DevicesModule: React.FC = () => {
 
       {/* Authorized Peripherals in Session */}
       <Card className="space-y-3">
-        <h2 className="text-sm font-semibold">Authorized Peripherals (This Session)</h2>
+        <h2 className="text-sm font-semibold">Devices allowed during this sign-in</h2>
         {pairedDevices.length === 0 ? (
           <p className="text-xs text-[var(--pos-text-muted)]">
             No direct USB, Serial, or Bluetooth devices paired yet. Standard OS/browser printers are available through Print Document.

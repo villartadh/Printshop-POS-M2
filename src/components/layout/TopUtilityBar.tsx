@@ -66,7 +66,7 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
   const printerPopoverRef = useRef<HTMLDivElement>(null);
 
   const caps = useMemo(() => detectHardwareCapabilities(), []);
-  const printerReady = caps.browserPrintSupported;
+  const printDialogAvailable = caps.browserPrintSupported;
   const directHardwareCount =
     Number(caps.webUsbSupported) + Number(caps.webSerialSupported) + Number(caps.webBluetoothSupported);
 
@@ -179,24 +179,24 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
 
         <NotificationCenter />
 
-        {/* Printer & Hardware Readiness Indicator (Desktop/Tablet) */}
+        {/* Printer & Printing and devices Indicator (Desktop/Tablet) */}
         {layoutTier !== 'mobile' && (
           <div className="relative" ref={printerPopoverRef}>
             <button
               type="button"
               onClick={() => setPrinterMenuOpen((v) => !v)}
               aria-expanded={printerMenuOpen}
-              aria-label="Printer and peripheral readiness"
-              title="Printer & Hardware Status"
+              aria-label="Printing and devices"
+              title="Check printing and devices"
               className="h-9 px-2.5 rounded-lg border border-[var(--pos-border)] flex items-center gap-1.5 text-xs font-medium text-[var(--pos-text-muted)] hover:text-[var(--pos-text)] hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Printer
                 className={`w-3.5 h-3.5 shrink-0 ${
-                  printerReady ? 'text-[var(--pos-success)]' : 'text-[var(--pos-warning)]'
+                  printDialogAvailable ? 'text-[var(--pos-success)]' : 'text-[var(--pos-warning)]'
                 }`}
               />
               <span className="hidden md:inline">
-                {printerReady ? 'Printer Ready' : 'Check Printer'}
+                {printDialogAvailable ? 'Printing' : 'Check printing'}
               </span>
             </button>
 
@@ -206,34 +206,35 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
                 className="absolute right-0 mt-1.5 w-64 bg-[var(--pos-surface)] border border-[var(--pos-border)] shadow-lg p-3 z-40 space-y-2.5 text-xs"
               >
                 <div className="flex items-center justify-between border-b border-[var(--pos-border)] pb-2">
-                  <span className="font-semibold text-[var(--pos-text)]">Hardware Readiness</span>
+                  <span className="font-semibold text-[var(--pos-text)]">Printing and devices</span>
                   <span className="text-[var(--pos-text-muted)] font-mono-num">
                     {settings.receiptTemplate.defaultPaperSize}
                   </span>
                 </div>
+                <p>Print a test page to check your printer and paper size.</p>
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[var(--pos-text-muted)]">System Spooler Print</span>
+                    <span className="text-[var(--pos-text-muted)]">Print window</span>
                     <span
                       className={
-                        printerReady
+                        printDialogAvailable
                           ? 'text-[var(--pos-success)] font-medium'
                           : 'text-[var(--pos-error)] font-medium'
                       }
                     >
-                      {printerReady ? 'Ready' : 'Unavailable'}
+                      {printDialogAvailable ? 'Available' : 'Unavailable'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[var(--pos-text-muted)]">Direct USB / Serial / BT</span>
+                    <span className="text-[var(--pos-text-muted)]">Connection types</span>
                     <span className="font-mono-num text-[var(--pos-text)]">
-                      {directHardwareCount}/3 APIs
+                      {directHardwareCount} of 3 supported
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[var(--pos-text-muted)]">Barcode Scanner</span>
+                    <span className="text-[var(--pos-text-muted)]">Scan input</span>
                     <span className="text-[var(--pos-text)]">
-                      {caps.barcodeDetectorSupported ? 'Native + Wedge' : 'Keyboard Wedge'}
+                      {caps.barcodeDetectorSupported ? 'Camera or keyboard' : 'Keyboard'}
                     </span>
                   </div>
                 </div>
