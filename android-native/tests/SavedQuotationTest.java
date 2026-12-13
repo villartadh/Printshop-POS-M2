@@ -16,6 +16,13 @@ public final class SavedQuotationTest {
     }
     private static CheckoutPlan.Material material(CatalogEntry item,long qty,long rev,long stock,boolean pending){return new CheckoutPlan.Material(item,qty,rev,stock,pending);}
     public static void main(String[] args){
+        PricingProfile linear=new PricingProfile(1,PricingMath.Method.PER_LINEAR_FT,false,List.of(new PricingMath.Tier(300,2000)));
+        SavedQuotation length=SavedQuotation.review(Q,S,linear,0,inputs("3",null,0,CheckoutPlan.UsageBasis.NONE),List.of());
+        SavedQuotation.Historical restored=SavedQuotation.decode(length.commercialSnapshot());
+        check(restored.inputs.height==null&&restored.quantityHundredths==300&&restored.total==6000);
+        CheckoutPlan.Proposal converted=CheckoutPlan.prepare(R,S,linear,0,restored.withTender(7000),List.of());
+        length.requireSameCommercialTerms(converted);
+        check(converted.totalCentavos==6000&&converted.changeCentavos==1000);
         CheckoutPlan.Inputs unpaid=inputs("2","6",0,CheckoutPlan.UsageBasis.BILLABLE_UNIT);
         SavedQuotation q=SavedQuotation.review(Q,S,P,1,unpaid,List.of(material(M,1000,0,0,false)));
         check(q.totalCentavos==30000);check(q.quantityHundredths==1200);check(q.materialCostCentavos==12000);
