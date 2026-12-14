@@ -135,7 +135,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase="installed ordinary recovery screen";
             runOnMainChecked(screen::finish);waitForIdleSync();activity=null;
             verifyOrdinaryRecoveryScreen();
-            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_ORDINARY_RECOVERY_SCREEN_PASS\nNATIVE_ORDINARY_OWNER_UI_PASS\nNATIVE_M4_ADAPTIVE_LAYOUT_PASS\nNATIVE_M4_MANAGED_KIOSK_GUARD_PASS\nNATIVE_M4_SERVICE_TEMPLATE_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
+            evidence.putString("stream", "NATIVE_SYNC_PAIRING_UI_PASS\nNATIVE_SYNC_OUTBOX_PASS\nNATIVE_QUOTE_SMOKE_PASS\nNATIVE_CATALOG_STORE_PASS\nNATIVE_CATALOG_SCREEN_PASS\nNATIVE_STOCK_LEDGER_PASS\nNATIVE_STOCK_SCREEN_PASS\nNATIVE_STOCK_RECOVERY_PASS\nNATIVE_CHECKOUT_PLAN_PASS\nNATIVE_DURABLE_CHECKOUT_PASS\nNATIVE_CASHIER_SHIFT_PASS\nNATIVE_CASHIER_UI_PASS\nNATIVE_CREDENTIAL_LIFECYCLE_PASS\nNATIVE_ADMIN_AUTH_PASS\nNATIVE_STAFF_DISABLE_PASS\nNATIVE_ADMIN_AUDIT_PASS\nNATIVE_OWNER_CATALOG_UI_PASS\nNATIVE_DRAWER_LEDGER_PASS\nNATIVE_REFUND_UI_PASS\nNATIVE_SALES_REPORT_PASS\nNATIVE_REPORT_CHART_HISTORY_PASS\nNATIVE_RECURRING_EXPENSE_PASS\nNATIVE_RECURRING_UI_PASS\nNATIVE_CUSTOMER_DIRECTORY_PASS\nNATIVE_CUSTOMER_CHECKOUT_PASS\nNATIVE_CREDIT_COLLECTION_API_PASS\nNATIVE_CREDIT_REPORT_PASS\nNATIVE_CREDIT_CHECKOUT_UI_PASS\nNATIVE_CREDIT_COLLECTION_UI_PASS\nNATIVE_MATERIAL_COST_PASS\nNATIVE_RECIPE_SCREEN_PASS\nNATIVE_PRICING_STORE_PASS\nNATIVE_PRICING_SETTINGS_PASS\nNATIVE_ADVANCED_QUOTE_PASS\nNATIVE_SAVED_QUOTATION_PASS\nNATIVE_QUOTATION_CASH_CONVERSION_PASS\nNATIVE_QUOTATION_CREDIT_CONVERSION_PASS\nNATIVE_QUOTATION_UI_PASS\nNATIVE_PRODUCTION_JOURNAL_PASS\nNATIVE_PRODUCTION_UI_PASS\nNATIVE_PRODUCTION_POLICY_PASS\nNATIVE_QUOTE_PRODUCTION_PASS\nNATIVE_QUOTE_PRODUCTION_UI_PASS\nNATIVE_RECEIPT_PDF_PASS\nNATIVE_RECEIPT_REPRINT_PASS\nNATIVE_BACKUP_SNAPSHOT_PASS\nNATIVE_BACKUP_MIGRATION_PASS\nNATIVE_BACKUP_MIGRATION_UI_PASS\nNATIVE_BACKUP_IMPORT_UI_PASS\nNATIVE_DATABASE_LIFECYCLE_PASS\nNATIVE_ORDINARY_RECOVERY_SCREEN_PASS\nNATIVE_ORDINARY_OWNER_UI_PASS\nNATIVE_SERVICE_VARIANTS_PASS\nNATIVE_M4_ADAPTIVE_LAYOUT_PASS\nNATIVE_M4_MANAGED_KIOSK_GUARD_PASS\nNATIVE_M4_SERVICE_TEMPLATE_PASS\nNATIVE_PRE_RESTORE_RECOVERY_PASS\nNATIVE_SQLITE_RESTORE_PASS\nNATIVE_RESTORE_UI_PASS\nNATIVE_RECOVERY_EXPORT_PASS\n"+(android.os.Build.VERSION.SDK_INT>=29?"NATIVE_BACKUP_CONTENT_PROVIDER_PASS\n":""));
             result = Activity.RESULT_OK;
         } catch (Throwable error) {
             evidence.putString("stream", failureDetails(phase, error));
@@ -3397,6 +3397,21 @@ public final class NativeQuoteSmoke extends Instrumentation {
         error.printStackTrace(new java.io.PrintWriter(trace));
         return "NATIVE_QUOTE_SMOKE_FAIL: " + phase + "\n" + trace + "\n";
     }
+    // ActivityMonitor can return during creation, before the resumed window owns input.
+    private void awaitInteractive(Activity activity){
+        long deadline=android.os.SystemClock.elapsedRealtime()+10000;
+        java.util.concurrent.atomic.AtomicBoolean ready=new java.util.concurrent.atomic.AtomicBoolean();
+        do{
+            runOnMainChecked(()->{
+                View root=activity.getWindow().getDecorView();
+                ready.set(!activity.isFinishing()&&!activity.isDestroyed()&&activity.hasWindowFocus()
+                    &&root.isAttachedToWindow()&&root.isShown()&&root.isLaidOut());
+            });
+            if(ready.get())return;
+            android.os.SystemClock.sleep(50);
+        }while(android.os.SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError("Window did not become interactive: "+activity.getClass().getSimpleName());
+    }
     /** Activity results cross the system lifecycle; an idle UI queue alone is not delivery proof. */
     private void awaitServiceSelection(Activity screen,String expectedPrice,String serviceName) {
         long deadline=android.os.SystemClock.elapsedRealtime()+10000;
@@ -3430,6 +3445,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 runOnMainChecked(() -> screen.findViewById(R.id.open_catalog).performClick());
                 catalog = waitForMonitorWithTimeout(cm, 10000);
                 require(catalog != null, "recipe catalog did not open");
+                awaitInteractive(catalog);
                 final Activity shown = catalog;
                 runOnMainChecked(() -> {
                     View configure = findText(shown.getWindow().getDecorView(), "Configure service materials");
@@ -4635,7 +4651,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             pairing=waitForMonitorWithTimeout(monitor,10000);
             require(pairing!=null,"pairing activity unavailable");
             final Activity opened=pairing;
-            waitForIdleSync();
+            awaitInteractive(opened);
             runOnMainChecked(()->{
                 require((opened.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0,"pairing screen capture protection missing");
                 require(!opened.findViewById(R.id.sync_password).isSaveEnabled(),"password state saving enabled");
@@ -4656,6 +4672,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             awaitText(opened,"Not connected","cancel did not disconnect");
             runOnMainChecked(()->require(((EditText)opened.findViewById(R.id.sync_password)).length()==0&&opened.findViewById(R.id.sync_confirm).getVisibility()==View.GONE,"cancel retained secret or confirmation"));
             runOnMainChecked(()->require(opened.findViewById(R.id.sync_inventory_load).getVisibility()==View.GONE&&opened.findViewById(R.id.sync_inventory_details).getVisibility()==View.GONE,"disconnected inventory visible"));
+            awaitInteractive(opened);
             // Synthetic authenticated projection only: no network or production credentials.
             runOnMainChecked(()->{
                 try{
@@ -4701,6 +4718,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 runOnMainChecked(() -> screen.findViewById(R.id.open_catalog).performClick());
                 catalog = waitForMonitorWithTimeout(monitor, 10000);
                 require(catalog != null, "catalog Activity did not open");
+                awaitInteractive(catalog);
                 final Activity shown = catalog;
                 runOnMainChecked(() -> {
                     View root = shown.getWindow().getDecorView();
@@ -4887,6 +4905,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 runOnMainChecked(()->screen.findViewById(R.id.open_catalog).performClick());
                 catalog=waitForMonitorWithTimeout(cm,10000);
                 require(catalog!=null,"pricing fixture catalog did not open");
+                awaitInteractive(catalog);
                 final Activity initial=catalog;
                 runOnMainChecked(()->{
                     View select=findText(initial.getWindow().getDecorView(),"Use in quotation");
@@ -4898,6 +4917,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 runOnMainChecked(()->screen.findViewById(R.id.open_catalog).performClick());
                 catalog=waitForMonitorWithTimeout(cm,10000);
                 require(catalog!=null,"pricing catalog did not reopen");
+                awaitInteractive(catalog);
                 final Activity shown=catalog;
                 runOnMainChecked(()->{
                     View configure=findText(shown.getWindow().getDecorView(),"Configure service pricing");
@@ -4935,6 +4955,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 runOnMainChecked(()->screen.findViewById(R.id.open_catalog).performClick());
                 catalog=waitForMonitorWithTimeout(cm,10000);
                 require(catalog!=null,"configured document service catalog did not reopen");
+                awaitInteractive(catalog);
                 final Activity configured=catalog;
                 runOnMainChecked(()->{
                     View select=findText(configured.getWindow().getDecorView(),"Use in quotation");
@@ -4994,6 +5015,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
                 runOnMainChecked(()->screen.findViewById(R.id.open_catalog).performClick());
                 catalog=waitForMonitorWithTimeout(cm,10000);
                 require(catalog!=null,"measured catalog did not open");
+                awaitInteractive(catalog);
                 final Activity shown=catalog;
                 runOnMainChecked(()->{
                     View select=findText(shown.getWindow().getDecorView(),"Use in quotation");
