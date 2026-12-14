@@ -125,6 +125,7 @@ public final class NativeQuoteSmoke extends Instrumentation {
             phase = "native cashier training UI"; verifyCashierTrainingScreen(screen);
             phase = "native receipt PDF"; verifyReceiptPdf();
             phase = "native encrypted backup snapshot"; verifyNativeBackupSnapshot();
+            phase = "native service options"; verifyServiceVariants();
             phase = "native database lifecycle fence"; verifyDatabaseLifecycleFence(); verifyOrdinaryDatabaseLifecycleFence(); verifyOrdinaryOwnerMigration(); verifyOrdinaryRestoration();
             phase = "native pre-restore recovery"; verifyPreRestoreRecovery();
             phase = "native SQLite fixture restoration"; verifyNativeRestoreCoordinator();
@@ -661,6 +662,16 @@ public final class NativeQuoteSmoke extends Instrumentation {
                     "Template billing profile was not persisted with the service");
             require(store.list(true).size()==count+1,"Template created unexpected catalog records");
         }
+        trainingSelect(screen,"Add option to 00A Synthetic template service");
+        awaitText(screen,"Add an option to 00A Synthetic template service","Option editor missing");
+        trainingSelect(screen,"Review option");
+        awaitText(screen,"Choose an active service and enter the option name.","Empty label accepted");
+        trainingSelect(screen,"Cancel option");
+        awaitText(screen,"Service catalog · Active","Option cancel failed");
+        trainingSelect(screen,"Set up paper and color rates");
+        awaitText(screen,"Choose paper for document printing","Paper selector missing");
+        trainingSelect(screen,"Back to services");
+        awaitText(screen,"Service catalog · Active","Paper selector did not return");
         trainingSelect(screen,"Archive 00A Synthetic template service");
         trainingSelect(screen,"Confirm archive");
         awaitText(screen,"Archive completed.","Synthetic service cleanup failed");
@@ -2821,6 +2832,56 @@ public final class NativeQuoteSmoke extends Instrumentation {
         }
     }
 
+    private void verifyServiceVariants(){
+        ServiceVariantChecks.main(new String[0]);
+        android.content.Context context=getTargetContext();
+        String filename="variants-"+stockId()+".db";
+        char[] password="Synthetic-Variant-Owner-01".toCharArray(),pin="Synthetic-Variant-Clerk-02".toCharArray();
+        try(CatalogStore store=new CatalogStore(context,filename)){
+            store.bootstrapOrdinaryOwner("variant-owner",password);
+            String owner=store.signInOrdinaryOwner("variant-owner",password);
+            store.createOrdinaryCashier(owner,"variant-clerk",pin);
+            String clerk=store.signInOrdinaryOperator("variant-clerk",pin);
+            CatalogEntry paper=store.createAuthorizedOrdinaryCatalog(owner,CatalogEntry.Kind.MATERIAL,"A4 bond paper","sheet","0.50");
+            String movement=stockId(),mono=stockId(),color=stockId(),shift=stockId();
+            store.stageAuthorizedOrdinaryStock(owner,movement,paper.id,1,0,10000,"Synthetic opening paper");
+            store.applyAuthorizedOrdinaryStock(owner,movement);
+            rejectStock(()->store.createDocumentVariants(clerk,"Print",paper,mono,"2",color,"8"));
+            rejectStock(()->store.createDocumentVariants(owner,"Print",paper,mono,"2",color,"0"));
+            require(store.list(true).size()==1,"A partial paper setup survived a refused second rate");
+            store.createDocumentVariants(owner,"Print",paper,mono,"2",color,"8");
+            rejectStock(()->store.createDocumentVariants(owner,"PRINT",paper,stockId(),"2",stockId(),"8"));
+            require(store.list(true).size()==3&&store.get(mono).centavos==200,"Document pair mismatch");
+            CatalogStore.OptionSource template=store.optionSource(owner,color);
+            rejectStock(()->store.optionSource(clerk,color));
+            rejectStock(()->store.createServiceOption(clerk,template,stockId(),"Gloss","1","1"));
+            store.saveAuthorizedOrdinaryPricing(owner,color,1,1,PricingMath.Method.PER_PAGE,true,
+                java.util.Collections.singletonList(new PricingMath.Tier(600,700)));
+            rejectStock(()->store.createServiceOption(owner,template,stockId(),"Gloss","1","1"));
+            String gloss=stockId();
+            store.createServiceOption(owner,store.optionSource(owner,color),gloss,"Gloss","1","1.25");
+            CatalogStore.CheckoutSelection item=store.authorizedOrdinaryCheckoutSelection(clerk,gloss,1);
+            require(item.service.name.equals("Print · A4 · Color · Gloss")&&item.service.centavos==1125,"Variant identity or rate lost");
+            require(item.hasMaterials&&item.profile.pagesAndCopies&&item.profile.tiers.get(0).rateCentavos==1000,"Variant terms lost");
+            store.openOrdinaryShift(clerk,shift,1000);
+            CheckoutPlan.Inputs pages=new CheckoutPlan.Inputs(1,3,2,null,null,null,CheckoutPlan.UsageBasis.BILLABLE_UNIT,0);
+            String quote=stockId();
+            SavedQuotation q=store.prepareAuthorizedOrdinaryQuotation(clerk,quote,item,pages);
+            store.saveAuthorizedOrdinaryQuotation(clerk,item,q,null);
+            require(q.totalCentavos==6000&&store.stockBalance(paper.id).quantity==10000,"Quote changed stock or lost tier");
+            CheckoutPlan.Proposal sale=store.prepareAuthorizedOrdinaryQuotationCash(clerk,shift,quote,stockId(),7000);
+            require(sale.changeCentavos==1000,"Wrong variant change");
+            store.convertAuthorizedOrdinaryQuotationCash(clerk,shift,quote,sale);
+            store.convertAuthorizedOrdinaryQuotationCash(clerk,shift,quote,sale);
+            require(store.stockBalance(paper.id).quantity==4000&&store.expectedOrdinaryCash(clerk,shift)==7000,
+                "Variant conversion failed to deduct six sheets or duplicated payment");
+            require(store.authorizedOrdinaryQuotation(clerk,quote).historical().serviceName.equals(item.service.name),
+                "Saved quote lost variant name");
+        }finally{
+            java.util.Arrays.fill(password,'\0');java.util.Arrays.fill(pin,'\0');
+            context.deleteDatabase(filename);
+        }
+    }
     private void verifyOrdinaryOwnerMigration() throws java.io.IOException{
         android.content.Context context=getTargetContext();
         String filename="ordinary-migration-"+stockId()+".db";
