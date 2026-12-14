@@ -522,6 +522,78 @@ public final class CatalogStore extends SQLiteOpenHelper {
             return saved;
         });
     }
+    // A pair is one owner transaction. A duplicate second name must roll back the first
+    // service, pricing, paper binding and all associated owner events.
+    void createDocumentVariants(String token,String title,CatalogEntry paper,String monoId,String mono,
+                                String colorId,String color){
+        ordinaryOwnerTransaction(db->{
+            requireOrdinaryOwner(db,token);
+            CatalogEntry current=read(db,paper.id);
+            if(current.revision!=paper.revision||ServiceVariant.paper(current)==null)
+                throw new IllegalStateException("Paper changed. Select it again.");
+            if(mono.isEmpty()&&color.isEmpty())throw new IllegalArgumentException("Enter at least one rate.");
+            for(boolean colored:new boolean[]{false,true}){
+                String rate=colored?color:mono;
+                if(rate.isEmpty())continue;
+                ServiceVariant variant=ServiceVariant.document(colored?colorId:monoId,title,current,colored,rate);
+                insertVariant(db,token,variant);
+                setMaterialUsage(ordinaryOwnerToken(token),variant.entry.id,1,current.id,current.revision,0,1000);
+            }
+            return null;
+        });
+    }
+
+    private void insertVariant(SQLiteDatabase db,String token,ServiceVariant variant){
+        CatalogEntry entry=variant.entry;
+        try(Cursor duplicate=db.rawQuery("SELECT 1 FROM catalog WHERE kind='SERVICE' AND archived=0 AND name=? COLLATE NOCASE LIMIT 1",
+                new String[]{entry.name})){
+            if(duplicate.moveToFirst())throw new IllegalArgumentException("That service already exists. Edit it or use another name.");
+        }
+        String owner=ordinaryOwnerToken(token);
+        create(owner,entry,false);
+        PricingProfile profile=variant.profile;
+        if(!PricingProfile.defaults().sameConfiguration(profile))
+            savePricing(owner,entry.id,1,0,profile.method,profile.pagesAndCopies,profile.tiers);
+    }
+
+    static final class OptionSource {
+        final CatalogEntry service;
+        final PricingProfile profile;
+        final long recipe;
+        final ProductionPolicy.Setting production;
+        final int materialCount;
+        OptionSource(SQLiteDatabase db,String id){
+            service=read(db,id);
+            if(service.archived||service.kind!=CatalogEntry.Kind.SERVICE)throw new IllegalArgumentException("Select an active service.");
+            profile=readPricing(db,id);
+            recipe=recipeRevision(db,id);
+            production=ProductionPolicy.read(db,id);
+            materialCount=readRecipeBindings(db,id).size();
+        }
+    }
+    OptionSource optionSource(String token,String id){
+        return ordinaryOwnerTransaction(db->{requireOrdinaryOwner(db,token);return new OptionSource(db,id);});
+    }
+    void createServiceOption(String token,OptionSource expected,String id,String label,String delta,String multiplier){
+        ordinaryOwnerTransaction(db->{
+            CashierJournal.Principal actor=requireOrdinaryOwner(db,token);
+            String source=expected.service.id;
+            OptionSource now=new OptionSource(db,source);
+            if(now.service.revision!=expected.service.revision||now.profile.revision!=expected.profile.revision||
+                now.recipe!=expected.recipe||now.production.revision!=expected.production.revision)
+                throw new IllegalStateException("Source settings changed. Review the service again.");
+            ServiceVariant variant=ServiceVariant.option(id,now.service,now.profile,label,delta,multiplier);
+            insertVariant(db,token,variant);
+            long revision=0;
+            for(RecipeBinding binding:readRecipeBindings(db,source)){
+                CatalogEntry material=read(db,binding.materialId);
+                if(!material.unit.equals(binding.unit))throw new IllegalStateException("Material unit changed.");
+                revision=setMaterialUsage(ordinaryOwnerToken(token),id,1,material.id,material.revision,revision,binding.quantityMilli);
+            }
+            if(now.production.enabled)ProductionPolicy.set(db,actor,id,1,0,true,System.currentTimeMillis());
+            return null;
+        });
+    }
     CatalogEntry editAuthorizedOrdinaryCatalog(String token,String id,long expectedRevision,String name,String unit,String price){
         return mutate(ordinaryOwnerToken(token),id,expectedRevision,current->current.edit(name,unit,price),"EDIT");
     }

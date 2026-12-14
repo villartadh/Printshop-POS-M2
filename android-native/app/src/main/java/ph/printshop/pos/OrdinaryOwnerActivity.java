@@ -616,12 +616,14 @@ public final class OrdinaryOwnerActivity extends Activity {
         button(archived?"Show active":"Show archived",()->loadCatalog(kind,!archived,0,""));
         if(!archived)button("Add "+label.toLowerCase(java.util.Locale.ROOT),()->showCatalogEditor(kind,null,offset));
         if(!archived&&kind==CatalogEntry.Kind.SERVICE)button("Use a service template",()->showServiceStarters(offset));
+        if(!archived&&kind==CatalogEntry.Kind.SERVICE)button("Set up paper and color rates",()->choosePaper(offset,0));
         if(page.entries.isEmpty())text("No entries on this page.",16);
         for(CatalogEntry item:page.entries){
             text(item.name+" · "+item.unit+" · "+QuoteMath.display(item.centavos),16);
             if(!archived)button("Edit "+item.name,()->showCatalogEditor(kind,item,offset));
             if(!archived&&kind==CatalogEntry.Kind.MATERIAL)button("Stock "+item.name,()->loadStock(item.id,offset,""));
             if(!archived&&kind==CatalogEntry.Kind.SERVICE){
+                button("Add option to "+item.name,()->loadOption(item.id,offset));
                 button("Pricing "+item.name,()->loadPricing(item.id,offset));
                 button("Materials "+item.name,()->loadRecipe(item.id,offset,0,""));
                 button("Production "+item.name, () -> loadProductionPolicy(item.id, offset, ""));
@@ -653,6 +655,111 @@ public final class OrdinaryOwnerActivity extends Activity {
             },"Catalog entry saved.");
         });
         button("Cancel",()->loadCatalog(kind,false,offset,""));
+    }
+    private void choosePaper(int serviceOffset,int materialOffset){
+        int ticket=++generation;surface();status.setText("Finding paper in stock records…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.CatalogPage page=store.authorizedOrdinaryOwnerCatalog(token,CatalogEntry.Kind.MATERIAL,false,materialOffset);
+                post(ticket,()->{
+                    surface();status.setText("Choose paper for document printing");
+                    text("Use a material measured in sheets with one size in its name, such as A4 bond paper. Short, A4, Long and A3 are supported.",16);
+                    boolean found=false;
+                    for(CatalogEntry item:page.entries){
+                        ServiceVariant.Paper size=ServiceVariant.paper(item);
+                        if(size==null)continue;
+                        found=true;
+                        button(size+" · "+item.name,()->documentRates(item,serviceOffset,materialOffset));
+                    }
+                    if(!found)text("No matching paper on this page.",16);
+                    if(materialOffset>0)button("Previous materials",()->choosePaper(serviceOffset,materialOffset-TrainingForms.PAGE_SIZE));
+                    if(page.more)button("Next materials",()->choosePaper(serviceOffset,materialOffset+TrainingForms.PAGE_SIZE));
+                    button("Manage paper stock",()->loadCatalog(CatalogEntry.Kind.MATERIAL,false,0,""));
+                    button("Back to services",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,serviceOffset,""));
+                });
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void documentRates(CatalogEntry paper,int serviceOffset,int materialOffset){
+        surface();status.setText("Set print rates · "+ServiceVariant.paper(paper));
+        text("One sheet of "+paper.name+" per printed page. Enter one or both prices. Leave an unavailable mode blank.",16);
+        EditText name=catalogField("Service name","Document printing",60,false);
+        EditText mono=catalogField("B&W per page (PHP)","",12,true);
+        EditText color=catalogField("Color per page (PHP)","",12,true);
+        String monoId=java.util.UUID.randomUUID().toString(),colorId=java.util.UUID.randomUUID().toString();
+        button("Review print rates",()->{
+            String title=name.getText().toString().trim(),bw=mono.getText().toString().trim(),rgb=color.getText().toString().trim();
+            if(bw.isEmpty()&&rgb.isEmpty()){status.setText("Enter a B&W or color rate to continue.");return;}
+            try{
+                StringBuilder review=new StringBuilder("Each rate becomes a separate service.\n");
+                if(!bw.isEmpty())review.append(describeVariant(ServiceVariant.document(monoId,title,paper,false,bw)));
+                if(!rgb.isEmpty())review.append(describeVariant(ServiceVariant.document(colorId,title,paper,true,rgb)));
+                review.append("Uses one sheet of ").append(paper.name).append(" per page. Add ink through Materials after saving.");
+                confirmVariant(review.toString(),serviceOffset,store->store.createDocumentVariants(token,title,paper,monoId,bw,colorId,rgb));
+            }catch(IllegalArgumentException ex){status.setText(ex.getMessage());}
+        });
+        button("Change paper",()->choosePaper(serviceOffset,materialOffset));
+    }
+    private void loadOption(String id,int offset){
+        int ticket=++generation;surface();status.setText("Reading service rates…");
+        worker.execute(()->{
+            try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                CatalogStore.OptionSource source=store.optionSource(token,id);
+                post(ticket,()->optionForm(source,offset));
+            }catch(RuntimeException ex){post(ticket,this::catalogUnavailable);}
+        });
+    }
+    private void optionForm(CatalogStore.OptionSource source,int offset){
+        surface();status.setText("Add an option to "+source.service.name);
+        text("Start at "+QuoteMath.display(source.service.centavos)+" per "+source.service.unit+
+            ". Add a price change to each rate, including bulk rates, then multiply. Use 0 and 1 to keep the price.",16);
+        EditText label=catalogField("Option name, such as Matte laminate","",80,false);
+        EditText delta=catalogField("Price change (PHP)","0",12,true);
+        delta.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL|InputType.TYPE_NUMBER_FLAG_SIGNED);
+        EditText factor=catalogField("Multiplier","1",8,true);
+        String id=java.util.UUID.randomUUID().toString();
+        button("Review option",()->{
+            String choice=label.getText().toString().trim(),change=delta.getText().toString().trim(),scale=factor.getText().toString().trim();
+            try{
+                ServiceVariant option=ServiceVariant.option(id,source.service,source.profile,choice,change,scale);
+                String message=describeVariant(option)+"Linked materials copied: "+source.materialCount+
+                    "\nProduction jobs: "+(source.production.enabled?"on":"off")+
+                    "\nThis is a separate service. Future changes to the original do not update it. Add any extra supplies through Materials.";
+                confirmVariant(message,offset,store->store.createServiceOption(token,source,id,choice,change,scale));
+            }catch(IllegalArgumentException ex){status.setText(ex.getMessage());}
+        });
+        button("Cancel option",()->loadCatalog(CatalogEntry.Kind.SERVICE,false,offset,""));
+    }
+    private static String describeVariant(ServiceVariant variant){
+        StringBuilder summary=new StringBuilder(variant.entry.name).append("\n").append(QuoteMath.display(variant.entry.centavos))
+            .append(" per ").append(variant.entry.unit).append("\n");
+        for(PricingMath.Tier tier:variant.profile.tiers)
+            summary.append("From ").append(PricingMath.displayQuantity(tier.minQuantityHundredths)).append(" · ")
+                .append(QuoteMath.display(tier.rateCentavos)).append(" each\n");
+        return summary.toString();
+    }
+    private void confirmVariant(String message,int offset,CatalogMutation mutation){
+        int reviewed=generation;
+        new android.app.AlertDialog.Builder(this).setTitle("Review service options").setMessage(message)
+            .setNegativeButton("Keep editing",null).setPositiveButton("Save options",(dialog,which)->{
+                if(!current(reviewed))return;
+                int ticket=++generation;
+                status.setText("Saving options…");
+                for(int i=0;i<root.getChildCount();i++)root.getChildAt(i).setEnabled(false);
+                worker.execute(()->{
+                    if(!foreground||generation!=ticket)return;
+                    try(CatalogStore store=new CatalogStore(getApplicationContext())){
+                        mutation.run(store);
+                        post(ticket,()->loadCatalog(CatalogEntry.Kind.SERVICE,false,offset,"Service options saved."));
+                    }catch(IllegalArgumentException ex){
+                        post(ticket,()->{
+                            for(int i=0;i<root.getChildCount();i++)root.getChildAt(i).setEnabled(true);
+                            status.setText("Check the name and rates. An active service may already use this name.");
+                        });
+                    }catch(RuntimeException ex){post(ticket,()->loadCatalog(CatalogEntry.Kind.SERVICE,false,0,
+                        "Save could not be confirmed. Check the catalog before retrying."));}
+                });
+            }).show();
     }
     private void showServiceStarters(int offset){
         surface();status.setText("Service templates");

@@ -613,7 +613,9 @@ public final class OrdinaryCashierActivity extends Activity {
         EditText width=measured?number("Width / length","",true):null,height=method==PricingMath.Method.PER_SQFT?number("Height","",true):null;
         Spinner unit=measured?new Spinner(this):null;
         if(unit!=null){unit.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,PricingMath.DimensionUnit.values()));root.addView(unit);}
-        Spinner basis=selected.hasMaterials&&selected.profile.needsAdvancedQuote()?new Spinner(this):null;
+        boolean perPrintedPage=document&&method==PricingMath.Method.PER_PAGE&&ServiceVariant.PAGE.equals(selected.service.unit);
+        if(perPrintedPage&&selected.hasMaterials)label("Material usage follows pages × copies.",16);
+        Spinner basis=selected.hasMaterials&&!perPrintedPage&&selected.profile.needsAdvancedQuote()?new Spinner(this):null;
         if(basis!=null){label("Material usage basis",16);basis.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new CheckoutPlan.UsageBasis[]{CheckoutPlan.UsageBasis.BILLABLE_UNIT,CheckoutPlan.UsageBasis.PRODUCED_ITEM}));root.addView(basis);}
         if(customer!=null)label("Customer: "+customer.name+" · enter 0 for unpaid",16);
         if(!quotation)amount=number("Cash received (PHP)","",true);
